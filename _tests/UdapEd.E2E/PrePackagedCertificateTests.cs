@@ -14,8 +14,8 @@ namespace UdapEd.E2E;
 
 /// <summary>
 /// Loads a pre-packaged client certificate. Those certificates carry private keys and are not in git, so a deployed
-/// image has them only when the build copied them in. The deploy gate's candidate image is built without them on
-/// purpose, so the gate skips this category and the post-deploy smoke run checks it.
+/// image has them only when the build added them. The deploy workflow's build job adds them before it tests the
+/// image, and the post-deploy smoke run checks the live service again.
 /// </summary>
 [Trait("Category", "PrePackagedCertificates")]
 public class PrePackagedCertificateTests(BrowserFixture browser, ITestOutputHelper output) : IClassFixture<BrowserFixture>
