@@ -63,9 +63,14 @@ gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA" 
 # account must be allowed to start builds that run as it.
 BUILD_SA=$(gcloud builds get-default-service-account --project "$PROJECT" --format='value(serviceAccountEmail)')
 BUILD_SA="${BUILD_SA##*/}"
-gcloud iam service-accounts add-iam-policy-binding "$BUILD_SA" --project "$PROJECT" \
-  --member "serviceAccount:$SA" --role roles/iam.serviceAccountUser >/dev/null \
-  && echo "Deploy account may run builds as $BUILD_SA"
+if [[ "$BUILD_SA" == *@cloudbuild.gserviceaccount.com ]]; then
+  # The legacy Cloud Build account is Google-managed and lives outside the project; using it needs no grant.
+  echo "Builds run as the legacy Cloud Build account ($BUILD_SA); nothing to grant"
+else
+  gcloud iam service-accounts add-iam-policy-binding "$BUILD_SA" --project "$PROJECT" \
+    --member "serviceAccount:$SA" --role roles/iam.serviceAccountUser >/dev/null \
+    && echo "Deploy account may run builds as $BUILD_SA"
+fi
 
 WIF_PROVIDER="projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/providers/$PROVIDER"
 echo

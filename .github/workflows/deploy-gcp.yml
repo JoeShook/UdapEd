@@ -85,8 +85,9 @@ jobs:
       with:
         global-json-file: global.json
 
+    # Tests tagged LocalEnvironment need a developer machine: GCP credentials, local servers, local files.
     - name: Unit tests
-      run: dotnet test _tests/UtilityTests/UtilityTests.csproj -c Release --logger "trx;LogFileName=utility.trx" --results-directory test-results
+      run: dotnet test _tests/UtilityTests/UtilityTests.csproj -c Release --logger "trx;LogFileName=utility.trx" --results-directory test-results --filter "Category!=LocalEnvironment"
 
     - name: Build the image the deploy would ship
       env:

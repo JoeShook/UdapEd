@@ -229,6 +229,7 @@ public class CertificateUtilities
     }
 
     [Fact]
+    [Trait("Category", "LocalEnvironment")]
     public void GetIntermediateCertificates_ShouldReturnCertificates()
     {
         // Act
