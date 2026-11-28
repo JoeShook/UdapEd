@@ -51,6 +51,14 @@ gcloud storage buckets add-iam-policy-binding "gs://${PROJECT}_cloudbuild" \
   --member "serviceAccount:$SA" --role roles/storage.objectAdmin >/dev/null \
   && echo "Granted objectAdmin on gs://${PROJECT}_cloudbuild"
 
+# Clear the Cloud CDN cache for udaped.fhirlabs.net after a deploy: a custom role with just that permission.
+gcloud iam roles create udapedCdnInvalidator --project "$PROJECT" \
+  --title "Invalidate UdapEd CDN cache" \
+  --permissions compute.urlMaps.invalidateCache,compute.globalOperations.get
+gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA" \
+  --role "projects/$PROJECT/roles/udapedCdnInvalidator" --condition None >/dev/null \
+  && echo "Granted CDN cache invalidation"
+
 # The build itself runs as Cloud Build's service account (which already deploys today); the deploy
 # account must be allowed to start builds that run as it.
 BUILD_SA=$(gcloud builds get-default-service-account --project "$PROJECT" --format='value(serviceAccountEmail)')

@@ -37,6 +37,8 @@ env:
   GCP_REGION: us-west1
   SERVICE: fhirlabs-udaped
   DEPLOYED_URL: https://fhirlabs-udaped-v46zp6zteq-uw.a.run.app
+  CDN_URL_MAP: fhirlabs-net-lb
+  CDN_HOST: udaped.fhirlabs.net
 
 jobs:
   prepare:
@@ -179,6 +181,12 @@ jobs:
       env:
         VERSION: ${{ needs.prepare.outputs.version }}
       run: gcloud builds submit --project "$GCP_PROJECT" --config cloudbuild.yaml --substitutions "TAG_NAME=$VERSION" .
+
+    # udaped.fhirlabs.net is behind Cloud CDN, which caches index.html and static files for up to an hour.
+    - name: Clear the CDN cache
+      run: |
+        gcloud compute url-maps invalidate-cdn-cache "$CDN_URL_MAP" --project "$GCP_PROJECT" \
+          --host "$CDN_HOST" --path "/*" --async
 
     - name: Summary
       env:

@@ -1,12 +1,14 @@
+# gitignore syntax with forward slashes, so it works for gcloud on Windows and on Linux (GitHub runners, the
+# udaped-gcp helper container). The upload only needs Server, Client, Shared and the Dockerfile.
 .gcloudignore
 .git
 .gitignore
-bin\**
-obj\**
-.vs\**
+**/bin/
+**/obj/
+.vs/
 launchSettings.json
-UdapEdAppMaui\**
+UdapEdAppMaui/
 appsetting.json
 appsettings.Development.json
-_tests\**
-publish\**
+_tests/
+publish/
