@@ -54,6 +54,7 @@ namespace UtilityTests
         }
 
         [Fact]
+        [Trait("Category", "LocalEnvironment")]
         public async Task BuildAUdapClientCert()
         {
             var subjAltNames = new List<string> { "udap://joe.shook/", "udap://joseph.shook/" };
@@ -79,6 +80,7 @@ namespace UtilityTests
         }
 
         [Fact]
+        [Trait("Category", "LocalEnvironment")]
         public async Task GetCrl()
         {
             var bytes = await new HttpClient()

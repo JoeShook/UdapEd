@@ -28,6 +28,7 @@ public class FhirUtilityTests
     }
 
     [Fact]
+    [Trait("Category", "LocalEnvironment")]
     public async T.Task FhirTermExternalTest()
     {
         FhirPackageSource _clientResolver = new(new ModelInspector(FhirRelease.R4), PACKAGESERVER, new string[] { "hl7.fhir.r4.core@4.0.1" });
@@ -76,6 +77,7 @@ public class FhirUtilityTests
     }
 
     [Fact(Skip = "")]
+    [Trait("Category", "LocalEnvironment")]
     public async T.Task CapabilityStatement()
     {
         var capabilityStatement = await new FhirJsonParser().ParseAsync<CapabilityStatement>(await File.ReadAllTextAsync(@"C:\Users\Joseph.Shook\.fhir\packages\hl7.fhir.us.ndh#1.0.0-ballot\package\CapabilityStatement-national-directory-api-server.json"));
@@ -108,6 +110,7 @@ public class FhirUtilityTests
     }
 
     [Fact(Skip = "")]
+    [Trait("Category", "LocalEnvironment")]
     public async T.Task ExpandValueSets()
     {
         IAsyncResourceResolver coreSource = new FhirPackageSource(ModelInfo.ModelInspector, PACKAGESERVER, new string[] { "hl7.fhir.r4.expansions@4.0.1" });
@@ -205,6 +208,7 @@ public class FhirUtilityTests
     }
 
     [Fact(Skip = "")]
+    [Trait("Category", "LocalEnvironment")]
     public async T.Task mTLS_Call()
     {
         using var httpClientHandler = new HttpClientHandler();
