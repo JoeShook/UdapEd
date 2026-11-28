@@ -119,10 +119,12 @@ jobs:
         dotnet build _tests/UdapEd.E2E -c Release
         pwsh _tests/UdapEd.E2E/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
 
+    # The pre-packaged certificates (private keys, not in git) are copied in by Cloud Build, so this image lacks them;
+    # the smoke run after the deploy checks them.
     - name: End-to-end tests against the candidate image
       env:
         UDAPED_URL: https://localhost:8443
-      run: dotnet test _tests/UdapEd.E2E -c Release --no-build --logger "trx;LogFileName=e2e.trx" --results-directory test-results
+      run: dotnet test _tests/UdapEd.E2E -c Release --no-build --logger "trx;LogFileName=e2e.trx" --results-directory test-results --filter "Category!=PrePackagedCertificates"
 
     - name: Container log
       if: failure()

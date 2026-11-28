@@ -40,8 +40,9 @@ gcloud iam service-accounts add-iam-policy-binding "$SA" --project "$PROJECT" \
   --role roles/iam.workloadIdentityUser \
   --member "principalSet://iam.googleapis.com/projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/attribute.repository/$REPO"
 
-# Start builds, read the service and stream build logs.
-for role in roles/cloudbuild.builds.editor roles/viewer roles/serviceusage.serviceUsageConsumer; do
+# Start builds, read the service and stream build logs (cloudbuild.yaml logs to Cloud Logging). Not roles/viewer:
+# project viewers can read every object in the project's buckets, private keys included.
+for role in roles/cloudbuild.builds.editor roles/run.viewer roles/logging.viewer roles/serviceusage.serviceUsageConsumer; do
   gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA" --role "$role" --condition None >/dev/null \
     && echo "Granted $role"
 done
