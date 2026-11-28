@@ -51,6 +51,18 @@ done
 gcloud storage buckets add-iam-policy-binding "gs://${PROJECT}_cloudbuild" \
   --member "serviceAccount:$SA" --role roles/storage.objectAdmin >/dev/null \
   && echo "Granted objectAdmin on gs://${PROJECT}_cloudbuild"
+gcloud storage buckets add-iam-policy-binding "gs://${PROJECT}_cloudbuild" \
+  --member "serviceAccount:$SA" --role roles/storage.legacyBucketReader >/dev/null \
+  && echo "Granted legacyBucketReader on gs://${PROJECT}_cloudbuild"
+
+# Before uploading, gcloud builds submit confirms the staging bucket belongs to the project by listing the project's
+# buckets. Without roles/viewer that needs its own role: bucket names and settings only, no object access.
+gcloud iam roles create udapedBuildSubmitter --project "$PROJECT" \
+  --title "Submit UdapEd Cloud Builds (bucket lookup)" \
+  --permissions storage.buckets.list,storage.buckets.get --quiet
+gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA" \
+  --role "projects/$PROJECT/roles/udapedBuildSubmitter" --condition None >/dev/null \
+  && echo "Granted the bucket lookup role"
 
 # Clear the Cloud CDN cache for udaped.fhirlabs.net after a deploy: a custom role with just that permission.
 gcloud iam roles create udapedCdnInvalidator --project "$PROJECT" \

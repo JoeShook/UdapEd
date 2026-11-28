@@ -84,15 +84,31 @@ jobs:
     - uses: actions/setup-dotnet@v4
       with:
         global-json-file: global.json
+    # NuGet packages, keyed on everything that decides which packages are restored.
+    - name: Cache NuGet packages
+      uses: actions/cache@v4
+      with:
+        path: ~/.nuget/packages
+        key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Packages.props', 'nuget.config', 'global.json') }}
+        restore-keys: nuget-${{ runner.os }}-
 
     # Tests tagged LocalEnvironment need a developer machine: GCP credentials, local servers, local files.
     - name: Unit tests
       run: dotnet test _tests/UtilityTests/UtilityTests.csproj -c Release --logger "trx;LogFileName=utility.trx" --results-directory test-results --filter "Category!=LocalEnvironment"
 
+    - uses: docker/setup-buildx-action@v3
+
+    # GitHub's cache keeps the image's layers between runs (mode=max includes the restore and build stages).
     - name: Build the image the deploy would ship
-      env:
-        VERSION: ${{ needs.prepare.outputs.version }}
-      run: docker build --build-arg "TAG_NAME=$VERSION" -t udaped:candidate -f Server/Dockerfile.gcp .
+      uses: docker/build-push-action@v6
+      with:
+        context: .
+        file: Server/Dockerfile.gcp
+        build-args: TAG_NAME=${{ needs.prepare.outputs.version }}
+        tags: udaped:candidate
+        load: true
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
 
     # Over https: the authorization code flows register a redirect URI on UdapEd's own origin,
     # and authorization servers only accept https redirect URIs.
@@ -114,6 +130,12 @@ jobs:
         docker logs udaped
         exit 1
 
+    # The Chromium build Playwright downloads, keyed on the Playwright version.
+    - name: Cache Playwright browsers
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ hashFiles('_tests/UdapEd.E2E/UdapEd.E2E.csproj') }}
     - name: Install Playwright Chromium
       run: |
         dotnet build _tests/UdapEd.E2E -c Release
@@ -219,7 +241,20 @@ jobs:
     - uses: actions/setup-dotnet@v4
       with:
         global-json-file: global.json
+    # NuGet packages, keyed on everything that decides which packages are restored.
+    - name: Cache NuGet packages
+      uses: actions/cache@v4
+      with:
+        path: ~/.nuget/packages
+        key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Packages.props', 'nuget.config', 'global.json') }}
+        restore-keys: nuget-${{ runner.os }}-
 
+    # The Chromium build Playwright downloads, keyed on the Playwright version.
+    - name: Cache Playwright browsers
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ hashFiles('_tests/UdapEd.E2E/UdapEd.E2E.csproj') }}
     - name: Install Playwright Chromium
       run: |
         dotnet build _tests/UdapEd.E2E -c Release
