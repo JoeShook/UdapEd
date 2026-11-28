@@ -72,6 +72,32 @@ gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$SA" 
   --role "projects/$PROJECT/roles/udapedCdnInvalidator" --condition None >/dev/null \
   && echo "Granted CDN cache invalidation"
 
+# The GitHub build job pushes the tested image and the deploy job points the service at it:
+# push to the image repository, deploy revisions of this one service, run them as the service's runtime
+# account, and attach them to the service's Direct VPC subnet.
+RUNTIME_SA=$(gcloud run services describe fhirlabs-udaped --region us-west1 --project "$PROJECT" \
+  --format='value(spec.template.spec.serviceAccountName)')
+gcloud artifacts repositories add-iam-policy-binding cloud-run-source-deploy --location us-west1 --project "$PROJECT" \
+  --member "serviceAccount:$SA" --role roles/artifactregistry.writer >/dev/null \
+  && echo "Granted image push to cloud-run-source-deploy"
+gcloud run services add-iam-policy-binding fhirlabs-udaped --region us-west1 --project "$PROJECT" \
+  --member "serviceAccount:$SA" --role roles/run.developer >/dev/null \
+  && echo "Granted deploys of fhirlabs-udaped"
+gcloud iam service-accounts add-iam-policy-binding "$RUNTIME_SA" --project "$PROJECT" \
+  --member "serviceAccount:$SA" --role roles/iam.serviceAccountUser >/dev/null \
+  && echo "Deploy account may run revisions as $RUNTIME_SA"
+gcloud compute networks subnets add-iam-policy-binding udaped-direct --region us-west1 --project "$PROJECT" \
+  --member "serviceAccount:$SA" --role roles/compute.networkUser >/dev/null \
+  && echo "Granted use of the udaped-direct subnet"
+
+# The pre-packaged client certificates (private keys, not in git) live in their own bucket, which holds
+# nothing else; the build job copies them into the image's last layer.
+gcloud storage buckets create gs://udap-idp-udaped-certs --project "$PROJECT" --location us-west1 \
+  --uniform-bucket-level-access --public-access-prevention
+gcloud storage buckets add-iam-policy-binding gs://udap-idp-udaped-certs \
+  --member "serviceAccount:$SA" --role roles/storage.objectViewer >/dev/null \
+  && echo "Granted read of gs://udap-idp-udaped-certs (upload the six certificates there)"
+
 # The build itself runs as Cloud Build's service account (which already deploys today); the deploy
 # account must be allowed to start builds that run as it.
 BUILD_SA=$(gcloud builds get-default-service-account --project "$PROJECT" --format='value(serviceAccountEmail)')

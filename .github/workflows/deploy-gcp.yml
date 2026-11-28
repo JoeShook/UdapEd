@@ -1,10 +1,13 @@
 name: Deploy to Cloud Run
 
-# Deploys the server to the fhirlabs-udaped Cloud Run service with cloudbuild.yaml.
+# Deploys the server to the fhirlabs-udaped Cloud Run service.
 #
-# A release tag deploys only after the regression tests pass against the exact image the
-# deploy would ship. To deploy anyway, run this workflow from the Actions tab with "force"
-# ticked: the regression job is skipped and the run is marked as forced.
+# The build job builds the image once, runs the regression tests against it and pushes it to
+# Artifact Registry; the deploy job then points the service at that exact image. To deploy without
+# the tests, run this workflow from the Actions tab with "force" ticked: the image is still built
+# and pushed, the tests are skipped and the run is marked as forced.
+#
+# cloudbuild.yaml does the same build and deploy from a developer machine (gcloud builds submit).
 #
 # One-time GCP setup (Workload Identity Federation, no stored keys): tools/gcp-github-deploy-setup.sh
 # Repository variables it needs: GCP_WIF_PROVIDER, GCP_DEPLOY_SA.
@@ -70,16 +73,33 @@ jobs:
         echo "Version $ver, forced: $forced"
 
   # ---------------------------------------------------------------------------
-  # Regression gate: unit tests, then the Playwright flows (client credentials,
-  # authorization code, Tiered OAuth) against the image built from this commit.
+  # Build the image once, test it, push it. The deploy job ships this exact image.
+  #
+  # Unit tests, then the Playwright flows (client credentials, authorization code,
+  # Tiered OAuth, pre-packaged certificates) against the image. A forced run
+  # skips the tests but still builds and pushes.
   # ---------------------------------------------------------------------------
-  regression:
+  build:
     needs: prepare
-    if: needs.prepare.outputs.forced != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # The WIF provider only trusts tokens from this environment; this job reads the pre-packaged
+    # certificates and pushes the image.
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      image: ${{ steps.image.outputs.image }}
+    env:
+      FORCED: ${{ needs.prepare.outputs.forced }}
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
     - uses: actions/checkout@v4
+
+    - name: Image name
+      id: image
+      run: echo "image=$GCP_REGION-docker.pkg.dev/$GCP_PROJECT/cloud-run-source-deploy/fhirlabs.udaped:$VERSION" >> "$GITHUB_OUTPUT"
 
     - uses: actions/setup-dotnet@v4
       with:
@@ -94,25 +114,50 @@ jobs:
 
     # Tests tagged LocalEnvironment need a developer machine: GCP credentials, local servers, local files.
     - name: Unit tests
+      if: env.FORCED != 'true'
       run: dotnet test _tests/UtilityTests/UtilityTests.csproj -c Release --logger "trx;LogFileName=utility.trx" --results-directory test-results --filter "Category!=LocalEnvironment"
 
     - uses: docker/setup-buildx-action@v3
 
     # GitHub's cache keeps the image's layers between runs (mode=max includes the restore and build stages).
-    - name: Build the image the deploy would ship
+    # The certificates are not in the checkout, so none of these cached layers holds a private key.
+    - name: Build the application image
       uses: docker/build-push-action@v6
       with:
         context: .
         file: Server/Dockerfile.gcp
         build-args: TAG_NAME=${{ needs.prepare.outputs.version }}
-        tags: udaped:candidate
+        tags: udaped:app
         load: true
         cache-from: type=gha
         cache-to: type=gha,mode=max
 
+    - uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+        service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+    - uses: google-github-actions/setup-gcloud@v2
+
+    # The pre-packaged client certificates carry private keys, so they are not in git. They go into a last
+    # layer, built outside the checkout and without the GitHub cache.
+    - name: Add the pre-packaged certificates
+      env:
+        IMAGE: ${{ steps.image.outputs.image }}
+      run: |
+        certs="$RUNNER_TEMP/certs"
+        mkdir -p "$certs/CertificateStore"
+        gcloud storage cp "gs://udap-idp-udaped-certs/*" "$certs/CertificateStore/" --project "$GCP_PROJECT"
+        ls -l "$certs/CertificateStore"
+        docker build --build-arg BASE=udaped:app -t "$IMAGE" -f Server/Dockerfile.certs "$certs"
+        rm -rf "$certs"
+
     # Over https: the authorization code flows register a redirect URI on UdapEd's own origin,
     # and authorization servers only accept https redirect URIs.
     - name: Start it
+      if: env.FORCED != 'true'
+      env:
+        IMAGE: ${{ steps.image.outputs.image }}
       run: |
         mkdir -p "$RUNNER_TEMP/https"
         dotnet dev-certs https -ep "$RUNNER_TEMP/https/udaped.pfx" -p ci
@@ -121,7 +166,7 @@ jobs:
           -e "ASPNETCORE_URLS=https://+:8443;http://+:8080" \
           -e ASPNETCORE_Kestrel__Certificates__Default__Path=/https/udaped.pfx \
           -e ASPNETCORE_Kestrel__Certificates__Default__Password=ci \
-          udaped:candidate
+          "$IMAGE"
         for i in $(seq 1 60); do
           if curl -fsSk -o /dev/null https://localhost:8443/; then echo "UdapEd is up"; exit 0; fi
           sleep 2
@@ -132,21 +177,22 @@ jobs:
 
     # The Chromium build Playwright downloads, keyed on the Playwright version.
     - name: Cache Playwright browsers
+      if: env.FORCED != 'true'
       uses: actions/cache@v4
       with:
         path: ~/.cache/ms-playwright
         key: playwright-${{ runner.os }}-${{ hashFiles('_tests/UdapEd.E2E/UdapEd.E2E.csproj') }}
     - name: Install Playwright Chromium
+      if: env.FORCED != 'true'
       run: |
         dotnet build _tests/UdapEd.E2E -c Release
         pwsh _tests/UdapEd.E2E/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
 
-    # The pre-packaged certificates (private keys, not in git) are copied in by Cloud Build, so this image lacks them;
-    # the smoke run after the deploy checks them.
-    - name: End-to-end tests against the candidate image
+    - name: End-to-end tests against the image
+      if: env.FORCED != 'true'
       env:
         UDAPED_URL: https://localhost:8443
-      run: dotnet test _tests/UdapEd.E2E -c Release --no-build --logger "trx;LogFileName=e2e.trx" --results-directory test-results --filter "Category!=PrePackagedCertificates"
+      run: dotnet test _tests/UdapEd.E2E -c Release --no-build --logger "trx;LogFileName=e2e.trx" --results-directory test-results
 
     - name: Container log
       if: failure()
@@ -160,18 +206,23 @@ jobs:
         path: test-results
         if-no-files-found: ignore
 
+    - name: Push the tested image
+      env:
+        IMAGE: ${{ steps.image.outputs.image }}
+      run: |
+        gcloud auth configure-docker "$GCP_REGION-docker.pkg.dev" --quiet
+        docker push "$IMAGE"
+
   # ---------------------------------------------------------------------------
-  # Deploy. Runs when the regression job passed, or when the run was forced.
+  # Deploy the image the build job tested. Only the image changes; the service
+  # keeps its settings (scaling, secrets, network, environment variables).
   # ---------------------------------------------------------------------------
   deploy:
-    needs: [prepare, regression]
-    if: >-
-      !cancelled() && needs.prepare.result == 'success' &&
-      (needs.regression.result == 'success' || needs.prepare.outputs.forced == 'true')
+    needs: [prepare, build]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    # The WIF provider only trusts tokens from this environment. Add required reviewers to it
-    # (Settings > Environments > production) if you also want a manual approval step.
+    timeout-minutes: 20
+    # Add required reviewers to this environment (Settings > Environments > production) if you also want a
+    # manual approval step before a deploy.
     environment: production
     permissions:
       contents: read
@@ -179,8 +230,6 @@ jobs:
     outputs:
       previous: ${{ steps.previous.outputs.revision }}
     steps:
-    - uses: actions/checkout@v4
-
     - name: Say the deploy was forced
       if: needs.prepare.outputs.forced == 'true'
       run: |
@@ -202,10 +251,10 @@ jobs:
         echo "revision=$rev" >> "$GITHUB_OUTPUT"
         echo "Serving before this deploy: $rev"
 
-    - name: Build and deploy with Cloud Build
+    - name: Deploy the tested image
       env:
-        VERSION: ${{ needs.prepare.outputs.version }}
-      run: gcloud builds submit --project "$GCP_PROJECT" --config cloudbuild.yaml --substitutions "TAG_NAME=$VERSION" .
+        IMAGE: ${{ needs.build.outputs.image }}
+      run: gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$GCP_REGION" --project "$GCP_PROJECT" --quiet
 
     # udaped.fhirlabs.net is behind Cloud CDN, which caches index.html and static files for up to an hour.
     - name: Clear the CDN cache
@@ -216,10 +265,11 @@ jobs:
     - name: Summary
       env:
         VERSION: ${{ needs.prepare.outputs.version }}
+        IMAGE: ${{ needs.build.outputs.image }}
         PREVIOUS: ${{ steps.previous.outputs.revision }}
       run: |
         {
-          echo "Deployed **$VERSION** to $SERVICE."
+          echo "Deployed **$VERSION** to $SERVICE ($IMAGE)."
           echo ""
           echo "Roll back to the previous revision:"
           echo '```'

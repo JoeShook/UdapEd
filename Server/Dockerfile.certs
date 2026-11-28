@@ -1,0 +1,7 @@
+# Adds the pre-packaged client certificates to an already built UdapEd image.
+#
+# They carry private keys, so they are not in git and not in the main build (whose layers GitHub caches).
+# The build context is a directory holding only CertificateStore/. Used by .github/workflows/deploy-gcp.yml.
+ARG BASE
+FROM ${BASE}
+COPY CertificateStore/ /app/CertificateStore/
