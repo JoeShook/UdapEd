@@ -1,4 +1,10 @@
 steps:
+# The pre-packaged client certificates carry private keys, so they are not in git (*.pfx, *.p12 are ignored).
+# Copy them from the private bucket into the build, whether the build was started from GitHub or by hand.
+- name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+  entrypoint: bash
+  args: ['-c', 'gcloud storage cp "gs://cert_store_private/udaped/CertificateStore/*" Server/CertificateStore/ && ls -l Server/CertificateStore']
+
 # Build the container image
 - name: 'gcr.io/cloud-builders/docker'
   args: [
