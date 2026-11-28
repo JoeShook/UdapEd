@@ -50,6 +50,11 @@ public class TieredOAuthTests(BrowserFixture browser, ITestOutputHelper output) 
 
             var requestPanel = ui.Hook("tiered-step-code-request", ui.PanelTitled("2. Build Authorization Code Request"));
             await ui.ExpandAsync(requestPanel);
+            // The IdP is saved asynchronously after the field loses focus; step 2 changes once it lands
+            // (the "needs IdP" warning goes, Build is enabled). Wait for that before using the step.
+            await Assertions.Expect(ui.Hook("tiered-code-build-authorize",
+                requestPanel.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Build Access Code Request" })))
+                .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 15_000 });
             // SSRAA 2.0 requires PKCE (S256).
             await ui.CheckAsync(ui.Either(ui.CheckBoxOf("tiered-code-pkce"),
                 requestPanel.Locator("label.mud-checkbox:has-text('Enable PKCE') input[type='checkbox']").First));
