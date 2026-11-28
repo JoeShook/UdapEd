@@ -36,3 +36,8 @@ steps:
 
 images:
 - 'us-west1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/fhirlabs.udaped:$TAG_NAME'
+
+# Logs go to Cloud Logging, so the GitHub deploy account streams them with Logging Viewer instead of the
+# project-wide Viewer role (which can read every object in the project's buckets).
+options:
+  logging: CLOUD_LOGGING_ONLY
