@@ -94,12 +94,16 @@ public sealed class UdapEdPage(IPage page)
         }
     }
 
-    /// <summary>Ticks a MudCheckBox input unless it is already checked.</summary>
+    /// <summary>
+    /// Ticks a MudCheckBox input unless it is already checked. MudCheckBox shows the new state when Blazor re-renders
+    /// after the click; Playwright's CheckAsync looks right after clicking and fails when that render is slow (the page
+    /// busy saving app state, say). So: click, then wait for the box to show as checked.
+    /// </summary>
     public async Task CheckAsync(ILocator checkBoxInput)
     {
         if (!await checkBoxInput.IsCheckedAsync())
         {
-            await checkBoxInput.CheckAsync(new LocatorCheckOptions { Force = true });
+            await checkBoxInput.ClickAsync(new LocatorClickOptions { Force = true });
         }
         await Assertions.Expect(checkBoxInput).ToBeCheckedAsync();
     }
