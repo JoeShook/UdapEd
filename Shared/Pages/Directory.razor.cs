@@ -449,6 +449,55 @@ public partial class Directory
         return node;
     }
 
+    /// <summary>Opens a result in the resource viewer, which follows further references the same way.</summary>
+    private async T.Task OpenResource(string reference)
+    {
+        var resource = await ResolveReference(reference);
+
+        if (resource == null)
+        {
+            _outComeSeverity = Severity.Warning;
+            _outComeMessage = $"Could not read {HtmlSanitizer.Sanitize(reference)}.";
+            return;
+        }
+
+        var parameters = new DialogParameters<FhirResourceDialog>
+        {
+            { d => d.Resource, resource },
+            { d => d.Resolve, ResolveReference },
+            { d => d.DisplayName, r => _fhirResults.Bundle?.DisplayName(r) ?? new DirectoryBundle(new Bundle(), null).DisplayName(r) }
+        };
+
+        await DialogService.ShowAsync<FhirResourceDialog>(null, parameters, new DialogOptions
+        {
+            MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true
+        });
+    }
+
+    /// <summary>
+    /// A reference from the results: taken from the search Bundle when it is there, otherwise read from the
+    /// directory (relative references resolve against the Base Url).
+    /// </summary>
+    private async T.Task<Resource?> ResolveReference(string reference)
+    {
+        if (_fhirResults.Bundle?.Resolve(reference) is { } inBundle)
+        {
+            return inBundle;
+        }
+
+        if (reference.StartsWith('#'))
+        {
+            return null;
+        }
+
+        var url = Uri.TryCreate(reference, UriKind.Absolute, out _)
+            ? reference
+            : $"{_fhirSearch.BaseUrl.Trim().TrimEnd('/')}/{reference.TrimStart('/')}";
+        var result = await FhirService.Get(url);
+
+        return result.Result is OperationOutcome ? null : result.Result;
+    }
+
     private static string? NpiDetail(Resource resource)
     {
         var npis = DirectoryBundle.Npis(resource).ToList();

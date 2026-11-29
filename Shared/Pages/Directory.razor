@@ -314,7 +314,8 @@
                                                         @switch (presenter.Type)
                                                         {
                                                             case ResourceType:
-                                                                <MudText Typo="Typo.subtitle1"><b>@presenter.Name</b></MudText>
+                                                                <MudLink Typo="Typo.subtitle1" OnClick="@(() => OpenResource(presenter.ResourceReference))"
+                                                                         title="Open this resource" data-testid="directory-open"><b>@presenter.Name</b></MudLink>
                                                                 @if (presenter.Detail != null)
                                                                 {
                                                                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@presenter.Detail</MudChip>
@@ -324,20 +325,25 @@
 
                                                             case RelatedType:
                                                                 <MudIcon Icon="@Icons.Material.Outlined.Link" Size="Size.Small" />
-                                                                <MudText Typo="Typo.body2">@presenter.Detail: @presenter.Name</MudText>
+                                                                <MudText Typo="Typo.body2">@presenter.Detail:</MudText>
+                                                                <MudLink Typo="Typo.body2" OnClick="@(() => OpenResource(presenter.ResourceReference))"
+                                                                         title="Open this resource">@presenter.Name</MudLink>
                                                                 <MudText Typo="Typo.caption" Class="mud-text-secondary">@presenter.ResourceReference</MudText>
                                                                 break;
 
                                                             case UnresolvedType:
                                                                 <MudIcon Icon="@Icons.Material.Outlined.HelpOutline" Size="Size.Small" />
+                                                                <MudLink Typo="Typo.body2" OnClick="@(() => OpenResource(presenter.ResourceReference))"
+                                                                         title="Read it from the directory">@presenter.ResourceReference</MudLink>
                                                                 <MudText Typo="Typo.body2" Class="mud-text-secondary">
-                                                                    @presenter.ResourceReference is not in these results. Tick the endpoint include to fetch it.
+                                                                    is not in these results: click to read it, or tick the endpoint include.
                                                                 </MudText>
                                                                 break;
 
                                                             case EndpointType:
                                                                 <MudIcon Icon="@Icons.Material.Outlined.Hub" Size="Size.Small" Color="Color.Tertiary" />
-                                                                <MudText Typo="Typo.body1">@presenter.Name</MudText>
+                                                                <MudLink Typo="Typo.body1" OnClick="@(() => OpenResource(presenter.ResourceReference))"
+                                                                         title="Open this Endpoint">@presenter.Name</MudLink>
                                                                 @if (!string.IsNullOrEmpty(presenter.Detail))
                                                                 {
                                                                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Tertiary">@presenter.Detail</MudChip>
