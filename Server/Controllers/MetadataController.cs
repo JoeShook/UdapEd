@@ -49,7 +49,9 @@ public class MetadataController : Controller
 
     // get fully validated metadata from .well-known/udap  
     [HttpGet]
-    public async Task<IActionResult> Get([FromQuery] string metadataUrl, [FromQuery] string community)
+    // probe=true (the Directory page checking each Endpoint) validates without making metadataUrl the session's
+    // FHIR server, which Patient Search and the access token follow.
+    public async Task<IActionResult> Get([FromQuery] string metadataUrl, [FromQuery] string community, [FromQuery] bool probe = false)
     {
         var anchorString = HttpContext.Session.GetString(UdapEdConstants.UDAP_ANCHOR_CERTIFICATE);
 
@@ -83,7 +85,11 @@ public class MetadataController : Controller
             // Show the metadata even when it failed validation, next to the problems found. The UdapClient keeps
             // only validated metadata in UdapServerMetadata; the response carries what was downloaded.
             result.UdapServerMetaData = _udapClient.UdapServerMetadata ?? response.UnvalidatedMetadata;
-            HttpContext.Session.SetString(UdapEdConstants.BASE_URL, metadataUrl);
+
+            if (!probe)
+            {
+                HttpContext.Session.SetString(UdapEdConstants.BASE_URL, metadataUrl);
+            }
 
             return Ok(result);
         }

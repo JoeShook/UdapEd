@@ -503,7 +503,7 @@ private readonly List<string> _supportedResources = new List<string>()
         using var timeout = new CancellationTokenSource(ProbeTimeout);
         try
         {
-            return await MetadataService.GetUdapMetadataVerificationModel(link, null, timeout.Token);
+            return await MetadataService.ProbeUdapMetadata(link, timeout.Token);
         }
         catch (OperationCanceledException)
         {
