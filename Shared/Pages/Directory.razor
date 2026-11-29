@@ -77,7 +77,18 @@
                                                                  CoerceValue="true"
                                                                  MaxItems="null"
                                                                  Dense="true"
-                                                                 Variant="Variant.Outlined" />
+                                                                 Variant="Variant.Outlined">
+                                                    <ItemTemplate Context="paramCode">
+                                                        @if (_capabilities.IsAdvertised("param", _fhirSearch.ResourceName, paramCode))
+                                                        {
+                                                            <MudText Typo="Typo.body2">@paramCode</MudText>
+                                                        }
+                                                        else
+                                                        {
+                                                            <MudText Typo="Typo.body2" Class="mud-text-secondary" title="In the NDH IG; this directory's CapabilityStatement does not list it">@paramCode (NDH IG)</MudText>
+                                                        }
+                                                    </ItemTemplate>
+                                                </MudAutocomplete>
                                             </MudTd>
                                             <MudTd DataLabel="Modifier">
                                                 <MudSelect Dense="true" T="string"
@@ -115,9 +126,11 @@
                                         <ChildContent>
                                             @foreach (var include in _capabilities.IncludesFor(_fhirSearch.ResourceName).Prepend($"{_fhirSearch.ResourceName}:*"))
                                             {
-                                                <MudCheckBox T="bool" Label="@include" Dense="true"
+                                                <MudCheckBox T="bool" Dense="true"
                                                              Value="@IncludeChecked(_fhirSearch.Includes, include)"
-                                                             ValueChanged="@(v => SetInclude(_fhirSearch.Includes, include, v))" />
+                                                             ValueChanged="@(v => SetInclude(_fhirSearch.Includes, include, v))">
+                                                    @IncludeLabel("include", include)
+                                                </MudCheckBox>
                                             }
                                         </ChildContent>
                                     </MudExpansionPanel>
@@ -132,9 +145,11 @@
                                         <ChildContent>
                                             @foreach (var revInclude in _capabilities.RevIncludesFor(_fhirSearch.ResourceName).Prepend("*"))
                                             {
-                                                <MudCheckBox T="bool" Label="@revInclude" Dense="true"
+                                                <MudCheckBox T="bool" Dense="true"
                                                              Value="@IncludeChecked(_fhirSearch.RevIncludes, revInclude)"
-                                                             ValueChanged="@(v => SetInclude(_fhirSearch.RevIncludes, revInclude, v))" />
+                                                             ValueChanged="@(v => SetInclude(_fhirSearch.RevIncludes, revInclude, v))">
+                                                    @IncludeLabel("revinclude", revInclude)
+                                                </MudCheckBox>
                                             }
                                         </ChildContent>
                                     </MudExpansionPanel>

@@ -102,7 +102,7 @@ public partial class Directory
 
     private string CapabilitiesNote =>
         _capabilities.Source != null
-            ? $"Parameters and includes from {_capabilities.Source}, plus the NDH IG's."
+            ? $"Resources, parameters and includes from {_capabilities.Source}. Greyed options marked (NDH IG) are not listed there and the directory may ignore them."
             : "Parameters and includes from the NDH IG (the directory's CapabilityStatement could not be read).";
 
     protected override async T.Task OnInitializedAsync()
@@ -180,15 +180,18 @@ public partial class Directory
 
     private T.Task<IEnumerable<string>> SearchParamNames(string? text, CancellationToken token) =>
         T.Task.FromResult(_capabilities.SearchParamsFor(_fhirSearch.ResourceName)
+            .OrderByDescending(code => _capabilities.IsAdvertised("param", _fhirSearch.ResourceName, code))
+            .ThenBy(code => code, StringComparer.Ordinal)
             .Where(code => string.IsNullOrWhiteSpace(text) || code.Contains(text, StringComparison.OrdinalIgnoreCase)));
 
     private void AddSearchParam()
     {
+        // A new row starts blank, except for the first row of a resource with an obvious first parameter.
+        // Guessing the directory's first listed parameter picked unhelpful ones (PractitionerRole: practitioner, date).
         var used = _fhirSearch.SearchParams.Select(p => p.Name).ToHashSet();
         var name = DefaultParam(_fhirSearch.ResourceName) is { } preferred && !used.Contains(preferred.Name)
             ? preferred
-            : (_capabilities.SearchParamsFor(_fhirSearch.ResourceName).FirstOrDefault(code => !used.Contains(code)) ?? string.Empty,
-                null);
+            : (string.Empty, null);
 
         _fhirSearch.SearchParams.Add(new FhirSearchParam(name.Name, string.Empty, null, name.Value ?? string.Empty)
         {
@@ -215,6 +218,23 @@ public partial class Directory
     }
 
     private static bool IncludeChecked(Dictionary<string, bool> map, string key) => map.GetValueOrDefault(key);
+
+    /// <summary>
+    /// Wildcards (<c>Resource:*</c>, <c>*</c>) and what the directory advertises read plainly; options known only
+    /// from the NDH IG are greyed and tagged, since the directory may ignore them.
+    /// </summary>
+    private RenderFragment IncludeLabel(string kind, string value) => builder =>
+    {
+        var plain = value.EndsWith('*') || _capabilities.IsAdvertised(kind, _fhirSearch.ResourceName, value);
+        builder.OpenElement(0, "span");
+        if (!plain)
+        {
+            builder.AddAttribute(1, "class", "mud-text-secondary");
+            builder.AddAttribute(2, "title", "In the NDH IG; this directory's CapabilityStatement does not list it");
+        }
+        builder.AddContent(3, plain ? value : $"{value} (NDH IG)");
+        builder.CloseElement();
+    };
 
     private void SetInclude(Dictionary<string, bool> map, string key, bool value)
     {

@@ -188,6 +188,12 @@ public class DirectorySearchTests
         merged.SearchParamsFor("Organization").ShouldBe(["name", "endpoint"]);
         merged.IncludesFor("Organization").ShouldBe(["Organization:partof", "Organization:endpoint"]);
         merged.Source.ShouldBe("cms");
+        merged.IsAdvertised("include", "Organization", "Organization:partof").ShouldBeTrue();
+        merged.IsAdvertised("include", "Organization", "Organization:endpoint").ShouldBeFalse();
+        merged.IsAdvertised("param", "Organization", "name").ShouldBeTrue();
+        merged.IsAdvertised("param", "Organization", "endpoint").ShouldBeFalse();
+        DirectoryCapabilities.From(ig, "ig").MergedWith(new DirectoryCapabilities())
+            .IsAdvertised("param", "Organization", "endpoint").ShouldBeTrue();
     }
 
     private static Bundle.EntryComponent Match(Resource resource) => Entry(resource, Bundle.SearchEntryMode.Match);

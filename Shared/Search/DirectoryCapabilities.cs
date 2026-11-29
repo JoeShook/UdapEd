@@ -33,6 +33,16 @@ public sealed class DirectoryCapabilities
     /// <summary>Where the directory-specific part came from; null when only the NDH IG is known.</summary>
     public string? Source { get; private init; }
 
+    /// <summary>Entries the directory's own CapabilityStatement lists, keyed "kind|resource|value".</summary>
+    private readonly HashSet<string> _advertised = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Whether the directory itself advertises a search parameter ("param"), include ("include") or reverse
+    /// include ("revinclude"). True for everything when no directory CapabilityStatement was read.
+    /// </summary>
+    public bool IsAdvertised(string kind, string? resource, string value) =>
+        Source == null || _advertised.Contains($"{kind}|{resource}|{value}");
+
     public IReadOnlyList<string> SearchParamsFor(string? resource) => Lookup(SearchParams, resource);
     public IReadOnlyList<string> IncludesFor(string? resource) => Lookup(Includes, resource);
     public IReadOnlyList<string> RevIncludesFor(string? resource) => Lookup(RevIncludes, resource);
@@ -85,6 +95,8 @@ public sealed class DirectoryCapabilities
             merged.Add(resource, SearchParamsFor(resource), IncludesFor(resource), RevIncludesFor(resource));
         }
 
+        merged._advertised.UnionWith(Source == null ? [] : AllEntries());
+
         foreach (var resource in fallback.Resources)
         {
             if (Resources.Count > 0 && !Resources.Contains(resource))
@@ -98,6 +110,11 @@ public sealed class DirectoryCapabilities
 
         return merged;
     }
+
+    private IEnumerable<string> AllEntries() =>
+        SearchParams.SelectMany(kv => kv.Value.Select(v => $"param|{kv.Key}|{v}"))
+            .Concat(Includes.SelectMany(kv => kv.Value.Select(v => $"include|{kv.Key}|{v}")))
+            .Concat(RevIncludes.SelectMany(kv => kv.Value.Select(v => $"revinclude|{kv.Key}|{v}")));
 
     private void Add(string resource, IEnumerable<string?> searchParams, IEnumerable<string?> includes,
         IEnumerable<string?> revIncludes)
