@@ -92,16 +92,20 @@ public partial class Directory
         _capabilities.Resources.Count > 0 ? _capabilities.Resources : DirectoryCapabilities.DefaultResources;
 
     /// <summary>
-    /// Suggestions for the Base Url field. Everything while the field is empty or still holds a known URL;
-    /// otherwise only the URLs containing what was typed, so Enter never swaps a typed URL for the old one.
+    /// Suggestions for the Base Url field. The autocomplete highlights the first suggestion and Enter or leaving
+    /// the field selects it, so the URL in the field always comes first: a typed URL is never swapped for another.
     /// </summary>
     private T.Task<IEnumerable<string>> SearchKnownDirectories(string? text, CancellationToken token)
     {
+        var typed = text?.Trim() ?? string.Empty;
         var urls = KnownDirectories.Select(d => d.Url).ToList();
-        var showAll = string.IsNullOrWhiteSpace(text) || urls.Contains(text.Trim(), StringComparer.OrdinalIgnoreCase);
-        return T.Task.FromResult(showAll
-            ? urls.AsEnumerable()
-            : urls.Where(u => u.Contains(text!.Trim(), StringComparison.OrdinalIgnoreCase)));
+        var exact = urls.Any(u => string.Equals(u, typed, StringComparison.OrdinalIgnoreCase));
+
+        IEnumerable<string> suggestions = typed.Length == 0 || exact
+            ? urls.OrderByDescending(u => string.Equals(u, typed, StringComparison.OrdinalIgnoreCase))
+            : urls.Where(u => u.Contains(typed, StringComparison.OrdinalIgnoreCase));
+
+        return T.Task.FromResult(suggestions);
     }
 
     private static string? DirectoryNote(string? url) =>
