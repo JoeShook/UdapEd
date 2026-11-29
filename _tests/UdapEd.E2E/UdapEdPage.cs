@@ -130,7 +130,8 @@ public sealed class UdapEdPage(IPage page)
     /// </summary>
     public async Task DiscoverAsync()
     {
-        await OpenAsync("/udapDiscovery", "discovery-query");
+        // The Query button is hidden while a server's communities are listed, so wait on the Base URL field.
+        await OpenAsync("/udapDiscovery", "discovery-base-url");
 
         // Trust anchor: UdapEd's pre-packaged anchor for the community (FhirLabs Test CA for udap://fhirlabs.net/).
         var anchorCard = Page.Locator(".mud-card:has-text('Choose Trust Anchor Certificate')").First;
@@ -141,7 +142,11 @@ public sealed class UdapEdPage(IPage page)
 
         await InputOf("discovery-base-url").FillAsync(E2ESettings.FhirBaseUrl);
         await InputOf("discovery-community").FillAsync(E2ESettings.Community);
-        await ByTestId("discovery-query").ClickAsync();
+        // A server with listed communities (FhirLabs) is queried from the community's row; other servers, and
+        // UdapEd builds from before the rows replaced it, use the page's Query button.
+        var communityRowQuery = Page.Locator(
+            $"[data-community='{E2ESettings.Community}'] [data-testid='community-scenario-query']");
+        await ByTestId("discovery-query").Or(communityRowQuery).First.ClickAsync();
         await WaitForTextAsync("discovery-result", "registration_endpoint");
 
         // Untrusted metadata and signed-metadata token errors are shown as error alerts.

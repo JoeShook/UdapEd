@@ -5,15 +5,19 @@
 <ErrorBoundary @ref="ErrorBoundary">
   <ChildContent>
       <MudGrid Class="mt-4">
-          <MudItem sm="4" xs="12">
+          <MudItem xs="12" md="7" lg="8">
               <MudText Typo="Typo.h4" >Udap Metadata</MudText>
               <MudStack Wrap="Wrap.Wrap" Row="true">
-                  <MudButton Class="mt-3"
-                             Color="Color.Primary"
-                             ButtonType="ButtonType.Button"
-                             Variant="Variant.Filled"
-                             OnClick="GetMetadata"
-                             data-testid="discovery-query">Query</MudButton>
+                  @* A server with listed communities is queried from its community rows instead. *@
+                  @if (Scenarios.Count == 0)
+                  {
+                      <MudButton Class="mt-3"
+                                 Color="Color.Primary"
+                                 ButtonType="ButtonType.Button"
+                                 Variant="Variant.Filled"
+                                 OnClick="GetMetadata"
+                                 data-testid="discovery-query">Query</MudButton>
+                  }
 
                   <MudButton Class="mt-3"
                              Color="Color.Primary"
@@ -27,10 +31,9 @@
                                       HostName="@CommunityScenarios.HostFor(BaseUrl)?.Name"
                                       AnchorName="@(AppState.AnchorLoaded ? AppState.UdapAnchorCertificateInfo?.PrePackagedName : null)"
                                       Busy="@_isLoading"
-                                      OnTry="TryScenario" />
+                                      OnQuery="QueryScenario" />
           </MudItem>
-          <MudSpacer/>
-          <MudItem sm="8" xs="12">
+          <MudItem xs="12" md="5" lg="4">
               <MudGrid Spacing="2" Justify="Justify.FlexEnd" Class="bottom:0;right:0">
                   <UdapAnchorCertificate/>
               </MudGrid>
@@ -53,6 +56,9 @@
 		                  @bind-Value="Community" 
 		                  Label="Community" 
 		                  Variant="Variant.Text"
+		                  Immediate="true"
+		                  OnKeyDown="CommunityKeyDown"
+		                  HelperText="Enter queries this community"
 		                  data-testid="discovery-community"
 		                  ></MudTextField>
                   </MudItem>

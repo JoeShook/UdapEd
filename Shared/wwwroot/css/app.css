@@ -342,6 +342,12 @@ textarea.pre {
     color: var(--mud-palette-primary);
 }
 
+/* A summary count of zero: greyed, icon included, so only real failures and warnings stand out. */
+.mud-chip.udaped-chip-none,
+.mud-chip.udaped-chip-none .mud-icon-root {
+    color: var(--mud-palette-text-disabled);
+}
+
 .udaped-check {
     display: flex;
     align-items: flex-start;

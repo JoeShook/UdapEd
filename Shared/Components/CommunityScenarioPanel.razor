@@ -2,9 +2,9 @@
 
 @*
     The communities a server offers, as test scenarios: what each one does, the anchor it needs and the outcome
-    to expect. "Try" fills the Community field, loads the anchor and runs the query. With a pre-packaged anchor
-    loaded, only the communities that use it are listed; the rest are a click away. Laid out to fit the narrow
-    column under the Query button.
+    to expect. Each row's Query button fills the Community field, loads the anchor and runs the query; it stands in
+    for the page's own Query button while the list is shown. With a pre-packaged anchor loaded, only the communities
+    that use it are listed; the rest are a click away.
 *@
 
 @if (Scenarios.Count > 0)
@@ -27,7 +27,8 @@
         @if (_expanded)
         {
             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block px-1">
-                Optional. Each one tests something; Try fills the Community field, loads its anchor and queries.
+                Each one tests something; Query fills the Community field, loads its anchor and queries.
+                To query a community that isn't listed, type it in the Community field and press Enter.
             </MudText>
             @if (hidden > 0)
             {
@@ -48,8 +49,8 @@
                                Color="Color.Primary"
                                Disabled="Busy"
                                StartIcon="@Icons.Material.Filled.PlayArrow"
-                               OnClick="@(() => OnTry.InvokeAsync(scenario))"
-                               data-testid="community-scenario-try">Try</MudButton>
+                               OnClick="@(() => OnQuery.InvokeAsync(scenario))"
+                               data-testid="community-scenario-query">Query</MudButton>
                     <div class="udaped-scenario-body">
                         <div class="udaped-scenario-title">
                             <MudText Typo="Typo.body2"><b>@scenario.Title</b></MudText>
@@ -102,7 +103,7 @@
 
     [Parameter] public bool Busy { get; set; }
 
-    [Parameter] public EventCallback<CommunityScenario> OnTry { get; set; }
+    [Parameter] public EventCallback<CommunityScenario> OnQuery { get; set; }
 
     private bool _expanded = true;
     private bool _showAll;
