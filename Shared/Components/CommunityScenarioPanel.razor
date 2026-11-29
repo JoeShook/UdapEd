@@ -1,0 +1,134 @@
+﻿@using UdapEd.Shared.Model.Discovery
+
+@*
+    The communities a server offers, as test scenarios: what each one does, the anchor it needs and the outcome
+    to expect. "Try" fills the Community field, loads the anchor and runs the query. With a pre-packaged anchor
+    loaded, only the communities that use it are listed; the rest are a click away. Laid out to fit the narrow
+    column under the Query button.
+*@
+
+@if (Scenarios.Count > 0)
+{
+    var matching = CommunityScenarios.ForAnchor(Scenarios, AnchorName);
+    var shown = _showAll ? Scenarios : matching;
+    var hidden = Scenarios.Count - matching.Count;
+    <MudPaper Outlined="true" Class="pa-2 mt-3 udaped-scenarios" data-testid="community-scenarios">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+            <MudIconButton Icon="@(_expanded ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
+                           Size="Size.Small"
+                           OnClick="@(() => _expanded = !_expanded)"
+                           title="@(_expanded ? "Hide the communities" : "Show the communities")"
+                           data-testid="community-scenarios-toggle" />
+            <MudText Typo="Typo.subtitle2" data-testid="community-scenarios-heading">
+                @shown.Count @(shown.Count == 1 ? "community" : "communities") on @(HostName ?? "this server")@(hidden > 0 && !_showAll ? $" for the {AnchorName}" : "")
+            </MudText>
+        </MudStack>
+
+        @if (_expanded)
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block px-1">
+                Optional. Each one tests something; Try fills the Community field, loads its anchor and queries.
+            </MudText>
+            @if (hidden > 0)
+            {
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Class="px-1"
+                           OnClick="@(() => _showAll = !_showAll)"
+                           data-testid="community-scenarios-show-all">
+                    @(_showAll ? $"Only the {AnchorName}" : $"Show {hidden} more for other anchors")
+                </MudButton>
+            }
+
+            <div class="udaped-scenario-list">
+            @foreach (var scenario in shown)
+            {
+                var selected = string.Equals(scenario.Community, Current ?? string.Empty, StringComparison.Ordinal);
+                <div class="udaped-scenario @(selected ? "udaped-scenario-selected" : null)" data-community="@scenario.Community">
+                    <MudButton Size="Size.Small"
+                               Variant="@(selected ? Variant.Filled : Variant.Outlined)"
+                               Color="Color.Primary"
+                               Disabled="Busy"
+                               StartIcon="@Icons.Material.Filled.PlayArrow"
+                               OnClick="@(() => OnTry.InvokeAsync(scenario))"
+                               data-testid="community-scenario-try">Try</MudButton>
+                    <div class="udaped-scenario-body">
+                        <div class="udaped-scenario-title">
+                            <MudText Typo="Typo.body2"><b>@scenario.Title</b></MudText>
+                            @if (scenario.Expected is { } expected)
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@ColorFor(expected)"
+                                         Icon="@IconFor(expected)" title="The outcome a correct client reports">
+                                    Expect @CommunityScenarios.Describe(expected)
+                                </MudChip>
+                            }
+                        </div>
+                        @if (scenario.IsDefault)
+                        {
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">no community parameter</MudText>
+                        }
+                        else
+                        {
+                            <code class="udaped-scenario-uri">@scenario.Community</code>
+                        }
+                        <MudText Typo="Typo.caption" Class="d-block">@scenario.Description</MudText>
+                        @if (scenario.AnchorEntry is { } anchor)
+                        {
+                            @if (anchor.Name != AnchorName)
+                            {
+                                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">Anchor: @anchor.Name</MudText>
+                            }
+                        }
+                        else if (scenario.AnchorHint != null)
+                        {
+                            <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@scenario.AnchorHint</MudText>
+                        }
+                    </div>
+                </div>
+            }
+            </div>
+        }
+    </MudPaper>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<CommunityScenario> Scenarios { get; set; } = Array.Empty<CommunityScenario>();
+
+    /// <summary>The community in the Community field.</summary>
+    [Parameter] public string? Current { get; set; }
+
+    [Parameter] public string? HostName { get; set; }
+
+    /// <summary>The pre-packaged anchor that is loaded, if any; the list narrows to the communities that use it.</summary>
+    [Parameter] public string? AnchorName { get; set; }
+
+    [Parameter] public bool Busy { get; set; }
+
+    [Parameter] public EventCallback<CommunityScenario> OnTry { get; set; }
+
+    private bool _expanded = true;
+    private bool _showAll;
+    private string? _anchorShown;
+
+    protected override void OnParametersSet()
+    {
+        // A different anchor narrows the list again.
+        if (AnchorName != _anchorShown)
+        {
+            _anchorShown = AnchorName;
+            _showAll = false;
+        }
+    }
+
+    public static Color ColorFor(DiscoveryOutcome outcome) => outcome switch
+    {
+        DiscoveryOutcome.Trusted => Color.Success,
+        DiscoveryOutcome.Untrusted => Color.Warning,
+        _ => Color.Secondary
+    };
+
+    public static string IconFor(DiscoveryOutcome outcome) => outcome switch
+    {
+        DiscoveryOutcome.Trusted => Icons.Material.Filled.VerifiedUser,
+        DiscoveryOutcome.Untrusted => Icons.Material.Filled.GppBad,
+        _ => Icons.Material.Filled.Key
+    };
+}

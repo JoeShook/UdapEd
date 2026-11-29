@@ -608,3 +608,43 @@ textarea.pre {
 .udaped-drawer.mud-drawer {
     border-right: 1px solid var(--udaped-rule);
 }
+
+/* Discovery: the community scenarios. The row being queried is marked; community URIs stay on one line. */
+/* The list sits beside the anchor card; scroll rather than push the Base URL field far down. */
+.udaped-scenario-list {
+    max-height: 360px;
+    overflow-y: auto;
+}
+
+.udaped-scenario {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    padding: 6px 4px;
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+.udaped-scenario.udaped-scenario-selected {
+    background-color: var(--mud-palette-action-default-hover);
+}
+
+.udaped-scenario-body {
+    min-width: 0;
+    flex: 1;
+}
+
+.udaped-scenario-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 6px;
+}
+
+.udaped-scenario-title .mud-chip {
+    margin: 0;
+}
+
+.udaped-scenario-uri {
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+}

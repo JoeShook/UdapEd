@@ -30,6 +30,9 @@ public partial class UdapAnchorCertificate: ComponentBase, IDisposable
         if (anchorCertificateLoadStatus != null)
         {
             anchorCertificateLoadStatus.UserSuppliedCertificate = userSuppliedCertificate ?? false;
+
+            // Read after the call: the saved app state is usually restored from local storage by now.
+            KeepPrePackagedName(AppState.UdapAnchorCertificateInfo, anchorCertificateLoadStatus);
         }
 
         await AppState.SetPropertyAsync(this, nameof(AppState.UdapAnchorCertificateInfo), anchorCertificateLoadStatus);
@@ -45,6 +48,31 @@ public partial class UdapAnchorCertificate: ComponentBase, IDisposable
 
         await JSRuntime.InvokeVoidAsync("pageEventHandlers.registerHandlers");
         RunTimer();
+    }
+
+    private string? _shownThumbprint;
+
+    /// <summary>
+    /// Another component can load an anchor (the Discovery page's community scenarios do); when the anchor in the
+    /// app state changes, the buttons follow it.
+    /// </summary>
+    protected override void OnParametersSet()
+    {
+        var info = AppState.UdapAnchorCertificateInfo;
+        if (info == null || info.Thumbprint == _shownThumbprint)
+        {
+            return;
+        }
+
+        _shownThumbprint = info.Thumbprint;
+        if (info.UserSuppliedCertificate)
+        {
+            SetCertLoadedColor(info.CertLoaded, ref AnchorLoadedColor);
+        }
+        else
+        {
+            SetCertLoadedColor(info.CertLoaded, ref PrePackagedAnchorLoadedColor);
+        }
     }
 
     [JSInvokable("OnPageFocus")]
@@ -65,6 +93,7 @@ public partial class UdapAnchorCertificate: ComponentBase, IDisposable
     private async Task OnPageFocusInstance()
     {
         var anchorCertificateLoadStatus = await DiscoveryService.AnchorCertificateLoadStatus();
+        KeepPrePackagedName(AppState.UdapAnchorCertificateInfo, anchorCertificateLoadStatus);
         await AppState.SetPropertyAsync(this, nameof(AppState.UdapAnchorCertificateInfo), anchorCertificateLoadStatus);
 
         if (anchorCertificateLoadStatus is { UserSuppliedCertificate: true })
@@ -87,8 +116,27 @@ public partial class UdapAnchorCertificate: ComponentBase, IDisposable
     private async Task LoadPrePackagedAnchor(AnchorEntry anchor)
     {
         var certViewModel = await DiscoveryService.LoadAnchor(anchor.Url);
+        if (certViewModel != null)
+        {
+            certViewModel.PrePackagedName = anchor.Name;
+        }
+
         SetCertLoadedColor(certViewModel?.CertLoaded, ref PrePackagedAnchorLoadedColor);
         await AppState.SetPropertyAsync(this, nameof(AppState.UdapAnchorCertificateInfo), certViewModel);
+    }
+
+    /// <summary>
+    /// The server reports only the certificate, so the pre-packaged name survives a status refresh while the anchor
+    /// is unchanged.
+    /// </summary>
+    private static void KeepPrePackagedName(CertificateStatusViewModel? previous, CertificateStatusViewModel? current)
+    {
+        if (current != null && previous?.PrePackagedName != null &&
+            !string.IsNullOrEmpty(current.Thumbprint) &&
+            string.Equals(previous.Thumbprint, current.Thumbprint, StringComparison.OrdinalIgnoreCase))
+        {
+            current.PrePackagedName = previous.PrePackagedName;
+        }
     }
 
     private void SetCertLoadedColor(CertLoadedEnum? isCertLoaded, ref Color anchorColor)

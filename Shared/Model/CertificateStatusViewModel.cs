@@ -22,4 +22,9 @@ public class CertificateStatusViewModel
     public string Issuer { get; set; } = string.Empty;
 
     public bool UserSuppliedCertificate { get; set; } = false;
+
+    /// <summary>
+    /// The <see cref="PrePackagedAnchors"/> entry this anchor was loaded from; null for an uploaded anchor.
+    /// </summary>
+    public string? PrePackagedName { get; set; }
 }

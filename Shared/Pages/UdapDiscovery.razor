@@ -1,4 +1,5 @@
 ﻿@page "/udapDiscovery"
+@using UdapEd.Shared.Model.Discovery
 
 
 <ErrorBoundary @ref="ErrorBoundary">
@@ -21,6 +22,12 @@
                              OnClick="RemoveBaseUrl"
                              Style="white-space: nowrap;">Remove Base Url</MudButton>
               </MudStack>
+              <CommunityScenarioPanel Scenarios="@Scenarios"
+                                      Current="@Community"
+                                      HostName="@CommunityScenarios.HostFor(BaseUrl)?.Name"
+                                      AnchorName="@(AppState.AnchorLoaded ? AppState.UdapAnchorCertificateInfo?.PrePackagedName : null)"
+                                      Busy="@_isLoading"
+                                      OnTry="TryScenario" />
           </MudItem>
           <MudSpacer/>
           <MudItem sm="8" xs="12">
@@ -46,13 +53,40 @@
 		                  @bind-Value="Community" 
 		                  Label="Community" 
 		                  Variant="Variant.Text"
-		                  AdornmentIcon="@Icons.Material.Outlined.Input"
-		                  Adornment="@KnownCommunityAdornment"
-		                  OnAdornmentClick="SelectKnownCommunities"
 		                  data-testid="discovery-community"
 		                  ></MudTextField>
                   </MudItem>
               </MudGrid>
+              @if (!_isLoading && QueriedScenario is { Expected: { } expected } scenario
+                   && AppState.MetadataVerificationModel?.UdapServerMetaData != null)
+              {
+                  var actual = CommunityScenarios.Outcome(AppState.MetadataVerificationModel, AppState.AnchorLoaded);
+                  if (actual == null)
+                  {
+                      <MudAlert Severity="Severity.Info" Dense="true" Class="mt-2" data-testid="community-outcome">
+                          <b>@scenario.Title:</b> expect @CommunityScenarios.Describe(expected). No anchor is loaded, so the
+                          metadata was not validated. @AnchorAdvice(scenario)
+                      </MudAlert>
+                  }
+                  else if (actual == expected)
+                  {
+                      <MudAlert Severity="Severity.Success" Dense="true" Class="mt-2" data-testid="community-outcome">
+                          <b>@scenario.Title:</b> expected @CommunityScenarios.Describe(expected), got
+                          @CommunityScenarios.Describe(actual.Value) ✓
+                          @if (expected != DiscoveryOutcome.Trusted)
+                          {
+                              <span> The errors below are what this negative test is for.</span>
+                          }
+                      </MudAlert>
+                  }
+                  else
+                  {
+                      <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2" data-testid="community-outcome">
+                          <b>@scenario.Title:</b> expected @CommunityScenarios.Describe(expected), got
+                          @CommunityScenarios.Describe(actual.Value) ✗ @AnchorAdvice(scenario)
+                      </MudAlert>
+                  }
+              }
               @if (AppState.MetadataVerificationModel != null && AppState.MetadataVerificationModel.Untrusted.Any())
               {
                   <MudAlert Severity="Severity.Error">
