@@ -46,9 +46,26 @@ public partial class Directory
     [Inject] public required IDialogService DialogService { get; set; }
     [Inject] public HtmlSanitizer HtmlSanitizer { get; set; }
     private ErrorBoundary? _errorBoundary;
-    // The NDH reference implementation used at Connectathon 43 (Sept 2026): open to anonymous search.
-    // national-directory.fast.hl7.org/fhir answers searches with 401 Bearer, so it needs a UDAP token first.
-    private readonly FhirSearch _fhirSearch = new(){BaseUrl = "https://ndh-server.fast.hl7.org/fhir"};
+    /// <summary>
+    /// Directories known to answer NDH searches, offered in the Base Url field (any other URL can be typed).
+    /// The first is the default. Checked 2026-11-29.
+    /// </summary>
+    private static readonly IReadOnlyList<(string Url, string Note)> KnownDirectories =
+    [
+        ("https://directory.cms.gov/fhir", "CMS National Provider Directory (anonymous search)"),
+        ("https://ndh-server.fast.hl7.org/fhir", "HL7 NDH reference server, Connectathon 43 (anonymous search)"),
+        ("https://national-directory.fast.hl7.org/fhir", "HL7 FAST directory (needs a UDAP B2B token)")
+    ];
+
+    private readonly FhirSearch _fhirSearch = new(){BaseUrl = KnownDirectories[0].Url};
+
+    private T.Task<IEnumerable<string>> SearchKnownDirectories(string? text, CancellationToken token) =>
+        T.Task.FromResult(KnownDirectories.Select(d => d.Url)
+            .Where(u => string.IsNullOrWhiteSpace(text) || u == _fhirSearch.BaseUrl
+                        || u.Contains(text, StringComparison.OrdinalIgnoreCase)));
+
+    private static string? DirectoryNote(string? url) =>
+        KnownDirectories.FirstOrDefault(d => string.Equals(d.Url, url, StringComparison.OrdinalIgnoreCase)).Note;
     private string _searchString = string.Empty;
     private string _postSearchString = string.Empty;
     private List<string>? _postSearchParams;
@@ -309,7 +326,8 @@ private readonly List<string> _supportedResources = new List<string>()
                     var domainResource = referenceContext.ToPoco<DomainResource>();
                     var nameElement = domainResource.ToTypedElement().Children("name").FirstOrDefault();
                     var resource = referenceContext.ToPoco<DomainResource>();
-                    var orgEntry = new TreeItemData(nameElement?.Value?.ToString() ?? resource?.Id ?? "Unknown", resource?.Id ?? "Unknown", $"{resource?.TypeName}/{resource?.Id}");
+                    // TreeItemData takes (id, name): the list shows the name, falling back to the id.
+                    var orgEntry = new TreeItemData(resource?.Id ?? "Unknown", nameElement?.Value?.ToString() ?? resource?.Id ?? "Unknown", $"{resource?.TypeName}/{resource?.Id}");
 
                     treeChildren.Add(orgEntry);
                 }

@@ -14,7 +14,15 @@
                     <MudTabPanel Text="Search" >
                         <MudCard Elevation="3" Style="margin-top: 10px">
                             <MudCardContent>
-                                <MudTextField @bind-Value="_fhirSearch.BaseUrl" Label="Directory Base Url" Variant="Variant.Outlined" />
+                                <MudAutocomplete T="string"
+                                                 @bind-Value="_fhirSearch.BaseUrl"
+                                                 SearchFunc="SearchKnownDirectories"
+                                                 CoerceText="false"
+                                                 CoerceValue="true"
+                                                 Label="Directory Base Url"
+                                                 HelperText="@(DirectoryNote(_fhirSearch.BaseUrl) ?? "Any FHIR directory base URL")"
+                                                 Variant="Variant.Outlined"
+                                                 data-testid="directory-base-url" />
                                 <MudGrid>
                                     <MudItem xs="12">
                                         <MudSelect Label="Resource" @bind-Value="_fhirSearch.ResourceName" Variant="Variant.Outlined" @bind-Value:after="@(() => { _fhirSearch.ResetParameters(); BuildSearch(); })">
