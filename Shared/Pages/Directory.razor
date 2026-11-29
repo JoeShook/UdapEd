@@ -7,467 +7,383 @@
 
 <ErrorBoundary @ref="_errorBoundary">
     <ChildContent>
-    
+
         <MudGrid Justify="Justify.FlexStart">
-            <MudItem lg="12" xl="6">
-                <MudTabs>
-                    <MudTabPanel Text="Search" >
-                        <MudCard Elevation="3" Style="margin-top: 10px">
-                            <MudCardContent>
-                                <MudAutocomplete T="string"
-                                                 @bind-Value="_fhirSearch.BaseUrl"
-                                                 SearchFunc="SearchKnownDirectories"
-                                                 CoerceText="false"
-                                                 CoerceValue="true"
-                                                 Label="Directory Base Url"
-                                                 HelperText="@(DirectoryNote(_fhirSearch.BaseUrl) ?? "Any FHIR directory base URL")"
-                                                 Variant="Variant.Outlined"
-                                                 data-testid="directory-base-url" />
-                                <MudGrid>
-                                    <MudItem xs="12">
-                                        <MudSelect Label="Resource" @bind-Value="_fhirSearch.ResourceName" Variant="Variant.Outlined" @bind-Value:after="@(() => { _fhirSearch.ResetParameters(); BuildSearch(); })">
-                                            @foreach (var resource in _supportedResources)
+            <MudItem xs="12" xl="6">
+                <MudCard Elevation="3" Style="margin-top: 10px">
+                    <MudCardContent>
+                        <MudAutocomplete T="string"
+                                         @bind-Value="_fhirSearch.BaseUrl"
+                                         @bind-Value:after="BaseUrlChanged"
+                                         SearchFunc="SearchKnownDirectories"
+                                         CoerceText="false"
+                                         CoerceValue="true"
+                                         Label="Directory Base Url"
+                                         HelperText="@(DirectoryNote(_fhirSearch.BaseUrl) ?? "Any FHIR directory base URL")"
+                                         Variant="Variant.Outlined"
+                                         data-testid="directory-base-url" />
+                        <MudGrid Class="mt-1">
+                            <MudItem xs="12" sm="8">
+                                <MudSelect T="string" Label="Resource" @bind-Value="_fhirSearch.ResourceName"
+                                           @bind-Value:after="ResourceChanged"
+                                           Variant="Variant.Outlined" data-testid="directory-resource">
+                                    @foreach (var resource in Resources)
+                                    {
+                                        <MudSelectItem Value="@resource">@resource</MudSelectItem>
+                                    }
+                                </MudSelect>
+                            </MudItem>
+                            <MudItem xs="12" sm="4">
+                                <MudNumericField T="int" Label="Page size (_count)" Value="_fhirSearch.ResultCountPerPage"
+                                                 ValueChanged="PageSizeChanged" Min="0" Max="100"
+                                                 Variant="Variant.Outlined" data-testid="directory-page-size" />
+                            </MudItem>
+                            <MudItem xs="12">
+                                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
+                                    <MudText Typo="Typo.h6" Color="Color.Primary">Search parameters</MudText>
+                                    <MudIconButton Icon="@Icons.Material.TwoTone.AddBox"
+                                                   Size="Size.Small"
+                                                   OnClick="AddSearchParam"
+                                                   aria-label="Add"
+                                                   data-testid="directory-add-param" />
+                                </MudStack>
+                                @if (_fhirSearch.SearchParams.Any())
+                                {
+                                    <MudTable Dense="true" ReadOnly="true" Elevation="0" Items="@_fhirSearch.SearchParams">
+                                        <HeaderContent>
+                                            <MudTh>Parameter</MudTh>
+                                            <MudTh>Modifier</MudTh>
+                                            <MudTh>Value</MudTh>
+                                            <MudTh></MudTh>
+                                        </HeaderContent>
+                                        <RowTemplate>
+                                            <MudTd DataLabel="Name">
+                                                <MudAutocomplete T="string"
+                                                                 @bind-Value="context.Name"
+                                                                 @bind-Value:after="BuildSearch"
+                                                                 SearchFunc="SearchParamNames"
+                                                                 CoerceText="false"
+                                                                 CoerceValue="true"
+                                                                 MaxItems="null"
+                                                                 Dense="true"
+                                                                 Variant="Variant.Outlined" />
+                                            </MudTd>
+                                            <MudTd DataLabel="Modifier">
+                                                <MudSelect Dense="true" T="string"
+                                                           Clearable="true"
+                                                           @bind-Value="context.ModifierName"
+                                                           @bind-Value:after="BuildSearch"
+                                                           Variant="Variant.Outlined">
+                                                    @foreach (SearchModifier item in SearchModifierValueSet.SearchModifiers)
+                                                    {
+                                                        <MudSelectItem Value="@item.Name">@item.Name</MudSelectItem>
+                                                    }
+                                                </MudSelect>
+                                            </MudTd>
+                                            <MudTd DataLabel="Value">
+                                                <MudTextField T="string" @bind-Value="context.Value" @bind-Value:after="BuildSearch"
+                                                              Immediate="true" Variant="Variant.Outlined" />
+                                            </MudTd>
+                                            <MudTd>
+                                                <MudIconButton Size="Size.Small"
+                                                               Color="Color.Warning"
+                                                               Icon="@Icons.Material.TwoTone.DeleteForever"
+                                                               aria-label="Delete"
+                                                               OnClick="@(() => DeleteParam(context))" />
+                                            </MudTd>
+                                        </RowTemplate>
+                                    </MudTable>
+                                }
+                            </MudItem>
+                            <MudItem xs="12" md="6">
+                                <MudExpansionPanels>
+                                    <MudExpansionPanel>
+                                        <TitleContent>
+                                            <MudText Typo="Typo.h6" Color="Color.Primary">Includes</MudText>
+                                        </TitleContent>
+                                        <ChildContent>
+                                            @foreach (var include in _capabilities.IncludesFor(_fhirSearch.ResourceName))
                                             {
-                                                <MudSelectItem Value="@resource">@resource</MudSelectItem>
+                                                <MudCheckBox T="bool" Label="@include" Dense="true"
+                                                             Value="@IncludeChecked(_fhirSearch.Includes, include)"
+                                                             ValueChanged="@(v => SetInclude(_fhirSearch.Includes, include, v))" />
                                             }
-                                        </MudSelect>
-                                    </MudItem>
-                                    <MudItem xs="12">
-                                        <MudCard>
-                                            <MudCardHeader>
-                                                <CardHeaderContent>
-                                                    <MudGrid>
-                                                        <MudItem>
-                                                            <MudText Typo="Typo.h6" Color="Color.Primary">Search parameter</MudText>
-                                                        </MudItem>
-                                                        <MudItem>
-                                                        
+                                        </ChildContent>
+                                    </MudExpansionPanel>
+                                </MudExpansionPanels>
+                            </MudItem>
+                            <MudItem xs="12" md="6">
+                                <MudExpansionPanels>
+                                    <MudExpansionPanel>
+                                        <TitleContent>
+                                            <MudText Typo="Typo.h6" Color="Color.Primary">Reverse Includes</MudText>
+                                        </TitleContent>
+                                        <ChildContent>
+                                            @foreach (var revInclude in _capabilities.RevIncludesFor(_fhirSearch.ResourceName))
+                                            {
+                                                <MudCheckBox T="bool" Label="@revInclude" Dense="true"
+                                                             Value="@IncludeChecked(_fhirSearch.RevIncludes, revInclude)"
+                                                             ValueChanged="@(v => SetInclude(_fhirSearch.RevIncludes, revInclude, v))" />
+                                            }
+                                        </ChildContent>
+                                    </MudExpansionPanel>
+                                </MudExpansionPanels>
+                            </MudItem>
+                            <MudItem xs="12">
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@CapabilitiesNote</MudText>
+                            </MudItem>
+                        </MudGrid>
+                    </MudCardContent>
+                </MudCard>
 
-                                                            <MudIconButton Icon="@Icons.Material.TwoTone.AddBox"
-                                                                           Color="Color.Inherit"
-                                                                           Size="Size.Small"
-                                                                           @onclick="AddSearchParam"
-                                                                           aria-label="Add"
-                                                                           Class="px-2 mx-2"/>
-                                                        
-
-                                                        </MudItem>
-                                                    </MudGrid>
-
-                                                </CardHeaderContent>
-                                            </MudCardHeader>
-                                            <MudCardContent>
-                                                @if (_fhirSearch.SearchParams.Any())
-                                                {
-                                                    <MudTable Dense="true"
-                                                              ReadOnly="true"
-                                                              Items="@_fhirSearch.SearchParams"
-                                                              Striped="true">
-                                                        <HeaderContent>
-                                                            <MudTh>Search Parameter</MudTh>
-                                                            <MudTh>Modifier</MudTh>
-                                                            <MudTh>Value</MudTh>
-                                                        </HeaderContent>
-                                                        <RowTemplate>
-
-                                                            <MudTd DataLabel="Name" >
-                                                                <MudSelect Dense="true" T="string"
-                                                                           Clearable="true"
-                                                                           SelectedValuesChanged="BuildSearch"
-                                                                           @bind-Value="context.Name"
-                                                                           Variant="Variant.Outlined">
-
-
-                                                                    @{
-                                                                        var paramDefs = CapabilityLookup.SearchParamMap.SingleOrDefault(m => m.Resource == _fhirSearch.ResourceName)?.ParamDefinitions;
-                                                                    }
-                                                                    @if (paramDefs != null)
-                                                                    {
-                                                                        foreach (var paramDef in paramDefs)
-                                                                        {
-                                                                            <MudSelectItem Value="@paramDef.Code">@paramDef.Code</MudSelectItem>
-                                                                        }
-                                                                    }
-                                                                </MudSelect>
-                                                            </MudTd>
-                                                        
-                                                            <MudTd DataLabel="Operator">
-                                                                @if (@context.Name != "active" && @context.Name != "partof")
-                                                                {
-                                                                    <MudSelect Dense="true" T="string"
-                                                                               Clearable="true"
-                                                                               SelectedValuesChanged="BuildSearch"
-                                                                               @bind-Value="context.ModifierName"
-                                                                               Variant="Variant.Outlined">
-
-                                                                        @foreach (SearchModifier item in SearchModifierValueSet.SearchModifiers)
-                                                                        {
-                                                                            <MudSelectItem Value="@item.Name">@item.Name</MudSelectItem>
-                                                                        }
-                                                                    </MudSelect>
-                                                                }
-                                                            </MudTd>
-                                                            <MudTd DataLabel="Value">
-                                                                @if (context.ModifierName != "Missing")
-                                                                {
-                                                                    @if (@context.Name != "active")
-                                                                    {
-                                                                        <MudTextField @bind-Value="@context.Value" Required Variant="Variant.Outlined" TextChanged="BuildSearch"/>
-                                                                    }
-                                                                    else
-                                                                    {
-                                                                        <MudSwitch @bind-Value="@context.Value" @bind-Value:after="BuildSearch"
-                                                                                   Converter="@(new ObjectToFhirBoolConverter())">@(@context.Value)</MudSwitch>
-                                                                    }
-                                                                }
-                                                            </MudTd>
-                                                            <MudTd @onclick:stopPropagation="true" Style="">
-                                                            
-                                                                <MudIconButton HtmlTag="label"
-                                                                               Size="Size.Small"
-                                                                               Color="Color.Warning"
-                                                                               Icon="@Icons.Material.TwoTone.DeleteForever"
-                                                                               aria-label="Delete"
-                                                                               class="ma-2"
-                                                                               OnClick="@(() => DeleteParam(context))"/>
-                                                            
-                                                            </MudTd>
-                                                        </RowTemplate>
-                                                    </MudTable>
-                                                }
-                                            </MudCardContent>
-                                        </MudCard>
-                                    </MudItem>
-                                    <MudItem sm="12" md="6">
-                                        <MudExpansionPanels>
-                                            <MudExpansionPanel>
-                                                <TitleContent>
-                                                    <MudText Typo="Typo.h6" Color="Color.Primary">Includes</MudText>
-                                                </TitleContent>
-                                                <ChildContent>
-                                                    @foreach (var include in CapabilityLookup.IncludeMap.Where(m => m.Key == _fhirSearch.ResourceName).SelectMany(m => m.Value))
-                                                    {
-                                                        if (!_fhirSearch.Includes.ContainsKey(include))
-                                                        {
-                                                            _fhirSearch.Includes.Add(include, false);
-                                                        }
-
-                                                        <MudCheckBox @bind-Value="@_fhirSearch.Includes[include]" Label="@include" @bind-Value:after="BuildSearch"></MudCheckBox>
-                                                    }
-                                                </ChildContent>
-                                            </MudExpansionPanel>
-                                        </MudExpansionPanels>
-                                    </MudItem>
-                                    <MudItem sm="12" md="6">
-                                        <MudExpansionPanels >
-                                            <MudExpansionPanel>
-                                                <TitleContent>
-                                                    <MudText Typo="Typo.h6" Color="Color.Primary">Reverse Includes</MudText>
-                                                </TitleContent>
-                                                <ChildContent>
-                                                    @foreach (var revInclude in CapabilityLookup.ReverseIncludeMap.Where(m => m.Key == _fhirSearch.ResourceName).SelectMany(m => m.Value))
-                                                    {
-                                                        if (!_fhirSearch.RevIncludes.ContainsKey(revInclude))
-                                                        {
-                                                            _fhirSearch.RevIncludes.Add(revInclude, false);
-                                                        }
-
-                                                        <MudCheckBox @bind-Value="@_fhirSearch.RevIncludes[revInclude]" Label="@revInclude" @bind-Value:after="BuildSearch"></MudCheckBox>
-                                                    }
-                                                </ChildContent>
-                                            </MudExpansionPanel>
-                                        </MudExpansionPanels>
-                                    </MudItem>
-                                </MudGrid>
-                            </MudCardContent>
-
-                        </MudCard>
-                        <MudPaper Class="mt-3">
-                            <MudTabs>
-                                <MudTabPanel Text="GET">
-                                    <MudCard Elevation="3" Style="margin-top: 10px">
-                                        <MudCardContent>
-                                            <MudText Typo="Typo.h6">@($"GET {_fhirSearch.BaseUrl}/{_fhirSearch.ResourceName}")</MudText>
-                                            <MudTextField Sizing="InputSizing.Auto" @bind-Value="_searchString" class=@ValidStyle TextChanged="BuildManualGetSearch" />
-                                        </MudCardContent>
-
-                                        <MudCardActions>
-	                                        <MudButton Class="mt-3"
-	                                                   Color="Color.Primary"
-	                                                   ButtonType="ButtonType.Button"
-	                                                   Variant="Variant.Filled"
-	                                                   OnClick="SearchGet"
-	                                                   Disabled="@IsSearching">
-                                                @if (IsSearching)
-		                                        {
-			                                        <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-			                                        <MudText Class="ms-2">Searching</MudText>
-		                                        }
-		                                        else
-		                                        {
-			                                        <MudText>Search</MudText>
-		                                        }
-	                                        </MudButton>
-                                        </MudCardActions>
-                                    </MudCard>
-                                </MudTabPanel>
-                                <MudTabPanel Text="POST">
-                                    <MudCard Elevation="3" Style="margin-top: 10px">
-                                        <MudCardContent>
-                                            <MudText Typo="Typo.h6">@($"POST {_fhirSearch.BaseUrl}/{_fhirSearch.ResourceName}/_search")</MudText>
-                                            <MudTextField Sizing="InputSizing.Auto" @bind-Value="_postSearchString" class=@ValidStyle TextChanged="BuildManualPostSearch" />
-                                        </MudCardContent>
-
-                                        <MudCardActions>
-	                                        <MudButton Class="mt-3"
-	                                                   Color="Color.Primary"
-	                                                   ButtonType="ButtonType.Button"
-	                                                   Variant="Variant.Filled"
-	                                                   OnClick="SearchPost"
-	                                                   Disabled="@IsSearching">
-		                                        @if (IsSearching)
-		                                        {
-			                                        <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
-                                                    <MudText Class="ms-2">Searching</MudText>
-		                                        }
-		                                        else
-		                                        {
-			                                        <MudText>Search</MudText>
-		                                        }
-	                                        </MudButton>
-                                        </MudCardActions>
-                                    </MudCard>
-                                
-                                </MudTabPanel>
-                            </MudTabs>
-                        </MudPaper>
-
-                    </MudTabPanel>
-
-                    <MudTabPanel Text="Get">
-                        Get
-                    </MudTabPanel>
-
-                </MudTabs>
+                <MudPaper Class="mt-3">
+                    <MudTabs>
+                        <MudTabPanel Text="GET">
+                            <MudCard Elevation="0">
+                                <MudCardContent>
+                                    <MudText Typo="Typo.h6">@($"GET {_fhirSearch.BaseUrl}/{_fhirSearch.ResourceName}")</MudText>
+                                    <MudTextField T="string" Sizing="InputSizing.Auto" @bind-Value="_searchString" Immediate="true"
+                                                  HelperText="Edit the query, or paste one: name=x, Organization?name=x or a full search URL"
+                                                  class="@ValidStyle" data-testid="directory-get-query" />
+                                </MudCardContent>
+                                <MudCardActions>
+                                    <MudButton Color="Color.Primary"
+                                               Variant="Variant.Filled"
+                                               OnClick="SearchGet"
+                                               Disabled="@_isSearching"
+                                               data-testid="directory-search">
+                                        @if (_isSearching)
+                                        {
+                                            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                                            <MudText Class="ms-2">Searching</MudText>
+                                        }
+                                        else
+                                        {
+                                            <MudText>Search</MudText>
+                                        }
+                                    </MudButton>
+                                </MudCardActions>
+                            </MudCard>
+                        </MudTabPanel>
+                        <MudTabPanel Text="POST">
+                            <MudCard Elevation="0">
+                                <MudCardContent>
+                                    <MudText Typo="Typo.h6">@($"POST {_fhirSearch.BaseUrl}/{_fhirSearch.ResourceName}/_search")</MudText>
+                                    <MudTextField T="string" Sizing="InputSizing.Auto" @bind-Value="_postSearchString" class="@ValidStyle"
+                                                  TextChanged="BuildManualPostSearch"
+                                                  HelperText="One name=value per line. Not every directory accepts POST search (the CMS NPD is GET only)." />
+                                </MudCardContent>
+                                <MudCardActions>
+                                    <MudButton Color="Color.Primary"
+                                               Variant="Variant.Filled"
+                                               OnClick="SearchPost"
+                                               Disabled="@_isSearching">
+                                        @if (_isSearching)
+                                        {
+                                            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                                            <MudText Class="ms-2">Searching</MudText>
+                                        }
+                                        else
+                                        {
+                                            <MudText>Search</MudText>
+                                        }
+                                    </MudButton>
+                                </MudCardActions>
+                            </MudCard>
+                        </MudTabPanel>
+                    </MudTabs>
+                </MudPaper>
             </MudItem>
-            <MudItem sm="12" lg="12" xl="6">
+
+            <MudItem xs="12" xl="6">
                 <MudCard Elevation="3" Style="margin-top: 10px">
                     <MudCardContent>
                         @if (_outComeMessage != null)
                         {
-                            <MudAlert Severity="Severity.Error">@(new MarkupString(_outComeMessage))</MudAlert>
+                            <MudAlert Severity="Severity.Error" data-testid="directory-error">@(new MarkupString(_outComeMessage))</MudAlert>
                         }
                         @if (!_fhirResults.RawFhir.IsNullOrEmpty())
                         {
-                        <MudTabs>
-                            <MudTabPanel Text="Results">
-                                <MudExpansionPanels>
-                                    @* @if (_fhirResults.Entries != null) *@
-                                    @* { *@
-                                    @*     @foreach (var entry in _fhirResults.Entries) *@
-                                    @*     { *@
-                                    @*         <MudExpansionPanel Text="@($"{entry.Resource.TypeName}/{entry.Resource.Id}")" Dense="true"> *@
-                                    @*             <pre>@_fhirJsonSerializer.SerializeToString(entry)</pre> *@
-                                    @*         </MudExpansionPanel> *@
-                                    @*     } *@
-                                    @* } *@
-                                
-                                    <MudText Typo="Typo.h5" Color="Color.Primary" Style="justify-self: start;">@_fhirSearch.ResourceName List</MudText>
+                            <MudTabs>
+                                <MudTabPanel Text="Results">
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mt-2">
+                                        <MudText Typo="Typo.h6" Color="Color.Primary">@_fhirSearch.ResourceName</MudText>
+                                        <MudText Typo="Typo.body2" Class="mud-text-secondary" data-testid="directory-summary">@_fhirResults.Summary</MudText>
+                                        <MudSpacer />
+                                        @if (_fhirResults.Bundle?.FirstUrl is { } first && _fhirResults.Bundle.PreviousUrl != null)
+                                        {
+                                            <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@_isSearching"
+                                                       OnClick="@(() => GoToPage(first))">First</MudButton>
+                                        }
+                                        @if (_fhirResults.Bundle?.PreviousUrl is { } previous)
+                                        {
+                                            <MudButton Size="Size.Small" Variant="Variant.Text" Disabled="@_isSearching"
+                                                       StartIcon="@Icons.Material.Filled.NavigateBefore"
+                                                       OnClick="@(() => GoToPage(previous))">Previous</MudButton>
+                                        }
+                                        @if (_fhirResults.Bundle?.NextUrl is { } next)
+                                        {
+                                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="@_isSearching"
+                                                       EndIcon="@Icons.Material.Filled.NavigateNext"
+                                                       OnClick="@(() => GoToPage(next))" data-testid="directory-next">Next</MudButton>
+                                        }
+                                    </MudStack>
 
-                                    <MudTreeView Items="@_fhirResults.TreeViewStore.Children"  Hover="true" Width="100%" >
+                                    @if (_fhirResults.TreeViewStore.Count == 0)
+                                    {
+                                        <MudText Typo="Typo.body2" Class="mt-3">No matches.</MudText>
+                                    }
+
+                                    <MudTreeView Items="@_fhirResults.TreeViewStore" Hover="true" Dense="true" Width="100%" data-testid="directory-results">
                                         <ItemTemplate Context="item">
                                             @{
                                                 var presenter = item.Value!;
                                             }
-                                                <MudTreeViewItem Items="@item.Children" Expanded="true"  >
+                                            <MudTreeViewItem Items="@item.Children" @bind-Expanded="item.Expanded">
                                                 <BodyContent>
-                                                    <MudStack Wrap="Wrap.Wrap">
-
-                                                        @if (presenter.Link == null)
+                                                    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2">
+                                                        @switch (presenter.Type)
                                                         {
-                                                            <MudText Typo="Typo.h5" Color="Color.Primary" Style="justify-self: start;">@($"{presenter.Name} ({presenter.ResourceReference})")</MudText>
-                                                        }
-                                                        else
-                                                        {
+                                                            case ResourceType:
+                                                                <MudText Typo="Typo.subtitle1"><b>@presenter.Name</b></MudText>
+                                                                @if (presenter.Detail != null)
+                                                                {
+                                                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@presenter.Detail</MudChip>
+                                                                }
+                                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@presenter.ResourceReference</MudText>
+                                                                break;
 
-                                                            @switch (presenter.Type)
-                                                            {
-                                                                case UdapType:
+                                                            case RelatedType:
+                                                                <MudIcon Icon="@Icons.Material.Outlined.Link" Size="Size.Small" />
+                                                                <MudText Typo="Typo.body2">@presenter.Detail: @presenter.Name</MudText>
+                                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@presenter.ResourceReference</MudText>
+                                                                break;
 
-                                                                    @if (!presenter.IsLoading)
-                                                                    {
-                                                                        <MudImage Class="cursor-pointer" src="_content/UdapEd.Shared/images/udap/UDAP_Ecosystem_Gears.png"
-                                                                                  Alt="UDAP Icon" style="height: 36px; width: 36px; " />
+                                                            case UnresolvedType:
+                                                                <MudIcon Icon="@Icons.Material.Outlined.HelpOutline" Size="Size.Small" />
+                                                                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                                                                    @presenter.ResourceReference is not in these results. Tick the endpoint include to fetch it.
+                                                                </MudText>
+                                                                break;
 
-                                                                        <MudLink Style="justify-self: start;"
-                                                                                 Href="@($"{presenter.Link}")" Target="_blank">
-                                                                            View Metadata
-                                                                            <MudIcon Class="absolute" Icon="@Icons.Material.Filled.OpenInNew"/>
-                                                                        </MudLink>
-                                                                    }
+                                                            case EndpointType:
+                                                                <MudIcon Icon="@Icons.Material.Outlined.Hub" Size="Size.Small" Color="Color.Tertiary" />
+                                                                <MudText Typo="Typo.body1">@presenter.Name</MudText>
+                                                                @if (!string.IsNullOrEmpty(presenter.Detail))
+                                                                {
+                                                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Tertiary">@presenter.Detail</MudChip>
+                                                                }
+                                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@presenter.ResourceReference</MudText>
+                                                                break;
+
+                                                            case UdapType:
+                                                                @if (presenter.IsLoading)
+                                                                {
+                                                                    <MudProgressCircular Color="Color.Secondary" Indeterminate="true" Size="Size.Small" />
+                                                                    <MudText Typo="Typo.body2">Probing @presenter.Link ...</MudText>
+                                                                }
+                                                                else
+                                                                {
+                                                                    <MudImage src="_content/UdapEd.Shared/images/udap/UDAP_Ecosystem_Gears.png"
+                                                                              Alt="UDAP Icon" style="height: 36px; width: 36px;" />
+                                                                    <MudLink Href="@presenter.Link" Target="_blank">
+                                                                        View UDAP metadata
+                                                                        <MudIcon Icon="@Icons.Material.Filled.OpenInNew" Size="Size.Small" />
+                                                                    </MudLink>
 
                                                                     @if (presenter.Untrusted != null && presenter.Untrusted.Any())
                                                                     {
-                                                                        <MudAlert Severity="Severity.Error">
-                                                                                @foreach (string note in presenter.Untrusted)
-                                                                            {
-                                                                                <li>@note</li>
-                                                                            }
-                                                                        </MudAlert>
-                                                                    }
-                                                                    @if (presenter.TokenErrors != null && presenter.TokenErrors.Any())
-                                                                    {
-	                                                                    <MudAlert Severity="Severity.Error">
-		                                                                    @foreach (string note in presenter.TokenErrors)
-		                                                                    {
-			                                                                    <li>@note</li>
-		                                                                    }
-	                                                                    </MudAlert>
-                                                                    }
-                                                                    @if (presenter.Problems != null && presenter.Problems.Any())
-                                                                    {
-	                                                                    <MudAlert Severity="Severity.Info">
-		                                                                    @foreach (string note in presenter.Problems)
-		                                                                    {
-			                                                                    <li>@note</li>
-		                                                                    }
-	                                                                    </MudAlert>
-                                                                    }
-
-                                                                    
-                                                                    @if (presenter.IsLoading)
-                                                                    {
-                                                                            <MudProgressCircular Color="Color.Secondary" Indeterminate="true" Size="Size.Small" />
-                                                                        <span> Probing @presenter.Link ...</span>
-                                                                    }
-                                                                    else if (@presenter.Untrusted != null && @presenter.Untrusted.Any())
-                                                                    {
-                                                                        <MudButton Class="mt-3" Style="justify-self: start;"
-                                                                                   Color="Color.Primary"
-                                                                                   ButtonType="ButtonType.Button"
+                                                                        <MudButton Color="Color.Primary"
                                                                                    Variant="Variant.Text"
                                                                                    OnClick="OpenUdapAnchorDialogAsync"
-                                                                                   StartIcon="@Icons.Material.Filled.Upload">Load UDAP Trust anchor
-                                                                        </MudButton>
+                                                                                   StartIcon="@Icons.Material.Filled.Upload">Load UDAP Trust anchor</MudButton>
                                                                     }
                                                                     else
                                                                     {
-                                                                        <MudLink Class="mt-3" Style="justify-self: start;"
-                                                                                 Color="Color.Primary"
+                                                                        <MudLink Color="Color.Primary"
                                                                                  OnClick="() => DynamicallyRegister(presenter)">Dynamically register with UDAP
-                                                                            <MudIcon Class="absolute" Icon="@Icons.Material.Filled.OpenInNew"/>
+                                                                            <MudIcon Icon="@Icons.Material.Filled.OpenInNew" Size="Size.Small" />
                                                                         </MudLink>
                                                                     }
-                                                                
-                                                                    break;
+                                                                }
+                                                                break;
 
-                                                                case UdapAbsentType:
+                                                            case UdapAbsentType:
+                                                                <MudText Typo="Typo.body2" Class="mud-text-secondary">No UDAP metadata at @presenter.Link</MudText>
+                                                                break;
 
-                                                                    <MudText Typo="Typo.body2" Class="mud-text-secondary">No UDAP metadata at @presenter.Link</MudText>
+                                                            case "smart":
+                                                                <MudImage src="_content/UdapEd.Shared/images/smart/smart-logo.svg"
+                                                                          Alt="SMART Icon" style="height: 32px; width: 32px;" />
+                                                                <MudLink Href="@($"{presenter.Link?.EnsureTrailingSlash()}.well-known/smart-configuration")" Target="_blank">
+                                                                    View SMART configuration
+                                                                    <MudIcon Icon="@Icons.Material.Filled.OpenInNew" Size="Size.Small" />
+                                                                </MudLink>
+                                                                break;
 
-                                                                    break;
-
-                                                                case "smart":
-
-                                                                    <MudPaper Class="d-flex align-content-start flex-wrap flex-grow-1 gap-4" Elevation="0">
-                                                                        <MudPaper Elevation="0" >
-                                                                                <MudImage Class="cursor-pointer" src="_content/UdapEd.Shared/images/smart/smart-logo.svg"
-                                                                                          Alt="UDAP Icon" style="height: 40px; width: 40px; " />
-                                                                        </MudPaper>
-                                                                        <MudPaper Elevation="0">
-                                                                                <MudText Typo="Typo.h6" Color="Color.Tertiary"><b>SMART:</b> @($" {presenter.Name} (Endpoint/{presenter.Id})")</MudText>
-                                                                        </MudPaper>
-                                                                    </MudPaper>
-
-                                                                    
-                                                                    <MudLink Style="justify-self: start;"
-                                                                             Href="@($"{presenter.Link.EnsureTrailingSlash()}.well-known/smart-configuration")" Target="_blank">View Metadata
-                                                                        <MudIcon Class="absolute" Icon="@Icons.Material.Filled.OpenInNew"/>
+                                                            case "x509-mtls-certificate":
+                                                                <MudImage src="_content/UdapEd.Shared/images/mTLS/mTLSSimpleLightMode.png"
+                                                                          Alt="mTLS Icon" style="height: 32px; width: 48px;" />
+                                                                <MudText Typo="Typo.body2" Color="@presenter.IconColor"><b>@presenter.MtlsServerCertificate?.TrimForDisplay(30, "...")</b></MudText>
+                                                                @if (presenter.Untrusted != null && presenter.Untrusted.Any())
+                                                                {
+                                                                    <MudButton Color="Color.Primary"
+                                                                               Variant="Variant.Text"
+                                                                               OnClick="OpenMtlsAnchorDialogAsync"
+                                                                               StartIcon="@Icons.Material.Filled.Upload">Load mTLS Trust Anchor</MudButton>
+                                                                }
+                                                                else
+                                                                {
+                                                                    <MudLink Href="@($"/patientSearch?BaseUrl={presenter.Link}")" Target="_blank">Search
+                                                                        <MudIcon Icon="@Icons.Material.Filled.OpenInNew" Size="Size.Small" />
                                                                     </MudLink>
-                                                                    break;
+                                                                }
+                                                                break;
 
-                                                                case "x509-mtls-certificate":
-
-
-                                                                    <MudPaper Class="d-flex align-content-start flex-wrap flex-grow-1 gap-4" Elevation="0">
-                                                                        <MudPaper Elevation="0" >
-                                                                                <MudImage Class="cursor-pointer" src="_content/UdapEd.Shared/images/mTLS/mTLSSimpleLightMode.png"
-                                                                                      Alt="UDAP Icon" style="height: 40px; width: 60px; " />
-                                                                        </MudPaper>
-                                                                        <MudPaper Elevation="0">
-                                                                            <MudText Typo="Typo.h6" Color="Color.Tertiary"><b>mTLS:</b> @($" {presenter.Name} (Endpoint/{presenter.Id})")</MudText>
-                                                                        </MudPaper>
-                                                                    </MudPaper>
-                                                                    
-                                                                    <MudText Typo="Typo.h6" Color="@presenter.IconColor"><b>@presenter.MtlsServerCertificate?.TrimForDisplay(30, "...")</b></MudText>
-
-                                                                    @if (presenter.Untrusted != null && presenter.Untrusted.Any())
-                                                                    {
-
-                                                                        <MudAlert Severity="Severity.Error">
-                                                                            <MudStack Wrap="Wrap.Wrap">
-                                                                                @foreach (string note in presenter.Untrusted)
-                                                                                {
-                                                                                    <MudText Class="overflow-auto">@note</MudText>
-                                                                                }
-                                                                            </MudStack>
-                                                                        </MudAlert>
-
-                                                                        <MudButton Class="mt-3" Style="justify-self: start;"
-                                                                                   Color="Color.Primary"
-                                                                                   ButtonType="ButtonType.Button"
-                                                                                   Variant="Variant.Text"
-                                                                                   OnClick="OpenMtlsAnchorDialogAsync"
-                                                                                   StartIcon="@Icons.Material.Filled.Upload">Load mTls Trust Anchor</MudButton>
-
-                                                                    }
-                                                                    else
-                                                                    {
-                                                                        <MudLink Style="justify-self: start;"
-                                                                                 Href="@($"/patientSearch?BaseUrl={presenter.Link}")" Target="_blank">Search
-                                                                            <MudIcon Class="absolute" Icon="@Icons.Material.Filled.OpenInNew"/>
-                                                                        </MudLink>
-                                                                    }
-
-                                                                    break;
-
-                                                                default:
-
-                                                                    <MudText Typo="Typo.h6" Color="Color.Tertiary"><b>@presenter.Type:</b> @($" {presenter.Name} (Endpoint/{presenter.Id})")</MudText>
-
-                                                                    break;
-
-                                                            }
+                                                            default:
+                                                                <MudText Typo="Typo.body2"><b>@presenter.Type:</b> @presenter.Name (@presenter.ResourceReference)</MudText>
+                                                                break;
                                                         }
-                                                        <MudSpacer/>
                                                     </MudStack>
-                                                </BodyContent>
 
+                                                    @{
+                                                        var alerts = new[]
+                                                        {
+                                                            (Severity.Error, presenter.Untrusted),
+                                                            (Severity.Error, presenter.TokenErrors),
+                                                            (Severity.Info, presenter.Problems)
+                                                        };
+                                                    }
+                                                    @foreach (var (severity, notes) in alerts)
+                                                    {
+                                                        @if (notes != null && notes.Any())
+                                                        {
+                                                            <MudAlert Severity="severity" Dense="true" Class="my-1">
+                                                                @foreach (var note in notes)
+                                                                {
+                                                                    <li>@note</li>
+                                                                }
+                                                            </MudAlert>
+                                                        }
+                                                    }
+                                                </BodyContent>
                                             </MudTreeViewItem>
                                         </ItemTemplate>
                                     </MudTreeView>
-                                </MudExpansionPanels>
-                            </MudTabPanel>
-                            <MudTabPanel Text="FHIR">
-                                <FhirEditor
-                                    Language="json"
-                                    EditorContent="@_fhirResults.RawFhir"
-                                />
-
-                            </MudTabPanel>
-                        </MudTabs>
+                                </MudTabPanel>
+                                <MudTabPanel Text="FHIR">
+                                    <FhirEditor Language="json" EditorContent="@_fhirResults.RawFhir" />
+                                </MudTabPanel>
+                            </MudTabs>
                         }
                     </MudCardContent>
                 </MudCard>
             </MudItem>
-
         </MudGrid>
-       
-        <a href="_content/UdapEd.Shared/CapabilityStatement-national-directory-api-server.json"></a>
-        </ChildContent>
+    </ChildContent>
     <ErrorContent Context="ex">
         <pre class="blazor-error-boundary">
             @ex.Message
-      </pre>
+        </pre>
     </ErrorContent>
 </ErrorBoundary>

@@ -409,8 +409,8 @@ public class FhirBaseController<T> : ControllerBase
 
             foreach (var pair in searchForm.FormUrlEncoded)
             {
-                var item = pair.Split('=');
-                searchParams.Add(item[0], item[1]);
+                var item = pair.Split('=', 2);
+                searchParams.Add(item[0], item.Length > 1 ? item[1] : string.Empty);
             }
 
             var bundle = await fhirClient.SearchUsingPostAsync(searchParams, searchForm.Resource);
