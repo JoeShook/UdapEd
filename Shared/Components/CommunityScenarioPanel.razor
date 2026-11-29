@@ -29,7 +29,6 @@
         {
             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block px-1">
                 Each one tests something; Query fills the Community field, loads its anchor and queries.
-                To query a community that isn't listed, type it in the Community field and press Enter.
             </MudText>
             @if (hidden > 0)
             {
@@ -40,17 +39,20 @@
                 </MudButton>
             }
 
+            @* After a Query the list folds to the queried row, so the results move up the page. *@
+            var selectedRows = shown.Where(IsSelected).ToList();
+            var compact = _compact && selectedRows.Count > 0;
             <div class="udaped-scenario-list">
-            @foreach (var scenario in shown)
+            @foreach (var scenario in compact ? selectedRows : shown)
             {
-                var selected = string.Equals(scenario.Community, Current ?? string.Empty, StringComparison.Ordinal);
+                var selected = IsSelected(scenario);
                 <div class="udaped-scenario @(selected ? "udaped-scenario-selected" : null)" data-community="@scenario.Community">
                     <MudButton Size="Size.Small"
                                Variant="@(selected ? Variant.Filled : Variant.Outlined)"
                                Color="Color.Primary"
                                Disabled="Busy"
                                StartIcon="@Icons.Material.Filled.PlayArrow"
-                               OnClick="@(() => OnQuery.InvokeAsync(scenario))"
+                               OnClick="@(() => Query(scenario))"
                                data-testid="community-scenario-query">Query</MudButton>
                     <div class="udaped-scenario-body">
                         <div class="udaped-scenario-title">
@@ -74,9 +76,17 @@
                         <MudText Typo="Typo.caption" Class="d-block">@scenario.Description</MudText>
                         @if (scenario.AnchorEntry is { } anchor)
                         {
-                            @if (anchor.Name != AnchorName)
+                            @if (anchor.Name == AnchorName)
                             {
-                                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">Anchor: @anchor.Name</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Success" Class="d-block" data-testid="community-scenario-anchor">
+                                    ✓ @anchor.Name loaded
+                                </MudText>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary" data-testid="community-scenario-anchor">
+                                    Query loads the @anchor.Name anchor
+                                </MudText>
                             }
                         }
                         else if (scenario.AnchorHint != null)
@@ -87,6 +97,15 @@
                 </div>
             }
             </div>
+            @if (compact)
+            {
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Class="px-1"
+                           StartIcon="@Icons.Material.Filled.UnfoldMore"
+                           OnClick="@(() => _compact = false)"
+                           data-testid="community-scenarios-unfold">
+                    Show all @shown.Count communities
+                </MudButton>
+            }
         }
     </MudPaper>
 }
@@ -108,7 +127,17 @@
 
     private bool _expanded = true;
     private bool _showAll;
+    private bool _compact;
     private string? _anchorShown;
+
+    private bool IsSelected(CommunityScenario scenario) =>
+        string.Equals(scenario.Community, Current ?? string.Empty, StringComparison.Ordinal);
+
+    private async Task Query(CommunityScenario scenario)
+    {
+        _compact = true;
+        await OnQuery.InvokeAsync(scenario);
+    }
 
     protected override void OnParametersSet()
     {

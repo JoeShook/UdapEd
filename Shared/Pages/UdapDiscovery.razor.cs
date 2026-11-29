@@ -237,18 +237,6 @@ public partial class UdapDiscovery
             ? $"This community needs the {anchor.Name} anchor; its Query button loads it."
             : scenario.AnchorHint ?? string.Empty;
 
-    /// <summary>
-    /// Enter in the Community field queries it. With a server's communities listed the Query button gives way to
-    /// the community rows, so this is how a community that isn't listed gets queried.
-    /// </summary>
-    private async Task CommunityKeyDown(KeyboardEventArgs args)
-    {
-        if (args.Key == "Enter" && !_isLoading)
-        {
-            await GetMetadata();
-        }
-    }
-
     private void Reset()
     {
         if (AppState.MetadataVerificationModel != null)

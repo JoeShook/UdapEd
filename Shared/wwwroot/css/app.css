@@ -348,6 +348,12 @@ textarea.pre {
     color: var(--mud-palette-text-disabled);
 }
 
+/* Discovery's two columns: the action row keeps a button's height even when it holds only text, so the
+   outlined boxes under the two columns start level. */
+.udaped-column-actions {
+    min-height: 36.5px;
+}
+
 .udaped-check {
     display: flex;
     align-items: flex-start;
