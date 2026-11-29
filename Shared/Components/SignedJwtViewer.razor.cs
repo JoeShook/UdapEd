@@ -8,6 +8,7 @@
 #endregion
 
 using System.IdentityModel.Tokens.Jwt;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -15,6 +16,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.IdentityModel.Tokens;
 using MudBlazor;
 using UdapEd.Shared.Extensions;
+using UdapEd.Shared.Model;
 using UdapEd.Shared.Services;
 
 namespace UdapEd.Shared.Components;
@@ -32,6 +34,12 @@ public partial class SignedJwtViewer : ComponentBase
 
     [Parameter]
     public bool HighlightScopes { get; set; }
+
+    /// <summary>
+    /// What a validation of this JWT found about its signature, when the page has one (Discovery does).
+    /// </summary>
+    [Parameter]
+    public SignatureStatus? SignatureStatus { get; set; }
 
     [Inject]
     public IDiscoveryService MetadataService { get; set; } = null!;
@@ -94,12 +102,65 @@ public partial class SignedJwtViewer : ComponentBase
                 sb.AppendLine(formattedStatement);
             }
 
-            _decodedJwt = CollapseX5cCerts(AddEpochTooltips(sb.ToString()));
+            _decodedJwt = CollapseX5cCerts(AddEpochTooltips(sb.ToString())) + SignatureSection();
         }
         catch (Exception ex)
         {
             _decodedJwt = SignedSoftwareStatement;
         }
+    }
+
+    /// <summary>
+    /// The signature: algorithm and length, any problem with the length, the validation result when there is one,
+    /// and the value itself, shortened until clicked.
+    /// </summary>
+    private string SignatureSection()
+    {
+        var signature = JwtSignature.Read(SignedSoftwareStatement);
+        if (signature == null)
+        {
+            return string.Empty;
+        }
+
+        var sb = new StringBuilder();
+        sb.Append("<p class=\"text-line\">SIGNATURE: <span>")
+            .Append(WebUtility.HtmlEncode($"{signature.Algorithm ?? "no alg"} · {signature.Summary}"))
+            .AppendLine("</span></p>");
+
+        if (SignatureStatus is { } status)
+        {
+            var (css, mark) = status.Check switch
+            {
+                SignatureCheck.Verified => ("jwt-sig-verified", "✓"),
+                SignatureCheck.Failed => ("jwt-sig-failed", "✗"),
+                _ => ("jwt-sig-unchecked", "–")
+            };
+            sb.Append($"<div class=\"jwt-sig-note {css}\" data-testid=\"jwt-signature-status\">{mark} Signature ")
+                .Append(WebUtility.HtmlEncode(status.Message))
+                .AppendLine("</div>");
+        }
+
+        if (signature.Warning != null)
+        {
+            sb.Append("<div class=\"jwt-sig-note jwt-sig-failed\" data-testid=\"jwt-signature-warning\">⚠ ")
+                .Append(WebUtility.HtmlEncode(signature.Warning))
+                .AppendLine("</div>");
+        }
+
+        var value = signature.Signature;
+        if (value.Length > 40)
+        {
+            sb.Append("<details class=\"x5c-collapsible\" data-testid=\"jwt-signature\"><summary title=\"Show the whole signature\">")
+                .Append($"<span class=\"x5c-short\">{value[..20]}...{value[^10..]}</span>")
+                .Append($"<span class=\"x5c-full\">{value}</span>")
+                .AppendLine("</summary></details>");
+        }
+        else
+        {
+            sb.Append("<span data-testid=\"jwt-signature\">").Append(WebUtility.HtmlEncode(value)).AppendLine("</span>");
+        }
+
+        return sb.ToString();
     }
 
     private static readonly Regex X5cArrayRegex = new(

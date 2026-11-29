@@ -158,7 +158,8 @@
                                                 EmptyText="Query a server's metadata to check it against SSRAA §2." />
                           </MudTabPanel>
                           <MudTabPanel Text="Signed Software Statement">
-                              <SignedJwtViewer Title="<b>Decoded software_statement::</b>" SignedSoftwareStatement="@AppState.MetadataVerificationModel?.UdapServerMetaData?.SignedMetadata" />
+                              <SignedJwtViewer Title="<b>Decoded software_statement::</b>" SignedSoftwareStatement="@AppState.MetadataVerificationModel?.UdapServerMetaData?.SignedMetadata"
+                                               SignatureStatus="@JwtSignature.FromDiscovery(AppState.MetadataVerificationModel, AppState.AnchorLoaded)" />
                           </MudTabPanel>
                           <MudTabPanel Text="Certificates">
                                 <CertificatePKIViewer @ref="_certificateViewer"  JwtHeaderWithx5c="@GetJwtHeader()" />

@@ -508,6 +508,30 @@ textarea.pre {
   display: inline;
 }
 
+/* SignedJwtViewer: the signature section and the copy button. */
+.jwt-copy {
+  float: right;
+}
+
+.jwt-sig-note {
+  font-family: var(--udaped-font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.jwt-sig-verified {
+  color: var(--mud-palette-success);
+}
+
+.jwt-sig-failed {
+  color: var(--mud-palette-error);
+}
+
+.jwt-sig-unchecked {
+  color: var(--mud-palette-text-secondary);
+}
+
 .x5c-collapsible > summary {
   display: inline;
   cursor: pointer;

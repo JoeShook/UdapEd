@@ -1,6 +1,10 @@
 ﻿<pre Class="mt-4">
 @if (DecodedJwt != null)
     {
+        @if (!string.IsNullOrEmpty(DecodedJwt) && !string.IsNullOrEmpty(SignedSoftwareStatement))
+        {
+            <span class="jwt-copy" data-testid="jwt-copy"><CopyToClipboard HoverText="Copy the JWT as sent (header.payload.signature), e.g. for jwt.io or a bug report" CopyText="@SignedSoftwareStatement" /></span>
+        }
         @((MarkupString)Title)
         @((MarkupString)DecodedJwt)
     }
