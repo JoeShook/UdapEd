@@ -2,9 +2,9 @@
 
 @*
     The communities a server offers, as test scenarios: what each one does, the anchor it needs and the outcome
-    to expect. "Try" fills the Community field, loads the anchor and runs the query. With a pre-packaged anchor
-    loaded, only the communities that use it are listed; the rest are a click away. Laid out to fit the narrow
-    column under the Query button.
+    to expect. Each row's Query button fills the Community field, loads the anchor and runs the query; it stands in
+    for the page's own Query button while the list is shown. With a pre-packaged anchor loaded, only the communities
+    that use it are listed; the rest are a click away.
 *@
 
 @if (Scenarios.Count > 0)
@@ -12,7 +12,8 @@
     var matching = CommunityScenarios.ForAnchor(Scenarios, AnchorName);
     var shown = _showAll ? Scenarios : matching;
     var hidden = Scenarios.Count - matching.Count;
-    <MudPaper Outlined="true" Class="pa-2 mt-3 udaped-scenarios" data-testid="community-scenarios">
+    @* mt-2 matches the anchor box (UdapAnchorCertificate Split), so the two boxes' tops line up on Discovery. *@
+    <MudPaper Outlined="true" Class="pa-2 mt-2 udaped-scenarios" data-testid="community-scenarios">
         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
             <MudIconButton Icon="@(_expanded ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
                            Size="Size.Small"
@@ -27,7 +28,7 @@
         @if (_expanded)
         {
             <MudText Typo="Typo.caption" Class="mud-text-secondary d-block px-1">
-                Optional. Each one tests something; Try fills the Community field, loads its anchor and queries.
+                Each one tests something; Query fills the Community field, loads its anchor and queries.
             </MudText>
             @if (hidden > 0)
             {
@@ -38,18 +39,21 @@
                 </MudButton>
             }
 
+            @* After a Query the list folds to the queried row, so the results move up the page. *@
+            var selectedRows = shown.Where(IsSelected).ToList();
+            var compact = _compact && selectedRows.Count > 0;
             <div class="udaped-scenario-list">
-            @foreach (var scenario in shown)
+            @foreach (var scenario in compact ? selectedRows : shown)
             {
-                var selected = string.Equals(scenario.Community, Current ?? string.Empty, StringComparison.Ordinal);
+                var selected = IsSelected(scenario);
                 <div class="udaped-scenario @(selected ? "udaped-scenario-selected" : null)" data-community="@scenario.Community">
                     <MudButton Size="Size.Small"
                                Variant="@(selected ? Variant.Filled : Variant.Outlined)"
                                Color="Color.Primary"
                                Disabled="Busy"
                                StartIcon="@Icons.Material.Filled.PlayArrow"
-                               OnClick="@(() => OnTry.InvokeAsync(scenario))"
-                               data-testid="community-scenario-try">Try</MudButton>
+                               OnClick="@(() => Query(scenario))"
+                               data-testid="community-scenario-query">Query</MudButton>
                     <div class="udaped-scenario-body">
                         <div class="udaped-scenario-title">
                             <MudText Typo="Typo.body2"><b>@scenario.Title</b></MudText>
@@ -72,9 +76,17 @@
                         <MudText Typo="Typo.caption" Class="d-block">@scenario.Description</MudText>
                         @if (scenario.AnchorEntry is { } anchor)
                         {
-                            @if (anchor.Name != AnchorName)
+                            @if (anchor.Name == AnchorName)
                             {
-                                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">Anchor: @anchor.Name</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Success" Class="d-block" data-testid="community-scenario-anchor">
+                                    ✓ @anchor.Name loaded
+                                </MudText>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary" data-testid="community-scenario-anchor">
+                                    Query loads the @anchor.Name anchor
+                                </MudText>
                             }
                         }
                         else if (scenario.AnchorHint != null)
@@ -85,6 +97,15 @@
                 </div>
             }
             </div>
+            @if (compact)
+            {
+                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Class="px-1"
+                           StartIcon="@Icons.Material.Filled.UnfoldMore"
+                           OnClick="@(() => _compact = false)"
+                           data-testid="community-scenarios-unfold">
+                    Show all @shown.Count communities
+                </MudButton>
+            }
         }
     </MudPaper>
 }
@@ -102,11 +123,21 @@
 
     [Parameter] public bool Busy { get; set; }
 
-    [Parameter] public EventCallback<CommunityScenario> OnTry { get; set; }
+    [Parameter] public EventCallback<CommunityScenario> OnQuery { get; set; }
 
     private bool _expanded = true;
     private bool _showAll;
+    private bool _compact;
     private string? _anchorShown;
+
+    private bool IsSelected(CommunityScenario scenario) =>
+        string.Equals(scenario.Community, Current ?? string.Empty, StringComparison.Ordinal);
+
+    private async Task Query(CommunityScenario scenario)
+    {
+        _compact = true;
+        await OnQuery.InvokeAsync(scenario);
+    }
 
     protected override void OnParametersSet()
     {

@@ -13,9 +13,15 @@
     {
         <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
             <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
-                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Text" Icon="@Icons.Material.Filled.CheckCircle">@Count(CheckOutcome.Pass) met</MudChip>
-                <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Text" Icon="@Icons.Material.Filled.Cancel">@Count(CheckOutcome.Fail) not met</MudChip>
-                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Text" Icon="@Icons.Material.Filled.Warning">@Count(CheckOutcome.Warning) to review</MudChip>
+                @* A count of zero is greyed: red or amber only when there is something to look at. *@
+                @foreach (var (outcome, label) in Summary)
+                {
+                    var count = Count(outcome);
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Text"
+                             Color="@(count == 0 ? Color.Default : OutcomeColor(outcome))"
+                             Class="@(count == 0 ? "udaped-chip-none" : null)"
+                             Icon="@Icon(outcome)">@count @label</MudChip>
+                }
             </MudStack>
             <MudSwitch T="bool" @bind-Value="_onlyProblems" Label="Only problems" Color="Color.Primary" Size="Size.Small" />
         </MudStack>
@@ -49,6 +55,13 @@
     [Parameter] public string? TestId { get; set; }
 
     private bool _onlyProblems;
+
+    private static readonly (CheckOutcome Outcome, string Label)[] Summary =
+    [
+        (CheckOutcome.Pass, "met"),
+        (CheckOutcome.Fail, "not met"),
+        (CheckOutcome.Warning, "to review")
+    ];
 
     private IEnumerable<ConformanceCheck> Visible => _onlyProblems
         ? Checks!.Where(c => c.Outcome is CheckOutcome.Fail or CheckOutcome.Warning)

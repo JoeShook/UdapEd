@@ -5,56 +5,68 @@
 <ErrorBoundary @ref="ErrorBoundary">
   <ChildContent>
       <MudGrid Class="mt-4">
-          <MudItem sm="4" xs="12">
+          @*
+              Two matching columns: a title, a row of actions, then an outlined box. UdapAnchorCertificate's Split
+              layout uses the same title size, action row height and spacing, so the boxes' tops line up.
+          *@
+          <MudItem xs="12" md="7" lg="8">
               <MudText Typo="Typo.h4" >Udap Metadata</MudText>
-              <MudStack Wrap="Wrap.Wrap" Row="true">
-                  <MudButton Class="mt-3"
-                             Color="Color.Primary"
-                             ButtonType="ButtonType.Button"
-                             Variant="Variant.Filled"
-                             OnClick="GetMetadata"
-                             data-testid="discovery-query">Query</MudButton>
-
-                  <MudButton Class="mt-3"
-                             Color="Color.Primary"
-                             ButtonType="ButtonType.Button"
-                             Variant="Variant.Filled"
-                             OnClick="RemoveBaseUrl"
-                             Style="white-space: nowrap;">Remove Base Url</MudButton>
+              <MudStack Wrap="Wrap.Wrap" Row="true" AlignItems="AlignItems.Center" Class="mt-3 udaped-column-actions">
+                  @* A server with listed communities is queried from its community rows instead. *@
+                  @if (Scenarios.Count == 0)
+                  {
+                      <MudButton Color="Color.Primary"
+                                 ButtonType="ButtonType.Button"
+                                 Variant="Variant.Filled"
+                                 OnClick="GetMetadata"
+                                 data-testid="discovery-query">Query</MudButton>
+                  }
+                  else
+                  {
+                      <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                          Query one of @(CommunityScenarios.HostFor(BaseUrl)?.Name ?? "this server")'s communities below.
+                      </MudText>
+                  }
               </MudStack>
               <CommunityScenarioPanel Scenarios="@Scenarios"
                                       Current="@Community"
                                       HostName="@CommunityScenarios.HostFor(BaseUrl)?.Name"
                                       AnchorName="@(AppState.AnchorLoaded ? AppState.UdapAnchorCertificateInfo?.PrePackagedName : null)"
                                       Busy="@_isLoading"
-                                      OnTry="TryScenario" />
+                                      OnQuery="QueryScenario" />
           </MudItem>
-          <MudSpacer/>
-          <MudItem sm="8" xs="12">
-              <MudGrid Spacing="2" Justify="Justify.FlexEnd" Class="bottom:0;right:0">
-                  <UdapAnchorCertificate/>
-              </MudGrid>
+          <MudItem xs="12" md="5" lg="4">
+              <UdapAnchorCertificate Split="true"/>
           </MudItem>
+
           <MudItem xs="12">
               <MudGrid Spacing="2" Justify="Justify.FlexStart">
-                  <MudItem xs="8">
-                      <MudAutocomplete T="string"
-                                       Label="Enter BaseUrl"
-                                       HelperText=@($"UDAP Metadata URL: {RequestUrl.GetWellKnownUdap(BaseUrl, Community)}")
-                                                                                  @bind-Value="BaseUrl"
-                                       @bind-Text="BaseUrl"
-                                       SearchFunc="@GetMetadata"
-                                       ResetValueOnEmptyText="true"
-                                       DebounceInterval="10000"
-                                       data-testid="discovery-base-url" />
+                  <MudItem xs="12" md="8">
+                      <div class="d-flex align-center">
+                          <div class="flex-grow-1">
+                              <MudAutocomplete T="string"
+                                               Label="Enter BaseUrl"
+                                               HelperText=@($"UDAP Metadata URL: {RequestUrl.GetWellKnownUdap(BaseUrl, Community)}")
+                                               @bind-Value="BaseUrl"
+                                               @bind-Text="BaseUrl"
+                                               SearchFunc="@GetMetadata"
+                                               ResetValueOnEmptyText="true"
+                                               DebounceInterval="10000"
+                                               data-testid="discovery-base-url" />
+                          </div>
+                          <MudIconButton Icon="@Icons.Material.Outlined.Delete"
+                                         Size="Size.Small"
+                                         OnClick="RemoveBaseUrl"
+                                         title="Remove this Base URL from the saved list"
+                                         aria-label="Remove Base Url"
+                                         data-testid="discovery-remove-base-url" />
+                      </div>
                   </MudItem>
-                  <MudItem xs="4">
-	                  <MudTextField
-		                  @bind-Value="Community" 
-		                  Label="Community" 
-		                  Variant="Variant.Text"
-		                  data-testid="discovery-community"
-		                  ></MudTextField>
+                  <MudItem xs="12" md="4">
+                      <MudTextField @bind-Value="Community"
+                                    Label="Community"
+                                    Variant="Variant.Text"
+                                    data-testid="discovery-community" />
                   </MudItem>
               </MudGrid>
               @if (!_isLoading && QueriedScenario is { Expected: { } expected } scenario
@@ -143,7 +155,7 @@
               </Left>
               <Right>
                   <MudPaper Class="udap-analyzed" Elevation="3">
-                      <MudText Align="Align.Right" Color="Color.Tertiary">Discovery | Metadata | Signed | Communities</MudText>
+                      <MudText Typo="Typo.h6" Class="px-2 pt-1">Analysis</MudText>
                       <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pa-2" KeepPanelsAlive="true">
                           <MudTabPanel Text="IG Conformance">
                               <SpecNote Keys="ssraa:2.1, ssraa:2.2, ssraa:2.3, ssraa:2.4, udap-metadata:1, udap-metadata:3">

@@ -105,6 +105,12 @@ public partial class UdapDiscovery
             if (_baseUrl != value)
             {
                 Reset();
+
+                // A community belongs to one server; don't carry it over to another URL.
+                if (!string.IsNullOrEmpty(_baseUrl))
+                {
+                    Community = string.Empty;
+                }
             }
 
             _baseUrl = value;
@@ -201,7 +207,7 @@ public partial class UdapDiscovery
     /// Runs a scenario: puts its community in the Community field, loads the anchor it needs (when that anchor is
     /// pre-packaged) and queries the metadata.
     /// </summary>
-    private async Task TryScenario(CommunityScenario scenario)
+    private async Task QueryScenario(CommunityScenario scenario)
     {
         Community = scenario.Community;
 
@@ -228,7 +234,7 @@ public partial class UdapDiscovery
 
     private static string AnchorAdvice(CommunityScenario scenario) =>
         scenario.AnchorEntry is { } anchor
-            ? $"This community needs the {anchor.Name} anchor; Try loads it."
+            ? $"This community needs the {anchor.Name} anchor; its Query button loads it."
             : scenario.AnchorHint ?? string.Empty;
 
     private void Reset()
