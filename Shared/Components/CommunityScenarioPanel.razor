@@ -12,7 +12,8 @@
     var matching = CommunityScenarios.ForAnchor(Scenarios, AnchorName);
     var shown = _showAll ? Scenarios : matching;
     var hidden = Scenarios.Count - matching.Count;
-    <MudPaper Outlined="true" Class="pa-2 mt-3 udaped-scenarios" data-testid="community-scenarios">
+    @* mt-2 matches the anchor box (UdapAnchorCertificate Split), so the two boxes' tops line up on Discovery. *@
+    <MudPaper Outlined="true" Class="pa-2 mt-2 udaped-scenarios" data-testid="community-scenarios">
         <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1">
             <MudIconButton Icon="@(_expanded ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
                            Size="Size.Small"

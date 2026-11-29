@@ -105,6 +105,12 @@ public partial class UdapDiscovery
             if (_baseUrl != value)
             {
                 Reset();
+
+                // A community belongs to one server; don't carry it over to another URL.
+                if (!string.IsNullOrEmpty(_baseUrl))
+                {
+                    Community = string.Empty;
+                }
             }
 
             _baseUrl = value;

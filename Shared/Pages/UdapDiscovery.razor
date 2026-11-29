@@ -5,22 +5,24 @@
 <ErrorBoundary @ref="ErrorBoundary">
   <ChildContent>
       <MudGrid Class="mt-4">
+          @*
+              Two matching columns: a title, a row of buttons, then an outlined box. UdapAnchorCertificate's Split
+              layout uses the same title size, button size and spacing, so the boxes' tops line up.
+          *@
           <MudItem xs="12" md="7" lg="8">
               <MudText Typo="Typo.h4" >Udap Metadata</MudText>
-              <MudStack Wrap="Wrap.Wrap" Row="true">
+              <MudStack Wrap="Wrap.Wrap" Row="true" AlignItems="AlignItems.Center" Class="mt-3">
                   @* A server with listed communities is queried from its community rows instead. *@
                   @if (Scenarios.Count == 0)
                   {
-                      <MudButton Class="mt-3"
-                                 Color="Color.Primary"
+                      <MudButton Color="Color.Primary"
                                  ButtonType="ButtonType.Button"
                                  Variant="Variant.Filled"
                                  OnClick="GetMetadata"
                                  data-testid="discovery-query">Query</MudButton>
                   }
 
-                  <MudButton Class="mt-3"
-                             Color="Color.Primary"
+                  <MudButton Color="Color.Primary"
                              ButtonType="ButtonType.Button"
                              Variant="Variant.Filled"
                              OnClick="RemoveBaseUrl"
@@ -34,9 +36,7 @@
                                       OnQuery="QueryScenario" />
           </MudItem>
           <MudItem xs="12" md="5" lg="4">
-              <MudGrid Spacing="2" Justify="Justify.FlexEnd" Class="bottom:0;right:0">
-                  <UdapAnchorCertificate/>
-              </MudGrid>
+              <UdapAnchorCertificate Split="true"/>
           </MudItem>
           <MudItem xs="12">
               <MudGrid Spacing="2" Justify="Justify.FlexStart">

@@ -134,7 +134,9 @@ public sealed class UdapEdPage(IPage page)
         await OpenAsync("/udapDiscovery", "discovery-base-url");
 
         // Trust anchor: UdapEd's pre-packaged anchor for the community (FhirLabs Test CA for udap://fhirlabs.net/).
-        var anchorCard = Page.Locator(".mud-card:has-text('Choose Trust Anchor Certificate')").First;
+        // Discovery lays the anchor out as a column; builds before that show it as a card.
+        var anchorCard = Hook("anchor-certificate",
+            Page.Locator(".mud-card:has-text('Choose Trust Anchor Certificate')").First);
         await anchorCard.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Load Pre-packaged Anchor" }).ClickAsync();
         await Page.Locator(".mud-popover-open")
             .GetByText(E2ESettings.Anchor, new LocatorGetByTextOptions { Exact = true }).First.ClickAsync();
