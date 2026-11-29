@@ -91,21 +91,10 @@ public partial class Directory
     private IReadOnlyList<string> Resources =>
         _capabilities.Resources.Count > 0 ? _capabilities.Resources : DirectoryCapabilities.DefaultResources;
 
-    /// <summary>
-    /// Suggestions for the Base Url field. The autocomplete highlights the first suggestion and Enter or leaving
-    /// the field selects it, so the URL in the field always comes first: a typed URL is never swapped for another.
-    /// </summary>
-    private T.Task<IEnumerable<string>> SearchKnownDirectories(string? text, CancellationToken token)
+    private async T.Task PickDirectory(string url)
     {
-        var typed = text?.Trim() ?? string.Empty;
-        var urls = KnownDirectories.Select(d => d.Url).ToList();
-        var exact = urls.Any(u => string.Equals(u, typed, StringComparison.OrdinalIgnoreCase));
-
-        IEnumerable<string> suggestions = typed.Length == 0 || exact
-            ? urls.OrderByDescending(u => string.Equals(u, typed, StringComparison.OrdinalIgnoreCase))
-            : urls.Where(u => u.Contains(typed, StringComparison.OrdinalIgnoreCase));
-
-        return T.Task.FromResult(suggestions);
+        _fhirSearch.BaseUrl = url;
+        await BaseUrlChanged();
     }
 
     private static string? DirectoryNote(string? url) =>

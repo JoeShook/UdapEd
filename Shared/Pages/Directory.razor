@@ -12,16 +12,27 @@
             <MudItem xs="12" xl="6">
                 <MudCard Elevation="3" Style="margin-top: 10px">
                     <MudCardContent>
-                        <MudAutocomplete T="string"
-                                         @bind-Value="_fhirSearch.BaseUrl"
-                                         @bind-Value:after="BaseUrlChanged"
-                                         SearchFunc="SearchKnownDirectories"
-                                         CoerceText="false"
-                                         CoerceValue="true"
-                                         Label="Directory Base Url"
-                                         HelperText="@(DirectoryNote(_fhirSearch.BaseUrl) ?? "Any FHIR directory base URL")"
-                                         Variant="Variant.Outlined"
-                                         data-testid="directory-base-url" />
+                        <MudStack Row="true" AlignItems="AlignItems.Start" Spacing="1">
+                            <MudTextField T="string"
+                                          @bind-Value="_fhirSearch.BaseUrl"
+                                          @bind-Value:after="BaseUrlChanged"
+                                          Label="Directory Base Url"
+                                          HelperText="@(DirectoryNote(_fhirSearch.BaseUrl) ?? "Any FHIR directory base URL")"
+                                          Variant="Variant.Outlined"
+                                          Class="flex-grow-1"
+                                          data-testid="directory-base-url" />
+                            <MudMenu Icon="@Icons.Material.Filled.ArrowDropDown" Class="mt-3"
+                                     AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
+                                     aria-label="Known directories" data-testid="directory-known">
+                                @foreach (var known in KnownDirectories)
+                                {
+                                    <MudMenuItem OnClick="@(() => PickDirectory(known.Url))">
+                                        <MudText Typo="Typo.body2">@known.Url</MudText>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@known.Note</MudText>
+                                    </MudMenuItem>
+                                }
+                            </MudMenu>
+                        </MudStack>
                         <MudGrid Class="mt-1">
                             <MudItem xs="12" sm="8">
                                 <MudSelect T="string" Label="Resource" @bind-Value="_fhirSearch.ResourceName"
