@@ -284,19 +284,19 @@
 
                                                             @switch (presenter.Type)
                                                             {
-                                                                case "udap":
+                                                                case UdapType:
 
-                                                                    
-                                                                    <MudImage Class="cursor-pointer" src="_content/UdapEd.Shared/images/udap/UDAP_Ecosystem_Gears.png" 
-                                                                              Alt="UDAP Icon" style="height: 36px; width: 36px; " />
-                                                                        
+                                                                    @if (!presenter.IsLoading)
+                                                                    {
+                                                                        <MudImage Class="cursor-pointer" src="_content/UdapEd.Shared/images/udap/UDAP_Ecosystem_Gears.png"
+                                                                                  Alt="UDAP Icon" style="height: 36px; width: 36px; " />
 
-
-                                                                    <MudLink Style="justify-self: start;"
-                                                                             Href="@($"{presenter.Link}")" Target="_blank">
-                                                                        View Metadata
-                                                                        <MudIcon Class="absolute" Icon="@Icons.Material.Filled.OpenInNew"/>
-                                                                    </MudLink>
+                                                                        <MudLink Style="justify-self: start;"
+                                                                                 Href="@($"{presenter.Link}")" Target="_blank">
+                                                                            View Metadata
+                                                                            <MudIcon Class="absolute" Icon="@Icons.Material.Filled.OpenInNew"/>
+                                                                        </MudLink>
+                                                                    }
 
                                                                     @if (presenter.Untrusted != null && presenter.Untrusted.Any())
                                                                     {
@@ -330,7 +330,7 @@
                                                                     @if (presenter.IsLoading)
                                                                     {
                                                                             <MudProgressCircular Color="Color.Secondary" Indeterminate="true" Size="Size.Small" />
-                                                                        <span> (Validating  Metadata...)</span>
+                                                                        <span> Probing @presenter.Link ...</span>
                                                                     }
                                                                     else if (@presenter.Untrusted != null && @presenter.Untrusted.Any())
                                                                     {
@@ -351,6 +351,12 @@
                                                                         </MudLink>
                                                                     }
                                                                 
+                                                                    break;
+
+                                                                case UdapAbsentType:
+
+                                                                    <MudText Typo="Typo.body2" Class="mud-text-secondary">No UDAP metadata at @presenter.Link</MudText>
+
                                                                     break;
 
                                                                 case "smart":

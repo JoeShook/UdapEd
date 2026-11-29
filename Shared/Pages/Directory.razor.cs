@@ -51,6 +51,10 @@ public partial class Directory
     private string _postSearchString = string.Empty;
     private List<string>? _postSearchParams;
     private const string ValidStyle = "pre udap-indent-1";
+    private const string UdapType = "udap";
+    private const string UdapAbsentType = "udap-absent";
+    private const int MaxConcurrentProbes = 6;
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(20);
     private FhirResults _fhirResults = new FhirResults();
     private string? _outComeMessage;
     private List<Hl7.Fhir.Model.Bundle.EntryComponent?>? _entries;
@@ -93,7 +97,9 @@ private readonly List<string> _supportedResources = new List<string>()
         }
         else if (_fhirSearch.ResourceName == "Endpoint")
         {
-            searchParam = new FhirSearchParam("dynamic-registration-trust-profile", "", null, "udap");
+            // NDH STU2 dropped the dynamic-registration-trust-profile search parameter. UDAP support is found
+            // by probing each endpoint's .well-known/udap instead, so start from the active endpoints.
+            searchParam = new FhirSearchParam("status", "", null, "active");
         }
 
 
@@ -350,7 +356,7 @@ private readonly List<string> _supportedResources = new List<string>()
             var endpointResource = endpoint.ToPoco<Endpoint>();
             if (storeChildren.Any(ts => ts.Value?.Id == endpointResource.Id))
             {
-                return;
+                continue;
             }
 
             var endPointTreeItem = new TreeItemData(endpointResource.Id, endpointResource.Name, $"{endpointResource?.TypeName}/{endpointResource?.Id}");
@@ -358,25 +364,29 @@ private readonly List<string> _supportedResources = new List<string>()
 
             storeChildren.Add(endPointTreeItem);
 
+            // NDH STU2 removed the base-ext-dynamicRegistration extension, and nothing else on Endpoint marks it
+            // as UDAP. Every http(s) endpoint gets a UDAP node that AugmentHandler resolves by probing
+            // {address}/.well-known/udap.
+            if (IsHttpAddress(endpointResource.Address))
+            {
+                endpointChildren.Add(new TreeItemData(
+                    id: endpointResource.Id,
+                    name: endpointResource.Name,
+                    resourceReference: $"{endpointResource.TypeName}/{endpointResource.Id}",
+                    icon: Icons.Material.TwoTone.DynamicForm,
+                    iconColor: Color.Default,
+                    link: AppendUdapWellKnown(endpointResource.Address),
+                    type: UdapType
+                ));
+            }
+
+            // STU1 extension, still read for directories that carry it.
             var dynamicEndpointTypes = endpointResource.ToTypedElement().Select(
                 $"extension.where($this.url in 'http://hl7.org/fhir/us/ndh/StructureDefinition/base-ext-dynamicRegistration').descendants().select($this.descendants().coding.code)");
 
 
             foreach (var dynamicEndpointType in dynamicEndpointTypes)
             {
-                if (dynamicEndpointType.Value?.ToString() == "udap")
-                {
-                    endpointChildren.Add(new TreeItemData(
-                        id: endpointResource.Id,
-                        name: endpointResource.Name,
-                        resourceReference: $"{endpointResource?.TypeName}/{endpointResource?.Id}",
-                        icon: Icons.Material.TwoTone.DynamicForm,
-                        iconColor: Color.Error,
-                        link: AppendUdapWellKnown(endpointResource.Address),
-                        type: dynamicEndpointType.Value?.ToString()
-                    ));
-                }
-
                 if (dynamicEndpointType.Value?.ToString() == "smart")
                 {
                     var results =
@@ -445,43 +455,93 @@ private readonly List<string> _supportedResources = new List<string>()
         treeStore.Children = storeChildren;
     }
 
+    /// <summary>
+    /// Probes .well-known/udap for every UDAP node still loading, at any depth of the tree (an Endpoint sits
+    /// under its Organization or PractitionerRole). Nodes that share an address are probed once. The tree
+    /// re-renders as each probe finishes.
+    /// </summary>
     private async T.Task AugmentHandler()
     {
-        if (_fhirResults.TreeViewStore.Children != null)
-        {
-            var tasks = _fhirResults.TreeViewStore.Children.Where(c => 
-                    c.Children != null && c.Children.Any())
-                .SelectMany(c => c.Children)
-                .Where(treeItemData => treeItemData.Value != null 
-                                       && treeItemData.Value.IsLoading
-                                       && treeItemData.Value.Type == "udap")
-                .Select(async treeItemData =>
-                {
-                    var fhirHierarchyEntry = treeItemData.Value;
-                    
-                    if(fhirHierarchyEntry == null)
-                    {
-                        return;
-                    }
+        var probesByLink = Flatten(_fhirResults.TreeViewStore.Children)
+            .Select(item => item.Value)
+            .OfType<FhirHierarchyEntry>()
+            .Where(entry => entry is { IsLoading: true, Type: UdapType, Link: not null })
+            .GroupBy(entry => entry.Link!, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
-                    await T.Task.Yield();
-                    var results = await MetadataService.GetUdapMetadataVerificationModel(
-                        $"{fhirHierarchyEntry.Link}", null, default);
-                    
-                    if (results == null)
-                    {
-                        return;
-                    }
-                    
-                    fhirHierarchyEntry.IsLoading = false;
-                    fhirHierarchyEntry.UdapMetadata = results;
-                    fhirHierarchyEntry.Untrusted = results.Untrusted;
-                    fhirHierarchyEntry.TokenErrors = results.TokenErrors;
-                    fhirHierarchyEntry.Problems = results.Problems;
-                });
-            await T.Task.WhenAll(tasks);
+        if (probesByLink.Count == 0)
+        {
+            return;
+        }
+
+        using var throttle = new SemaphoreSlim(MaxConcurrentProbes);
+
+        await T.Task.WhenAll(probesByLink.Select(async group =>
+        {
+            await throttle.WaitAsync();
+            MetadataVerificationModel? result;
+            try
+            {
+                result = await ProbeUdap(group.Key);
+            }
+            finally
+            {
+                throttle.Release();
+            }
+
+            foreach (var entry in group)
+            {
+                ApplyProbeResult(entry, result);
+            }
+
+            await InvokeAsync(StateHasChanged);
+        }));
+    }
+
+    private async T.Task<MetadataVerificationModel?> ProbeUdap(string link)
+    {
+        using var timeout = new CancellationTokenSource(ProbeTimeout);
+        try
+        {
+            return await MetadataService.GetUdapMetadataVerificationModel(link, null, timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
         }
     }
+
+    private static void ApplyProbeResult(FhirHierarchyEntry entry, MetadataVerificationModel? result)
+    {
+        entry.IsLoading = false;
+
+        if (!PublishesUdap(result?.UdapServerMetaData))
+        {
+            entry.Type = UdapAbsentType;
+            return;
+        }
+
+        entry.UdapMetadata = result;
+        entry.Untrusted = result!.Untrusted;
+        entry.TokenErrors = result.TokenErrors;
+        entry.Problems = result.Problems;
+    }
+
+    /// <summary>
+    /// A 200 that is not UDAP metadata (an HTML page, an OperationOutcome) can still deserialize into an empty
+    /// <see cref="UdapMetadata"/>. Count it as UDAP only when it names a UDAP version or carries signed metadata.
+    /// </summary>
+    private static bool PublishesUdap(UdapMetadata? metadata) =>
+        metadata != null
+        && (metadata.UdapVersionsSupported?.Count > 0 || !string.IsNullOrEmpty(metadata.SignedMetadata));
+
+    private static IEnumerable<ITreeItemData<FhirHierarchyEntry>> Flatten(
+        IEnumerable<ITreeItemData<FhirHierarchyEntry>>? items) =>
+        items?.SelectMany(item => Flatten(item.Children).Prepend(item)) ?? [];
+
+    private static bool IsHttpAddress(string? address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
 
     private string? AppendUdapWellKnown(string endpointResourceAddress)
     {
