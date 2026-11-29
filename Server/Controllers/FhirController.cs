@@ -356,14 +356,13 @@ public class FhirBaseController<T> : ControllerBase
     {
         try
         {
-            //Todo maybe inject in the future, so we don't exhaust underlying HttpClient
-            var httpClient = new HttpClient(_customDecompressionHandler);
+            using var httpClient = DirectoryHttpClient();
             var fhirClient = new FhirClient(fullSearch, httpClient, new FhirClientSettings() { PreferredFormat = ResourceFormat.Json });
 
-            Console.WriteLine(fullSearch);
             var bundle = await fhirClient.GetAsync(fullSearch);
             var bundleJson = await new FhirJsonSerializer().SerializeToStringAsync(bundle);
 
+            CopyCustomHeadersToResponse();
             return Ok(bundleJson);
         }
         catch (FhirOperationException ex)
@@ -402,8 +401,7 @@ public class FhirBaseController<T> : ControllerBase
     {
         try
         {
-            //Todo maybe inject in the future, so we don't exhaust underlying HttpClient
-            var httpClient = new HttpClient(_customDecompressionHandler);
+            using var httpClient = DirectoryHttpClient();
             var fhirClient = new FhirClient(searchForm.Url, httpClient, new FhirClientSettings() { PreferredFormat = ResourceFormat.Json });
             var searchParams = new SearchParams();
 
@@ -416,6 +414,7 @@ public class FhirBaseController<T> : ControllerBase
             var bundle = await fhirClient.SearchUsingPostAsync(searchParams, searchForm.Resource);
             var bundleJson = await new FhirJsonSerializer().SerializeToStringAsync(bundle);
 
+            CopyCustomHeadersToResponse();
             return Ok(bundleJson);
         }
         catch (FhirOperationException ex)
@@ -454,13 +453,13 @@ public class FhirBaseController<T> : ControllerBase
     {
         try
         {
-            var httpClient = new HttpClient(_customDecompressionHandler);
+            using var httpClient = DirectoryHttpClient();
             var fhirClient = new FhirClient(resourcePath, httpClient, new FhirClientSettings() { PreferredFormat = ResourceFormat.Json });
-            
-            Console.WriteLine(resourcePath);
+
             var resource = await fhirClient.GetAsync(resourcePath);
             var resourceJson = await new FhirJsonSerializer().SerializeToStringAsync(resource);
 
+            CopyCustomHeadersToResponse();
             return Ok(resourceJson);
         }
         catch (FhirOperationException ex)
@@ -492,6 +491,22 @@ public class FhirBaseController<T> : ControllerBase
             CopyCustomHeadersToResponse();
             throw;
         }
+    }
+
+    /// <summary>
+    /// GetSearch, PostSearch and Get go to whatever absolute URL the page sends (a directory, its /metadata), so
+    /// they skip the session's FhirClientWithUrlProvider and its access token. This pipeline still asks for
+    /// compression and records the wire sizes, the outgoing request and the elapsed time for the page.
+    /// </summary>
+    private HttpClient DirectoryHttpClient()
+    {
+        var services = HttpContext.RequestServices;
+        var accessor = services.GetRequiredService<IHttpContextAccessor>();
+
+        return new HttpClient(new CustomDecompressionHandler(services.GetRequiredService<IFhirClientOptionsProvider>(), accessor)
+        {
+            InnerHandler = new RequestCaptureHandler(accessor) { InnerHandler = new HttpClientHandler() }
+        });
     }
 
     private void CopyCustomHeadersToResponse()

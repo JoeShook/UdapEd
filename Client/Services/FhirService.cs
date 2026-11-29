@@ -295,23 +295,27 @@ public class FhirService : IFhirService
     {
         var controller = await GetControllerPath();
         var response = await _httpClient.PostAsJsonAsync($"{controller}/GetSearch", queryParameters);
-
-        return await SearchHandler(response);
+        var result = await SearchHandler(response);
+        EnrichResult(response, result);
+        return result;
     }
 
     public async Task<FhirResultModel<Bundle>> SearchPost(SearchForm searchForm)
     {
         var controller = await GetControllerPath();
         var response = await _httpClient.PostAsJsonAsync($"{controller}/PostSearch", searchForm);
-
-        return await SearchHandler(response);
+        var result = await SearchHandler(response);
+        EnrichResult(response, result);
+        return result;
     }
 
     public async Task<FhirResultModel<Resource>> Get(string resourcePath)
     {
         var controller = await GetControllerPath();
         var response = await _httpClient.PostAsJsonAsync($"{controller}/Get", resourcePath);
-        return await GetHandler(response);
+        var result = await GetHandler(response);
+        EnrichResult(response, result);
+        return result;
     }
 
     private async Task<FhirResultModel<Resource>> GetHandler(HttpResponseMessage response)
@@ -651,6 +655,12 @@ public class FhirService : IFhirService
             {
                 resultModel.FhirDecompressedSize = decompressedSize;
             }
+        }
+
+        if (responseMessage.Headers.TryGetValues(UdapEdConstants.FhirClient.FhirElapsedMs, out var elapsedValues)
+            && long.TryParse(elapsedValues.FirstOrDefault(), out var elapsedMs))
+        {
+            resultModel.FhirElapsedMs = elapsedMs;
         }
 
         if (responseMessage.Headers.TryGetValues(UdapEdConstants.FhirClient.FhirOutgoingRequest, out var reqValues))

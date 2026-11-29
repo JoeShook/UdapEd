@@ -48,6 +48,7 @@ public sealed class DirectoryBundle
             .ToList();
 
         Total = bundle.Total;
+        EntryCount = bundle.Entry.Count;
         NextUrl = LinkUrl(bundle, "next");
         PreviousUrl = LinkUrl(bundle, "previous") ?? LinkUrl(bundle, "prev");
         FirstUrl = LinkUrl(bundle, "first");
@@ -55,6 +56,8 @@ public sealed class DirectoryBundle
 
     public IReadOnlyList<Resource> Matches { get; }
     public int? Total { get; }
+    /// <summary>All entries on the page: matches, includes and outcomes.</summary>
+    public int EntryCount { get; }
     public string? NextUrl { get; }
     public string? PreviousUrl { get; }
     public string? FirstUrl { get; }

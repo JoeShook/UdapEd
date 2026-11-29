@@ -53,8 +53,7 @@ public partial class Directory
     private static readonly IReadOnlyList<(string Url, string Note)> KnownDirectories =
     [
         ("https://directory.cms.gov/fhir", "CMS National Provider Directory (anonymous search)"),
-        ("https://ndh-server.fast.hl7.org/fhir", "HL7 NDH reference server, Connectathon 43 (anonymous search)"),
-        ("https://national-directory.fast.hl7.org/fhir", "HL7 FAST directory (needs a UDAP B2B token)")
+        ("https://ndh-server.fast.hl7.org/fhir", "HL7 NDH reference server, Connectathon 43 (anonymous search)")
     ];
 
     private const int DefaultPageSize = 20;
@@ -358,6 +357,17 @@ public partial class Directory
 
     private async T.Task SearchHandler(FhirResultModel<Bundle> result)
     {
+        // What went over the wire, kept for errors as well as results.
+        _fhirResults.CompressedSize = result.FhirCompressedSize;
+        _fhirResults.DecompressedSize = result.FhirDecompressedSize;
+        _fhirResults.ElapsedMs = result.FhirElapsedMs;
+        _fhirResults.OutgoingRequest = result.OutgoingRequestInfo;
+
+        if (result.HttpStatusCode != null)
+        {
+            _fhirResults.HttpStatus = $"{(int)result.HttpStatusCode} {result.HttpStatusCode}";
+        }
+
         if (result.UnAuthorized)
         {
             _outComeMessage = $"{HttpStatusCode.Unauthorized}. This directory needs an access token: get one on the B2B page first.";
@@ -387,11 +397,6 @@ public partial class Directory
             }
 
             return;
-        }
-
-        if (result.HttpStatusCode != null)
-        {
-            _fhirResults.HttpStatus = $"HTTP/{result.Version} {(int)result.HttpStatusCode} {result.HttpStatusCode}";
         }
 
         if (result.Result == null)
@@ -715,6 +720,10 @@ public partial class Directory
     private sealed class FhirResults
     {
         public string? HttpStatus { get; set; }
+        public int? CompressedSize { get; set; }
+        public int? DecompressedSize { get; set; }
+        public long? ElapsedMs { get; set; }
+        public OutgoingRequestInfo? OutgoingRequest { get; set; }
         public string? RawFhir { get; set; }
         public DirectoryBundle? Bundle { get; set; }
         public List<TreeItemData<FhirHierarchyEntry>> TreeViewStore { get; } = [];

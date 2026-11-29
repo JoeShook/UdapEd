@@ -6,7 +6,6 @@
     "https://dev-mtx-interop.meditech.com/v2/uscore/STU6",
     "https://securefhir.zimt.work/udap-public",
     "https://identity-matching.fast.hl7.org/fhir",
-    "https://national-directory.fast.hl7.org/fhir",
     "https://udap.fhir.poolnook.me/evernorth",
     "https://fhir-udap.azurewebsites.net",
     "https://ihe-nimbus.epic.com/Interconnect-FHIR/api/fhir/r4"

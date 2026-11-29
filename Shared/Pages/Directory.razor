@@ -229,6 +229,43 @@
                             <MudText Typo="Typo.body2" Class="mb-2" Style="overflow-wrap: anywhere;" data-testid="directory-request">
                                 <b>Sent:</b> @_lastRequest
                             </MudText>
+                            @if (!_isSearching && (_fhirResults.HttpStatus != null || _fhirResults.ElapsedMs != null))
+                            {
+                                <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap" Class="mb-2" data-testid="directory-wire">
+                                    @if (_fhirResults.HttpStatus != null)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                                                 Color="@(_fhirResults.HttpStatus.StartsWith('2') ? Color.Success : Color.Error)">HTTP @_fhirResults.HttpStatus</MudChip>
+                                    }
+                                    @if (_fhirResults.ElapsedMs != null)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                                                 title="Time the directory took to answer, measured by UdapEd's server">@_fhirResults.ElapsedMs.Value.ToString("N0") ms</MudChip>
+                                    }
+                                    @if (_fhirResults.Bundle != null)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@_fhirResults.Bundle.EntryCount entries</MudChip>
+                                    }
+                                </MudStack>
+                            }
+                            <FhirWireData CompressedSize="_fhirResults.CompressedSize" DecompressedSize="_fhirResults.DecompressedSize" />
+                            @if (_fhirResults.OutgoingRequest is { } outgoing)
+                            {
+                                <MudExpansionPanels Class="mb-2">
+                                    <MudExpansionPanel Text="Outgoing request" Dense="true" data-testid="directory-outgoing">
+                                        <pre style="overflow-wrap: anywhere; white-space: pre-wrap;">@($"{outgoing.Method} {outgoing.Url} HTTP/1.1")</pre>
+                                        @foreach (var header in outgoing.Headers)
+                                        {
+                                            <pre class="@(header.Name.Equals("Authorization", StringComparison.OrdinalIgnoreCase) ? "udaped-highlight" : null)"
+                                                 style="overflow-wrap: anywhere; white-space: pre-wrap;">@header.Name: @header.Value</pre>
+                                        }
+                                        @if (outgoing.Body != null)
+                                        {
+                                            <pre style="margin-top:8px; padding-top:8px; border-top:1px solid #ccc; white-space: pre-wrap;">@outgoing.Body</pre>
+                                        }
+                                    </MudExpansionPanel>
+                                </MudExpansionPanels>
+                            }
                         }
                         @if (_outComeMessage != null)
                         {
