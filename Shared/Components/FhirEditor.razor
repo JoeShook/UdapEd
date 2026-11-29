@@ -81,9 +81,13 @@
             Language = _language,
             GlyphMargin = false,
             Value = _editorContent,
-            ShowFoldingControls = "false",
+            ShowFoldingControls = "always",
             AutoDetectHighContrast = false,
-            
+            // The editor can start inside a hidden tab; let Monaco track its container's size.
+            AutomaticLayout = true,
+            ReadOnly = true,
+            ScrollBeyondLastLine = false,
+            WordWrap = "on",
         };
     }
 
@@ -97,8 +101,6 @@
         }
 
         await UpdateTheme();
-        await _editor.Layout(new Dimension() { Height = 600, Width = 200 });
-        await JS.InvokeVoidAsync("setMonacoEditorResize", _editor.Id);
         await _editor.SetValue(_editorContent ?? string.Empty);
     }
 

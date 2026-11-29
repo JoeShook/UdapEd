@@ -113,6 +113,22 @@ public class DirectorySearchTests
     }
 
     [Fact]
+    public void FollowsReferencesInsideExtensions()
+    {
+        var bundle = new Bundle { Type = Bundle.BundleType.Searchset };
+        var role = new PractitionerRole { Id = "role1", Practitioner = new ResourceReference("Practitioner/p1") };
+        role.Extension.Add(new Extension("http://hl7.org/fhir/us/ndh/StructureDefinition/base-ext-network-reference",
+            new ResourceReference("Organization/Network1")));
+        bundle.Entry.Add(Match(role));
+        bundle.Entry.Add(Include(new Organization { Id = "Network1", Name = "Network1" }));
+
+        var directory = new DirectoryBundle(bundle, "PractitionerRole");
+
+        directory.RelatedTo(directory.Matches.Single()).Select(r => (r.Relation, r.Resource.Id))
+            .ShouldBe([("network-reference", "Network1")]);
+    }
+
+    [Fact]
     public void ReadsPagingLinks()
     {
         var bundle = new Bundle { Type = Bundle.BundleType.Searchset, Total = 42 };

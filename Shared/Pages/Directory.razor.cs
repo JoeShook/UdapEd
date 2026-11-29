@@ -350,6 +350,13 @@ public partial class Directory
                 $"Error:: Details: {issue.Details?.Text}.<br/>"
                 + $"Diagnostics: {HtmlSanitizer.Sanitize(issue.Diagnostics)}.<br/>"
                 + $"IssueType: {issue.Code}.<br/>"));
+
+            if (result.OperationOutcome.Issue.Any(i => i.Diagnostics?.Contains("_include", StringComparison.Ordinal) == true))
+            {
+                _outComeMessage += "An _include or _revinclude names a resource and a search parameter, "
+                                   + "e.g. PractitionerRole:practitioner, or every reference with PractitionerRole:*.";
+            }
+
             return;
         }
 
@@ -363,7 +370,8 @@ public partial class Directory
             return;
         }
 
-        _fhirResults.RawFhir = await new FhirJsonSerializer().SerializeToStringAsync(result.Result);
+        _fhirResults.RawFhir = await new FhirJsonSerializer(new SerializerSettings { Pretty = true })
+            .SerializeToStringAsync(result.Result);
         var bundle = new DirectoryBundle(result.Result, _fhirSearch.ResourceName);
         _fhirResults.Bundle = bundle;
 

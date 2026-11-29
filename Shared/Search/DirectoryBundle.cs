@@ -182,14 +182,33 @@ public sealed class DirectoryBundle
     private static IEnumerable<string> EndpointReferences(Resource resource) =>
         References(resource).Where(r => r.Path == "endpoint").Select(r => r.Reference);
 
-    /// <summary>Top-level references of a resource with the element they sit in.</summary>
-    private static IEnumerable<(string Path, string Reference)> References(Resource resource)
+    /// <summary>
+    /// The references in a resource, labelled by the top-level element they sit in. References inside an
+    /// extension are labelled by the extension's name (NDH carries PractitionerRole's network that way, in
+    /// <c>base-ext-network-reference</c>). Contained resources are skipped.
+    /// </summary>
+    private static IEnumerable<(string Path, string Reference)> References(Base node, string? path = null)
     {
-        foreach (var child in resource.NamedChildren)
+        foreach (var child in node.NamedChildren)
         {
-            if (child.Value is ResourceReference { Reference: { Length: > 0 } single })
+            var label = child.Value is Extension extension
+                ? extension.Url?.Split('/').LastOrDefault()?.Replace("base-ext-", string.Empty) ?? child.ElementName
+                : path ?? child.ElementName;
+
+            switch (child.Value)
             {
-                yield return (child.ElementName, single);
+                case ResourceReference { Reference: { Length: > 0 } reference }:
+                    yield return (label, reference);
+                    break;
+                case Resource:
+                case PrimitiveType:
+                    break;
+                case Base nested:
+                    foreach (var found in References(nested, label))
+                    {
+                        yield return found;
+                    }
+                    break;
             }
         }
     }
