@@ -198,9 +198,15 @@
             <MudItem xs="12" xl="6">
                 <MudCard Elevation="3" Style="margin-top: 10px">
                     <MudCardContent>
+                        @if (_lastRequest != null)
+                        {
+                            <MudText Typo="Typo.body2" Class="mb-2" Style="overflow-wrap: anywhere;" data-testid="directory-request">
+                                <b>Sent:</b> @_lastRequest
+                            </MudText>
+                        }
                         @if (_outComeMessage != null)
                         {
-                            <MudAlert Severity="Severity.Error" data-testid="directory-error">@(new MarkupString(_outComeMessage))</MudAlert>
+                            <MudAlert Severity="_outComeSeverity" data-testid="directory-error">@(new MarkupString(_outComeMessage))</MudAlert>
                         }
                         @if (!_fhirResults.RawFhir.IsNullOrEmpty())
                         {

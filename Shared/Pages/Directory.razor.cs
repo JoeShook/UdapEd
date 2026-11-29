@@ -83,15 +83,26 @@ public partial class Directory
     private List<string>? _postSearchParams;
     private FhirResults _fhirResults = new();
     private string? _outComeMessage;
+    private Severity _outComeSeverity = Severity.Error;
+    /// <summary>The request the results came from, so it is clear which directory answered.</summary>
+    private string? _lastRequest;
     private bool _isSearching;
 
     private IReadOnlyList<string> Resources =>
         _capabilities.Resources.Count > 0 ? _capabilities.Resources : DirectoryCapabilities.DefaultResources;
 
-    private T.Task<IEnumerable<string>> SearchKnownDirectories(string? text, CancellationToken token) =>
-        T.Task.FromResult(KnownDirectories.Select(d => d.Url)
-            .Where(u => string.IsNullOrWhiteSpace(text) || u == _fhirSearch.BaseUrl
-                        || u.Contains(text, StringComparison.OrdinalIgnoreCase)));
+    /// <summary>
+    /// Suggestions for the Base Url field. Everything while the field is empty or still holds a known URL;
+    /// otherwise only the URLs containing what was typed, so Enter never swaps a typed URL for the old one.
+    /// </summary>
+    private T.Task<IEnumerable<string>> SearchKnownDirectories(string? text, CancellationToken token)
+    {
+        var urls = KnownDirectories.Select(d => d.Url).ToList();
+        var showAll = string.IsNullOrWhiteSpace(text) || urls.Contains(text.Trim(), StringComparer.OrdinalIgnoreCase);
+        return T.Task.FromResult(showAll
+            ? urls.AsEnumerable()
+            : urls.Where(u => u.Contains(text!.Trim(), StringComparison.OrdinalIgnoreCase)));
+    }
 
     private static string? DirectoryNote(string? url) =>
         KnownDirectories.FirstOrDefault(d => string.Equals(d.Url, url, StringComparison.OrdinalIgnoreCase)).Note;
@@ -291,12 +302,12 @@ public partial class Directory
 
         if (url != null)
         {
-            await RunSearch(() => FhirService.SearchGet(url));
+            await RunSearch($"GET {url}", () => FhirService.SearchGet(url));
         }
     }
 
     private T.Task SearchPost() =>
-        RunSearch(() => FhirService.SearchPost(new SearchForm
+        RunSearch($"POST {_fhirSearch.BaseUrl}/{_fhirSearch.ResourceName}/_search", () => FhirService.SearchPost(new SearchForm
         {
             Url = _fhirSearch.BaseUrl,
             Resource = _fhirSearch.ResourceName,
@@ -304,13 +315,15 @@ public partial class Directory
         }));
 
     /// <summary>Follows a Bundle paging link (next, previous, first) exactly as the server gave it.</summary>
-    private T.Task GoToPage(string url) => RunSearch(() => FhirService.SearchGet(url));
+    private T.Task GoToPage(string url) => RunSearch($"GET {url}", () => FhirService.SearchGet(url));
 
-    private async T.Task RunSearch(Func<T.Task<FhirResultModel<Bundle>>> search)
+    private async T.Task RunSearch(string request, Func<T.Task<FhirResultModel<Bundle>>> search)
     {
         _isSearching = true;
+        _lastRequest = request;
         _fhirResults = new FhirResults();
         _outComeMessage = null;
+        _outComeSeverity = Severity.Error;
         StateHasChanged();
 
         try
@@ -346,10 +359,13 @@ public partial class Directory
 
         if (result.OperationOutcome != null)
         {
+            // A directory that ignores a parameter answers 200 with a warning and no matches (the CMS NPD does).
+            _outComeSeverity = result.OperationOutcome.Issue.All(i =>
+                i.Severity is OperationOutcome.IssueSeverity.Warning or OperationOutcome.IssueSeverity.Information)
+                ? Severity.Warning
+                : Severity.Error;
             _outComeMessage = string.Concat(result.OperationOutcome.Issue.Select(issue =>
-                $"Error:: Details: {issue.Details?.Text}.<br/>"
-                + $"Diagnostics: {HtmlSanitizer.Sanitize(issue.Diagnostics)}.<br/>"
-                + $"IssueType: {issue.Code}.<br/>"));
+                $"{issue.Severity}: {HtmlSanitizer.Sanitize(issue.Diagnostics ?? issue.Details?.Text)} ({issue.Code})<br/>"));
 
             if (result.OperationOutcome.Issue.Any(i => i.Diagnostics?.Contains("_include", StringComparison.Ordinal) == true))
             {
