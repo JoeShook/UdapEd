@@ -354,4 +354,26 @@ internal class DiscoveryService : IDiscoveryService
             return "Failed to load https://fhirlabs.net/fhir/r4/.well-known/udap/communities/ashtml";
         }
     }
+
+    public async Task<List<string>> GetCommunities(string baseUrl, CancellationToken token)
+    {
+        var url = CommunityScenarios.CommunitiesUrl(baseUrl);
+        if (url == null)
+        {
+            return new List<string>();
+        }
+
+        try
+        {
+            using var response = await _httpClientFactory.CreateClient().GetAsync(url, token);
+            return response.IsSuccessStatusCode
+                ? CommunityScenarios.ParseCommunities(await response.Content.ReadAsStringAsync(token))
+                : new List<string>();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "No community list for {BaseUrl}", baseUrl);
+            return new List<string>();
+        }
+    }
 }

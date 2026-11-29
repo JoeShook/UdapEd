@@ -216,4 +216,18 @@ public class DiscoveryService : IDiscoveryService
             return "Failed to load https://fhirlabs.net/fhir/r4/.well-known/udap/communities/ashtml";
         }
     }
+
+    public async Task<List<string>> GetCommunities(string baseUrl, CancellationToken token)
+    {
+        try
+        {
+            return await _httpClient.GetFromJsonAsync<List<string>>(
+                $"Metadata/Communities?metadataUrl={Uri.EscapeDataString(baseUrl)}", token) ?? new List<string>();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "No community list for {BaseUrl}", baseUrl);
+            return new List<string>();
+        }
+    }
 }

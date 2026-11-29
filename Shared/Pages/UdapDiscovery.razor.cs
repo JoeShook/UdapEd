@@ -23,6 +23,7 @@ using Udap.Model;
 using UdapEd.Shared.Components;
 using UdapEd.Shared.Conformance;
 using UdapEd.Shared.Services;
+using UdapEd.Shared.Model;
 using UdapEd.Shared.Model.Discovery;
 
 namespace UdapEd.Shared.Pages;
@@ -40,7 +41,19 @@ public partial class UdapDiscovery
     
     [Inject] private IJSRuntime JsRuntime { get; set; } = null!;
 
-    [Inject] IDialogService DialogService { get; set; } = null!;
+    private List<string> _serverCommunities = new();
+    private string? _serverCommunitiesFor;
+
+    /// <summary>The community the result on screen was queried with.</summary>
+    private string? _queriedCommunity;
+
+    /// <summary>The known communities for this base URL plus any the server lists.</summary>
+    // The server list is used only once it was fetched for the Base URL on screen, not a previous one.
+    private List<CommunityScenario> Scenarios => CommunityScenarios.For(BaseUrl,
+        string.Equals(BaseUrl, _serverCommunitiesFor, StringComparison.Ordinal) ? _serverCommunities : null);
+
+    /// <summary>The scenario the result on screen was queried for, when UdapEd knows it.</summary>
+    private CommunityScenario? QueriedScenario => CommunityScenarios.Find(BaseUrl, _queriedCommunity);
 
     private string? _result;
 
@@ -130,14 +143,6 @@ public partial class UdapDiscovery
 
     public string ModelSizeInBytesFormatted => ModelSizeInBytes.HasValue ? ModelSizeInBytes.Value.ToString("N0") : string.Empty;
     
-    public Adornment KnownCommunityAdornment
-    {
-        get => BaseUrl != null && (BaseUrl.StartsWith("https://fhirlabs.net/", StringComparison.OrdinalIgnoreCase) 
-            || BaseUrl.StartsWith("https://dev-mtx-interop.meditech.com", StringComparison.OrdinalIgnoreCase)
-            || BaseUrl != null && BaseUrl.StartsWith("https://localhost:7016/", StringComparison.OrdinalIgnoreCase))
-            ? Adornment.End : Adornment.None;
-    }
-
     private bool _isLoading;
 
     private string? _discoveryChecksFor;
@@ -173,7 +178,58 @@ public partial class UdapDiscovery
         var uri = NavigationManager.ToAbsoluteUri(NavigationManager.Uri);
         var queryParams = !string.IsNullOrEmpty(uri.Query) ? QueryHelpers.ParseQuery(uri.Query) : null;
         _baseUrl = queryParams?.GetValueOrDefault("BaseUrl") ?? AppState.BaseUrl;
+        await RefreshServerCommunities();
     }
+
+    /// <summary>Asks the server for its community list, once per base URL.</summary>
+    private async Task RefreshServerCommunities()
+    {
+        var baseUrl = BaseUrl;
+        if (string.Equals(baseUrl, _serverCommunitiesFor, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _serverCommunitiesFor = baseUrl;
+        // Only a server UdapEd has notes on gets a list, so don't ask the others.
+        _serverCommunities = CommunityScenarios.HostFor(baseUrl) == null
+            ? new List<string>()
+            : await MetadataService.GetCommunities(baseUrl, default);
+    }
+
+    /// <summary>
+    /// Runs a scenario: puts its community in the Community field, loads the anchor it needs (when that anchor is
+    /// pre-packaged) and queries the metadata.
+    /// </summary>
+    private async Task TryScenario(CommunityScenario scenario)
+    {
+        Community = scenario.Community;
+
+        // Clear the previous result now, so its outcome line doesn't linger while the anchor loads.
+        _queriedCommunity = scenario.Community;
+        _isLoading = true;
+        Result = "Loading ...";
+        StateHasChanged();
+
+        if (scenario.AnchorEntry is { } anchor)
+        {
+            var status = await MetadataService.LoadAnchor(anchor.Url);
+            if (status != null)
+            {
+                status.PrePackagedName = anchor.Name;
+            }
+
+            await AppState.SetPropertyAsync(this, nameof(AppState.UdapAnchorCertificateInfo), status);
+            AppState.SetProperty(this, nameof(AppState.AnchorLoaded), status?.CertLoaded == CertLoadedEnum.Positive);
+        }
+
+        await GetMetadata();
+    }
+
+    private static string AnchorAdvice(CommunityScenario scenario) =>
+        scenario.AnchorEntry is { } anchor
+            ? $"This community needs the {anchor.Name} anchor; Try loads it."
+            : scenario.AnchorHint ?? string.Empty;
 
     private void Reset()
     {
@@ -200,10 +256,13 @@ public partial class UdapDiscovery
         _certificateViewer?.Reset();
         Result = "Loading ...";
         _isLoading = true;
+        _queriedCommunity = Community ?? string.Empty;
         await Task.Delay(1000);
 
         try
         {
+            await RefreshServerCommunities();
+
             if (BaseUrl != null)
             {
                 var model = await MetadataService.GetUdapMetadataVerificationModel(BaseUrl, Community, default);
@@ -264,6 +323,7 @@ public partial class UdapDiscovery
         {
             if (BaseUrl != null)
             {
+                _queriedCommunity = Community ?? string.Empty;
                 var result = await MetadataService.GetUdapMetadataVerificationModel(BaseUrl, Community, token);
 
                 if (result != null)
@@ -363,18 +423,5 @@ public partial class UdapDiscovery
         {
             await JsRuntime.InvokeVoidAsync("navigator.clipboard.writeText", Result);
         }
-    }
-
-    private async Task SelectKnownCommunities()
-    {
-        var parameters = new DialogParameters
-        {
-            { "BaseUrl", BaseUrl }
-        };
-
-        var options = new DialogOptions { CloseOnEscapeKey = true };
-        var dialog = await DialogService.ShowAsync<SelectKnownCommunity_Dialog>("Select a known community", parameters, options);
-        var result = await dialog.Result;
-        Community = result.Data?.ToString() ?? "";
     }
 }

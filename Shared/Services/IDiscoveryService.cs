@@ -31,4 +31,7 @@ public interface IDiscoveryService
         CancellationToken token);
 
     Task<string> GetFhirLabsCommunityList();
+
+    /// <summary>The communities the server at <paramref name="baseUrl"/> lists, or an empty list.</summary>
+    Task<List<string>> GetCommunities(string baseUrl, CancellationToken token);
 }

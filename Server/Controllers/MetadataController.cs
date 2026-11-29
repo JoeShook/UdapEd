@@ -319,6 +319,33 @@ public class MetadataController : Controller
         return Ok(response);
     }
 
+    /// <summary>
+    /// The communities a server lists at {baseUrl}/.well-known/udap/communities (udap-dotnet servers do), so the
+    /// Discovery page can offer them. An empty list when the server has no such list.
+    /// </summary>
+    [HttpGet("Communities")]
+    public async Task<IActionResult> GetCommunities([FromQuery] string metadataUrl, CancellationToken token)
+    {
+        var url = CommunityScenarios.CommunitiesUrl(metadataUrl);
+        if (url == null)
+        {
+            return Ok(new List<string>());
+        }
+
+        try
+        {
+            using var response = await _httpClient.GetAsync(url, token);
+            return Ok(response.IsSuccessStatusCode
+                ? CommunityScenarios.ParseCommunities(await response.Content.ReadAsStringAsync(token))
+                : new List<string>());
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _logger.LogDebug(ex, "No community list at {Url}", url);
+            return Ok(new List<string>());
+        }
+    }
+
     [HttpPost("CertificateDisplayFromJwtHeader")]
     public IActionResult BuildCertificateDisplay([FromBody] List<string> certificates)
     {
