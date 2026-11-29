@@ -46,7 +46,9 @@ public partial class Directory
     [Inject] public required IDialogService DialogService { get; set; }
     [Inject] public HtmlSanitizer HtmlSanitizer { get; set; }
     private ErrorBoundary? _errorBoundary;
-    private readonly FhirSearch _fhirSearch = new(){BaseUrl = "https://national-directory.fast.hl7.org/fhir"};
+    // The NDH reference implementation used at Connectathon 43 (Sept 2026): open to anonymous search.
+    // national-directory.fast.hl7.org/fhir answers searches with 401 Bearer, so it needs a UDAP token first.
+    private readonly FhirSearch _fhirSearch = new(){BaseUrl = "https://ndh-server.fast.hl7.org/fhir"};
     private string _searchString = string.Empty;
     private string _postSearchString = string.Empty;
     private List<string>? _postSearchParams;
