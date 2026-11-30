@@ -21,6 +21,8 @@ public class FhirResultModel<T>
     public Version? Version { get; private set; }
     public int? FhirCompressedSize { get; set; }
     public int? FhirDecompressedSize { get; set; }
+    /// <summary>Milliseconds the FHIR server took to answer, timed by UdapEd's server.</summary>
+    public long? FhirElapsedMs { get; set; }
     public OutgoingRequestInfo? OutgoingRequestInfo { get; set; }
 
     // Public flags (kept as fields to match existing signature)

@@ -2,7 +2,7 @@
 // /*
 //  Authors:
 //     Joseph Shook   Joseph.Shook@Surescripts.com
-// 
+//
 //  See LICENSE in the project root for license information.
 // */
 #endregion
@@ -20,7 +20,6 @@ using System.Net;
 using Udap.Common.Extensions;
 
 #pragma warning disable SDK0001 // ToTypedElement is experimental in Firely SDK 6
-#pragma warning disable SDK0002 // ToScopedNode is experimental in Firely SDK 6
 using Udap.Model;
 using UdapEd.Shared.Components;
 using UdapEd.Shared.Extensions;
@@ -44,37 +43,74 @@ public partial class Directory
     [Inject] IMutualTlsService MtlsService { get; set; } = null!;
     [Inject] private ICapabilityLookup CapabilityLookup { get; set; } = null!;
     [Inject] public required IDialogService DialogService { get; set; }
-    [Inject] public HtmlSanitizer HtmlSanitizer { get; set; }
+    [Inject] public HtmlSanitizer HtmlSanitizer { get; set; } = null!;
     private ErrorBoundary? _errorBoundary;
-    private readonly FhirSearch _fhirSearch = new(){BaseUrl = "https://national-directory.fast.hl7.org/fhir"};
+
+    /// <summary>
+    /// Directories known to answer NDH searches, offered in the Base Url field (any other URL can be typed).
+    /// The first is the default. Checked 2026-11-29.
+    /// </summary>
+    private static readonly IReadOnlyList<(string Url, string Note)> KnownDirectories =
+    [
+        ("https://directory.cms.gov/fhir", "CMS National Provider Directory (anonymous search)"),
+        ("https://ndh-server.fast.hl7.org/fhir", "HL7 NDH reference server, Connectathon 43 (anonymous search)")
+    ];
+
+    private const int DefaultPageSize = 20;
+    private const string ValidStyle = "pre udap-indent-1";
+    private const string ResourceType = "resource";
+    private const string RelatedType = "related";
+    private const string EndpointType = "endpoint";
+    private const string UnresolvedType = "unresolved";
+    private const string UdapType = "udap";
+    private const string UdapAbsentType = "udap-absent";
+    private const int MaxConcurrentProbes = 6;
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(20);
+
+    private readonly FhirSearch _fhirSearch = new()
+    {
+        BaseUrl = KnownDirectories[0].Url,
+        ResourceName = "Organization",
+        ResultCountPerPage = DefaultPageSize
+    };
+
+    private DirectoryCapabilities _igCapabilities = new();
+    private DirectoryCapabilities _capabilities = new();
+    private string? _capabilitiesLoadedFor;
     private string _searchString = string.Empty;
     private string _postSearchString = string.Empty;
     private List<string>? _postSearchParams;
-    private const string ValidStyle = "pre udap-indent-1";
-    private FhirResults _fhirResults = new FhirResults();
+    private FhirResults _fhirResults = new();
     private string? _outComeMessage;
-    private List<Hl7.Fhir.Model.Bundle.EntryComponent?>? _entries;
-    private FhirJsonSerializer _fhirJsonSerializer = new FhirJsonSerializer();
-/// <summary>
-/// Hl7.Fhir.Model.ModelInfo.SupportedResources is a source of truth for Resource names
-/// </summary>
-private readonly List<string> _supportedResources = new List<string>()
+    private Severity _outComeSeverity = Severity.Error;
+    /// <summary>The request the results came from, so it is clear which directory answered.</summary>
+    private string? _lastRequest;
+    private bool _isSearching;
+
+    private IReadOnlyList<string> Resources =>
+        _capabilities.Resources.Count > 0 ? _capabilities.Resources : DirectoryCapabilities.DefaultResources;
+
+    private async T.Task PickDirectory(string url)
     {
-        "Practitioner", "PractitionerRole", "Organization", "OrganizationAffiliation",
-        "InsurancePlan", "Endpoint", "Location"
-    };
+        _fhirSearch.BaseUrl = url;
+        await BaseUrlChanged();
+    }
 
+    private static string? DirectoryNote(string? url) =>
+        KnownDirectories.FirstOrDefault(d => string.Equals(d.Url, url, StringComparison.OrdinalIgnoreCase)).Note;
 
-    /// <summary>
-    /// Method invoked when the component is ready to start, having received its
-    /// initial parameters from its parent in the render tree.
-    /// Override this method if you will perform an asynchronous operation and
-    /// want the component to refresh when that operation is completed.
-    /// </summary>
-    /// <returns>A <see cref="T:System.Threading.Tasks.Task" /> representing any asynchronous operation.</returns>
+    private string CapabilitiesNote =>
+        _capabilities.Source != null
+            ? $"Resources, parameters and includes from {_capabilities.Source}. Greyed options marked (NDH IG) are not listed there and the directory may ignore them."
+            : "Parameters and includes from the NDH IG (the directory's CapabilityStatement could not be read).";
+
     protected override async T.Task OnInitializedAsync()
     {
         await CapabilityLookup.Build();
+        _igCapabilities = DirectoryCapabilities.From(CapabilityLookup);
+        _capabilities = _igCapabilities;
+        BuildSearch();
+        await LoadDirectoryCapabilities();
         await base.OnInitializedAsync();
     }
 
@@ -83,421 +119,575 @@ private readonly List<string> _supportedResources = new List<string>()
         _errorBoundary?.Recover();
     }
 
-    private async T.Task AddSearchParam()
+    private async T.Task BaseUrlChanged()
     {
-        var searchParam = new FhirSearchParam();
-
-        if (_fhirSearch.ResourceName == "Organization")
-        {
-            searchParam = new FhirSearchParam("name", "", null, "FhirLabsOrg");
-        }
-        else if (_fhirSearch.ResourceName == "Endpoint")
-        {
-            searchParam = new FhirSearchParam("dynamic-registration-trust-profile", "", null, "udap");
-        }
-
-
-        if (_fhirSearch.SearchParams.Any())
-        {
-            var paramLookups = CapabilityLookup.SearchParamMap
-                .Where(m => m.Resource == _fhirSearch.ResourceName)
-                .SelectMany(s => s.ParamDefinitions)
-                .ToList();
-
-            if (!paramLookups.Any())
-            {
-                return;
-            }
-
-            foreach (var param in paramLookups)
-            {
-                if (_fhirSearch.SearchParams.Any(pl => pl.Name == param.Code))
-                {
-                    continue;
-                }
-
-                searchParam.Name = param.Code!;
-                searchParam.ModifierName = SearchModifierValueSet.SearchModifiers.First().Name;
-                searchParam.Modifier = SearchModifierValueSet.SearchModifiers.First().Value;
-                if (searchParam.Name == "active")
-                {
-                    searchParam.Value = "true";
-                }
-                else if(searchParam.Value != "FhirLabsOrg")
-                {
-                    searchParam.Value = string.Empty;
-                }
-                
-                break;
-            }
-        }
-
-        searchParam.Id = _fhirSearch.SearchParams.Any() ? _fhirSearch.SearchParams.Max(sp => sp.Id) + 1 : 0;
-        _fhirSearch.SearchParams.Add(searchParam);
-
-        await T.Task.Delay(1);
+        await LoadDirectoryCapabilities();
         BuildSearch();
     }
+
+    /// <summary>
+    /// Reads the directory's CapabilityStatement so the page offers the parameters and includes that directory
+    /// supports. Falls back to the NDH IG's when <c>/metadata</c> cannot be read.
+    /// </summary>
+    private async T.Task LoadDirectoryCapabilities()
+    {
+        var baseUrl = _fhirSearch.BaseUrl?.Trim().TrimEnd('/');
+
+        if (string.Equals(baseUrl, _capabilitiesLoadedFor, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        _capabilitiesLoadedFor = baseUrl;
+        _capabilities = _igCapabilities;
+
+        if (!IsHttpAddress(baseUrl))
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await FhirService.Get($"{baseUrl}/metadata");
+
+            if (result.Result is CapabilityStatement capabilityStatement
+                && string.Equals(baseUrl, _capabilitiesLoadedFor, StringComparison.OrdinalIgnoreCase))
+            {
+                _capabilities = DirectoryCapabilities.From(capabilityStatement, $"{baseUrl}/metadata")
+                    .MergedWith(_igCapabilities);
+            }
+        }
+        catch (Exception)
+        {
+            // Keep the NDH IG capabilities.
+        }
+
+        if (!Resources.Contains(_fhirSearch.ResourceName))
+        {
+            _fhirSearch.ResourceName = Resources.FirstOrDefault() ?? string.Empty;
+            _fhirSearch.ResetParameters();
+        }
+
+        StateHasChanged();
+    }
+
+    private void ResourceChanged()
+    {
+        _fhirSearch.ResetParameters();
+        BuildSearch();
+    }
+
+    private T.Task<IEnumerable<string>> SearchParamNames(string? text, CancellationToken token) =>
+        T.Task.FromResult(_capabilities.SearchParamsFor(_fhirSearch.ResourceName)
+            .OrderByDescending(code => _capabilities.IsAdvertised("param", _fhirSearch.ResourceName, code))
+            .ThenBy(code => code, StringComparer.Ordinal)
+            .Where(code => string.IsNullOrWhiteSpace(text) || code.Contains(text, StringComparison.OrdinalIgnoreCase)));
+
+    private void AddSearchParam()
+    {
+        // A new row starts blank, except for the first row of a resource with an obvious first parameter.
+        // Guessing the directory's first listed parameter picked unhelpful ones (PractitionerRole: practitioner, date).
+        var used = _fhirSearch.SearchParams.Select(p => p.Name).ToHashSet();
+        var name = DefaultParam(_fhirSearch.ResourceName) is { } preferred && !used.Contains(preferred.Name)
+            ? preferred
+            : (string.Empty, null);
+
+        _fhirSearch.SearchParams.Add(new FhirSearchParam(name.Name, string.Empty, null, name.Value ?? string.Empty)
+        {
+            Id = _fhirSearch.SearchParams.Count == 0 ? 0 : _fhirSearch.SearchParams.Max(sp => sp.Id) + 1
+        });
+
+        BuildSearch();
+    }
+
+    /// <summary>The first parameter worth offering per resource.</summary>
+    private static (string Name, string? Value)? DefaultParam(string resource) => resource switch
+    {
+        "Organization" or "Practitioner" or "Location" or "HealthcareService" or "InsurancePlan" => ("name", null),
+        // NDH STU2 dropped the dynamic-registration-trust-profile search parameter. UDAP support is found by
+        // probing each endpoint's .well-known/udap, so start from the FHIR endpoints.
+        "Endpoint" => ("connection-type", "hl7-fhir-rest"),
+        _ => null
+    };
 
     private void DeleteParam(FhirSearchParam fhirSearchParam)
     {
-        _fhirSearch.SearchParams?.Remove(fhirSearchParam);
+        _fhirSearch.SearchParams.Remove(fhirSearchParam);
         BuildSearch();
-        StateHasChanged();
     }
-    
-    private void ActiveModifierChanged(bool obj)
+
+    private static bool IncludeChecked(Dictionary<string, bool> map, string key) => map.GetValueOrDefault(key);
+
+    /// <summary>
+    /// Wildcards (<c>Resource:*</c>, <c>*</c>) and what the directory advertises read plainly; options known only
+    /// from the NDH IG are greyed and tagged, since the directory may ignore them.
+    /// </summary>
+    private RenderFragment IncludeLabel(string kind, string value) => builder =>
     {
+        var plain = value.EndsWith('*') || _capabilities.IsAdvertised(kind, _fhirSearch.ResourceName, value);
+        builder.OpenElement(0, "span");
+        if (!plain)
+        {
+            builder.AddAttribute(1, "class", "mud-text-secondary");
+            builder.AddAttribute(2, "title", "In the NDH IG; this directory's CapabilityStatement does not list it");
+        }
+        builder.AddContent(3, plain ? value : $"{value} (NDH IG)");
+        builder.CloseElement();
+    };
+
+    private void SetInclude(Dictionary<string, bool> map, string key, bool value)
+    {
+        map[key] = value;
         BuildSearch();
     }
 
     private void BuildSearch()
     {
-        _searchString = string.Empty;
-        _postSearchString = string.Empty;
-        var queryParameters = new List<string>();
+        var parameters = _fhirSearch.SearchParams
+            .Select(p => (Name: p.Name ?? string.Empty,
+                Modifier: SearchModifierValueSet.SearchModifiers.Find(sm => sm.Name == p.ModifierName)?.Value,
+                p.Value))
+            .ToList();
+        var includes = _fhirSearch.Includes.Where(i => i.Value).Select(i => i.Key).ToList();
+        var revIncludes = _fhirSearch.RevIncludes.Where(i => i.Value).Select(i => i.Key).ToList();
 
-        foreach (var param in _fhirSearch.SearchParams)
-        {
-            var modifier = SearchModifierValueSet.SearchModifiers.Find(sm => sm.Name == param.ModifierName)?.Value;
-            queryParameters.Add($"{param.Name}{modifier.Prefix(":")}={param.Value}");
-           
-        }
+        _searchString = DirectoryQuery.Build(parameters, includes, revIncludes, _fhirSearch.ResultCountPerPage);
 
-        foreach (var include in _fhirSearch.Includes.Where(i => i.Value))
-        {
-            queryParameters.Add($"_include={include.Key}");
-        }
-
-        foreach (var revInclude in _fhirSearch.RevIncludes.Where(i => i.Value))
-        {
-            queryParameters.Add($"_revinclude={revInclude.Key}");
-        }
-
-        _searchString = string.Join('&', queryParameters);
-        _postSearchString = string.Join("\n", queryParameters);
-        _postSearchParams = queryParameters;
-
+        // The POST form carries raw values: the server form-encodes them.
+        _postSearchParams = parameters
+            .Where(p => !string.IsNullOrWhiteSpace(p.Name))
+            .Select(p => $"{(string.IsNullOrEmpty(p.Modifier) ? p.Name : $"{p.Name}:{p.Modifier}")}={p.Value}")
+            .Concat(includes.Select(i => $"_include={i}"))
+            .Concat(revIncludes.Select(i => $"_revinclude={i}"))
+            .Concat(_fhirSearch.ResultCountPerPage > 0 ? [$"_count={_fhirSearch.ResultCountPerPage}"] : [])
+            .ToList();
+        _postSearchString = string.Join("\n", _postSearchParams);
     }
 
-    private void BuildManualGetSearch(string obj)
+    private void PageSizeChanged(int size)
     {
-        _searchString = obj;
+        _fhirSearch.ResultCountPerPage = size;
+        BuildSearch();
     }
 
-    private void BuildManualPostSearch(string obj)
+    private void BuildManualPostSearch(string text)
     {
-        _postSearchParams = obj.Split("\n").ToList();
+        _postSearchParams = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
     }
 
-    private bool IsSearching = false;
+    /// <summary>
+    /// The GET box takes a query, <c>Resource?query</c> or a full URL pasted from a directory's documentation.
+    /// A pasted base URL or resource replaces the page's.
+    /// </summary>
+    private async T.Task<string?> ResolveGetUrl()
+    {
+        var parsed = DirectoryQuery.Parse(_searchString);
+
+        if (parsed.BaseUrl != null
+            && !string.Equals(parsed.BaseUrl, _fhirSearch.BaseUrl?.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
+        {
+            _fhirSearch.BaseUrl = parsed.BaseUrl;
+            await LoadDirectoryCapabilities();
+        }
+
+        if (parsed.ResourceName != null && parsed.ResourceName != _fhirSearch.ResourceName)
+        {
+            // The parameter table described the old resource; the pasted query is what runs.
+            _fhirSearch.ResourceName = parsed.ResourceName;
+            _fhirSearch.ResetParameters();
+        }
+
+        _searchString = parsed.Query;
+
+        if (string.IsNullOrWhiteSpace(_fhirSearch.BaseUrl) || string.IsNullOrWhiteSpace(_fhirSearch.ResourceName))
+        {
+            _outComeMessage = "Pick a directory base URL and a resource, or paste a full search URL.";
+            return null;
+        }
+
+        return DirectoryQuery.Url(_fhirSearch.BaseUrl, _fhirSearch.ResourceName, parsed.Query);
+    }
 
     private async T.Task SearchGet()
     {
-        IsSearching = true;
-        try
-        {
-            _fhirResults = new FhirResults();
+        var url = await ResolveGetUrl();
 
-            StateHasChanged();
-            await T.Task.Delay(100);
-
-            var result =
-                await FhirService.SearchGet($" {_fhirSearch.BaseUrl}/{_fhirSearch.ResourceName}?{_searchString}");
-            await SearchHandler(result);
-            StateHasChanged();
-            await AugmentHandler();
-        }
-        finally
+        if (url != null)
         {
-            IsSearching = false;
-        }
-    }
-    
-    private async T.Task SearchPost()
-    {
-        IsSearching = true;
-        try
-        {
-            _fhirResults = new FhirResults();
-        
-            StateHasChanged();
-            await T.Task.Delay(100);
-
-            var formSearch = new SearchForm()
-            {
-                Url = _fhirSearch.BaseUrl,
-                Resource = _fhirSearch.ResourceName,
-                FormUrlEncoded = _postSearchParams
-            };
-
-            var result = await FhirService.SearchPost(formSearch);
-            await SearchHandler(result);
-            StateHasChanged();
-            await AugmentHandler();
-        }
-        finally
-        {
-            IsSearching = false;
+            await RunSearch($"GET {url}", () => FhirService.SearchGet(url));
         }
     }
 
-    private async T.Task SearchHandler(FhirResultModel<Hl7.Fhir.Model.Bundle> result)
+    private T.Task SearchPost() =>
+        RunSearch($"POST {_fhirSearch.BaseUrl}/{_fhirSearch.ResourceName}/_search", () => FhirService.SearchPost(new SearchForm
+        {
+            Url = _fhirSearch.BaseUrl,
+            Resource = _fhirSearch.ResourceName,
+            FormUrlEncoded = _postSearchParams ?? []
+        }));
+
+    /// <summary>Follows a Bundle paging link (next, previous, first) exactly as the server gave it.</summary>
+    private T.Task GoToPage(string url) => RunSearch($"GET {url}", () => FhirService.SearchGet(url));
+
+    private async T.Task RunSearch(string request, Func<T.Task<FhirResultModel<Bundle>>> search)
     {
+        _isSearching = true;
+        _lastRequest = request;
+        _fhirResults = new FhirResults();
+        _outComeMessage = null;
+        _outComeSeverity = Severity.Error;
+        StateHasChanged();
+
+        try
+        {
+            await SearchHandler(await search());
+        }
+        catch (Exception ex)
+        {
+            _outComeMessage = HtmlSanitizer.Sanitize(ex.Message);
+        }
+        finally
+        {
+            _isSearching = false;
+        }
+
+        StateHasChanged();
+        await AugmentHandler();
+    }
+
+    private async T.Task SearchHandler(FhirResultModel<Bundle> result)
+    {
+        // What went over the wire, kept for errors as well as results.
+        _fhirResults.CompressedSize = result.FhirCompressedSize;
+        _fhirResults.DecompressedSize = result.FhirDecompressedSize;
+        _fhirResults.ElapsedMs = result.FhirElapsedMs;
+        _fhirResults.OutgoingRequest = result.OutgoingRequestInfo;
+
+        if (result.HttpStatusCode != null)
+        {
+            _fhirResults.HttpStatus = $"{(int)result.HttpStatusCode} {result.HttpStatusCode}";
+        }
+
         if (result.UnAuthorized)
         {
-            _outComeMessage = HttpStatusCode.Unauthorized.ToString();
+            _outComeMessage = $"{HttpStatusCode.Unauthorized}. This directory needs an access token: get one on the B2B page first.";
+            return;
         }
-        else if (result.HttpStatusCode == HttpStatusCode.PreconditionFailed)
+
+        if (result.HttpStatusCode == HttpStatusCode.PreconditionFailed)
         {
-            // await DiscoveryService.SetBaseFhirUrl(AppState.BaseUrl);
             _outComeMessage = "PreconditionFailed";
+            return;
         }
 
-        else if (result.OperationOutcome != null)
+        if (result.OperationOutcome != null)
         {
-            _fhirResults.Entries = null;
-            string? errorMessage = null;
+            // A directory that ignores a parameter answers 200 with a warning and no matches (the CMS NPD does).
+            _outComeSeverity = result.OperationOutcome.Issue.All(i =>
+                i.Severity is OperationOutcome.IssueSeverity.Warning or OperationOutcome.IssueSeverity.Information)
+                ? Severity.Warning
+                : Severity.Error;
+            _outComeMessage = string.Concat(result.OperationOutcome.Issue.Select(issue =>
+                $"{issue.Severity}: {HtmlSanitizer.Sanitize(issue.Diagnostics ?? issue.Details?.Text)} ({issue.Code})<br/>"));
 
-            foreach (var issue in result.OperationOutcome.Issue)
+            if (result.OperationOutcome.Issue.Any(i => i.Diagnostics?.Contains("_include", StringComparison.Ordinal) == true))
             {
-                errorMessage += $"Error:: Details: {issue.Details?.Text}.<br/>"
-                                + $"Diagnostics: {HtmlSanitizer.Sanitize(issue.Diagnostics)}.<br/>"
-                                + $"IssueType: {issue.Code}.<br/>";
+                _outComeMessage += "An _include or _revinclude names a resource and a search parameter, "
+                                   + "e.g. PractitionerRole:practitioner, or every reference with PractitionerRole:*.";
             }
 
-            _outComeMessage = errorMessage;
+            return;
         }
-        else
+
+        if (result.Result == null)
         {
-            _outComeMessage = null;
+            return;
+        }
 
-            if (result.HttpStatusCode != null)
-            {
-                _fhirResults.HttpStatus = $"HTTP/{result.Version} {(int)result.HttpStatusCode} {result.HttpStatusCode}";
-            }
+        _fhirResults.RawFhir = await new FhirJsonSerializer(new SerializerSettings { Pretty = true })
+            .SerializeToStringAsync(result.Result);
+        var bundle = new DirectoryBundle(result.Result, _fhirSearch.ResourceName);
+        _fhirResults.Bundle = bundle;
 
-            if (result.Result != null)
-            {
-                _fhirResults.RawFhir = await new FhirJsonSerializer()
-                    .SerializeToStringAsync(result.Result);
-
-                var scopeNode = result.Result.ToTypedElement().ToScopedNode();
-                var references = scopeNode.Select(
-                    "Bundle.entry.resource.descendants().select(reference)");
-
-                if (_fhirSearch.ResourceName == "Endpoint")
-                {
-                    var endpoints =
-                        scopeNode.Select(
-                            $"Bundle.entry.resource.select($this).where($this is Endpoint)");
-                    await BuildTreeviewForEndpoints(endpoints);
-                    return;
-                }
-
-                var treeChildren = new List<TreeItemData<FhirHierarchyEntry>>();
-                foreach (var referenceContext in scopeNode.Select($"Bundle.entry.resource.where($this.is ({_fhirSearch.ResourceName}))"))
-                {
-                    var domainResource = referenceContext.ToPoco<DomainResource>();
-                    var nameElement = domainResource.ToTypedElement().Children("name").FirstOrDefault();
-                    var resource = referenceContext.ToPoco<DomainResource>();
-                    var orgEntry = new TreeItemData(nameElement?.Value?.ToString() ?? resource?.Id ?? "Unknown", resource?.Id ?? "Unknown", $"{resource?.TypeName}/{resource?.Id}");
-
-                    treeChildren.Add(orgEntry);
-                }
-                _fhirResults.TreeViewStore.Children = treeChildren;
-                
-                foreach (var referenceItem in references)
-                {
-                    //Organization/FhirLabsOrg
-                    var parentReferencedId =
-                        scopeNode.Select(
-                            $"Bundle.entry.where($this.resource is {_fhirSearch.ResourceName} and $this.fullUrl.endsWith('{referenceItem.Value}')).resource.id");
-                    
-                    foreach (var typedElement in parentReferencedId)
-                    {
-
-                        var parentEntry = _fhirResults.TreeViewStore.Children?.FirstOrDefault(tv => tv.Value?.Id == typedElement.Value as string) as TreeItemData<FhirHierarchyEntry>;
-
-                        // Get Endpoint addresses
-                        var endpoints =
-                            scopeNode.Select(
-                                $"Bundle.entry.resource.select($this).where($this is Endpoint and $this.descendants().reference.endsWith('{_fhirSearch.ResourceName}/{typedElement.Value}'))");
-
-                        await BuildTreeviewForEndpoints(endpoints, parentEntry);
-                    }
-                }
-
-                _fhirResults.Entries = result.Result?.Entry
-                    .Where(e => e.Resource != null)
-                    .Select(e => e)
-                    .ToList();
-            }
-            else
-            {
-                _fhirResults.RawFhir = string.Empty;
-            }
+        foreach (var match in bundle.Matches)
+        {
+            _fhirResults.TreeViewStore.Add(match is Endpoint endpoint
+                ? await EndpointNode(endpoint, bundle)
+                : await ResourceNode(match, bundle));
         }
     }
 
-    private async T.Task BuildTreeviewForEndpoints(IEnumerable<ITypedElement> endpoints, TreeItemData<FhirHierarchyEntry>? parentEntry = null)
+    /// <summary>A matched resource with its endpoints and the related resources the search included.</summary>
+    private async T.Task<TreeItemData<FhirHierarchyEntry>> ResourceNode(Resource match, DirectoryBundle bundle)
     {
-        var treeStore = parentEntry ??  _fhirResults.TreeViewStore;
-        var storeChildren = (treeStore.Children as List<TreeItemData<FhirHierarchyEntry>>) ?? new List<TreeItemData<FhirHierarchyEntry>>();
+        var node = new TreeItemData(match.Id, bundle.DisplayName(match), DirectoryBundle.Reference(match),
+            type: ResourceType, isLoading: false, detail: NpiDetail(match));
+        var children = new List<TreeItemData<FhirHierarchyEntry>>();
+        var (endpoints, unresolved) = bundle.EndpointsOf(match);
 
         foreach (var endpoint in endpoints)
         {
-            var endpointResource = endpoint.ToPoco<Endpoint>();
-            if (storeChildren.Any(ts => ts.Value?.Id == endpointResource.Id))
-            {
-                return;
-            }
-
-            var endPointTreeItem = new TreeItemData(endpointResource.Id, endpointResource.Name, $"{endpointResource?.TypeName}/{endpointResource?.Id}");
-            var endpointChildren = new List<TreeItemData<FhirHierarchyEntry>>();
-
-            storeChildren.Add(endPointTreeItem);
-
-            var dynamicEndpointTypes = endpointResource.ToTypedElement().Select(
-                $"extension.where($this.url in 'http://hl7.org/fhir/us/ndh/StructureDefinition/base-ext-dynamicRegistration').descendants().select($this.descendants().coding.code)");
-
-
-            foreach (var dynamicEndpointType in dynamicEndpointTypes)
-            {
-                if (dynamicEndpointType.Value?.ToString() == "udap")
-                {
-                    endpointChildren.Add(new TreeItemData(
-                        id: endpointResource.Id,
-                        name: endpointResource.Name,
-                        resourceReference: $"{endpointResource?.TypeName}/{endpointResource?.Id}",
-                        icon: Icons.Material.TwoTone.DynamicForm,
-                        iconColor: Color.Error,
-                        link: AppendUdapWellKnown(endpointResource.Address),
-                        type: dynamicEndpointType.Value?.ToString()
-                    ));
-                }
-
-                if (dynamicEndpointType.Value?.ToString() == "smart")
-                {
-                    var results =
-                        await MetadataService.GetSmartMetadata(
-                            $"{endpointResource.Address.EnsureTrailingSlash()}.well-known/smart-configuration", default);
-
-                    endpointChildren.Add(new TreeItemData(
-                        endpointResource.Id,
-                        endpointResource.Name,
-                        $"{endpointResource?.TypeName}/{endpointResource?.Id}",
-                        Icons.Material.TwoTone.SmartDisplay,
-                        results == null ? Color.Error : Color.Success,
-                        endpointResource.Address,
-                        dynamicEndpointType.Value?.ToString()));
-                }
-            }
-
-
-            var mTlsEndpointTypes = endpointResource.ToTypedElement().Select(
-                $"extension.where($this.url = 'http://hl7.org/fhir/us/ndh/StructureDefinition/base-ext-secureExchangeArtifacts').select($this.where($this.descendants().coding.code in 'x509-mtls-certificate'))");
-
-
-            foreach (var mTlsEndpointType in mTlsEndpointTypes)
-            {
-                var mtlsEncodeCertificate = GetMtlsServerCertificate(mTlsEndpointType);
-                var notifications = await MtlsService.VerifyMtlsTrust(mtlsEncodeCertificate);
-
-                endpointChildren.Add(new TreeItemData(
-                    endpointResource.Id,
-                    endpointResource.Name,
-                    $"{endpointResource?.TypeName}/{endpointResource?.Id}",
-                    Icons.Material.TwoTone.DynamicForm,
-                    notifications != null && notifications.Any() ? Color.Error : Color.Success,
-                    endpointResource.Address,
-                    mTlsEndpointType.Select("extension.descendants().coding.code").First().Value?.ToString(),
-                    null,
-                    notifications,
-                    null,
-                    null,
-                    mtlsEncodeCertificate
-                    ));
-            }
-
-            if (endpointChildren.Count > 0)
-            {
-                endPointTreeItem.Children = endpointChildren;
-            }
-
-
-            // var nondynamicEndpointTypes = endpointResource.ToTypedElement().Select(
-            //     $"extension.where($this.url != 'http://hl7.org/fhir/us/ndh/StructureDefinition/base-ext-dynamicRegistration').descendants().select($this.descendants().coding.code)");
-            //
-            // foreach (var nonDynamicEndpointType in nondynamicEndpointTypes)
-            // {
-            //     endPointTreeItem.TreeItems.Add(new FhirHierarchyEntries()
-            //     {
-            //         Id = endpointResource.Id,
-            //         Name = endpointResource.Name,
-            //         Link = endpointResource.Address,
-            //         Type = nonDynamicEndpointType.Value?.ToString(),
-            //         // IconColor = Color.Default,
-            //         // Icon = Icons.Material.TwoTone.Link
-            //     });
-            // }
+            children.Add(await EndpointNode(endpoint, bundle));
         }
-        treeStore.Children = storeChildren;
+
+        foreach (var reference in unresolved)
+        {
+            children.Add(new TreeItemData(reference, reference, reference, type: UnresolvedType, isLoading: false));
+        }
+
+        foreach (var (relation, related) in bundle.RelatedTo(match))
+        {
+            children.Add(new TreeItemData(related.Id, bundle.DisplayName(related), DirectoryBundle.Reference(related),
+                type: RelatedType, isLoading: false, detail: relation));
+        }
+
+        if (children.Count > 0)
+        {
+            node.Children = children;
+        }
+
+        return node;
     }
 
+    /// <summary>Opens a result in the resource viewer, which follows further references the same way.</summary>
+    private async T.Task OpenResource(string reference)
+    {
+        var resource = await ResolveReference(reference);
+
+        if (resource == null)
+        {
+            _outComeSeverity = Severity.Warning;
+            _outComeMessage = $"Could not read {HtmlSanitizer.Sanitize(reference)}.";
+            return;
+        }
+
+        var parameters = new DialogParameters<FhirResourceDialog>
+        {
+            { d => d.Resource, resource },
+            { d => d.Resolve, ResolveReference },
+            { d => d.DisplayName, r => _fhirResults.Bundle?.DisplayName(r) ?? new DirectoryBundle(new Bundle(), null).DisplayName(r) }
+        };
+
+        await DialogService.ShowAsync<FhirResourceDialog>(null, parameters, new DialogOptions
+        {
+            MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true
+        });
+    }
+
+    /// <summary>
+    /// A reference from the results: taken from the search Bundle when it is there, otherwise read from the
+    /// directory (relative references resolve against the Base Url).
+    /// </summary>
+    private async T.Task<Resource?> ResolveReference(string reference)
+    {
+        if (_fhirResults.Bundle?.Resolve(reference) is { } inBundle)
+        {
+            return inBundle;
+        }
+
+        if (reference.StartsWith('#'))
+        {
+            return null;
+        }
+
+        var url = Uri.TryCreate(reference, UriKind.Absolute, out _)
+            ? reference
+            : $"{_fhirSearch.BaseUrl.Trim().TrimEnd('/')}/{reference.TrimStart('/')}";
+        var result = await FhirService.Get(url);
+
+        return result.Result is OperationOutcome ? null : result.Result;
+    }
+
+    private static string? NpiDetail(Resource resource)
+    {
+        var npis = DirectoryBundle.Npis(resource).ToList();
+        return npis.Count == 0 ? null : $"NPI {string.Join(", ", npis)}";
+    }
+
+    /// <summary>
+    /// An Endpoint with what can be learned about its security: every http(s) address gets a UDAP node that
+    /// <see cref="AugmentHandler"/> resolves by probing <c>{address}/.well-known/udap</c>. NDH STU2 removed the
+    /// extensions that used to say so; the STU1 ones are still read for directories that carry them.
+    /// </summary>
+    private async T.Task<TreeItemData<FhirHierarchyEntry>> EndpointNode(Endpoint endpoint, DirectoryBundle bundle)
+    {
+        var detail = string.Join(" · ", new[]
+        {
+            endpoint.ConnectionType?.Code,
+            endpoint.Status is { } status && status != Endpoint.EndpointStatus.Active ? status.ToString().ToLowerInvariant() : null,
+            endpoint.Name != null ? endpoint.Address : null
+        }.Where(s => !string.IsNullOrEmpty(s)));
+
+        var node = new TreeItemData(endpoint.Id, bundle.DisplayName(endpoint), DirectoryBundle.Reference(endpoint),
+            link: endpoint.Address, type: EndpointType, isLoading: false, detail: detail);
+        var children = new List<TreeItemData<FhirHierarchyEntry>>();
+
+        if (IsHttpAddress(endpoint.Address))
+        {
+            children.Add(new TreeItemData(
+                id: endpoint.Id,
+                name: endpoint.Name ?? endpoint.Address,
+                resourceReference: DirectoryBundle.Reference(endpoint),
+                icon: Icons.Material.TwoTone.DynamicForm,
+                iconColor: Color.Default,
+                link: AppendUdapWellKnown(endpoint.Address),
+                type: UdapType));
+        }
+
+        await AddLegacyExtensionNodes(endpoint, children);
+
+        if (children.Count > 0)
+        {
+            node.Children = children;
+        }
+
+        return node;
+    }
+
+    /// <summary>NDH STU1 extensions: base-ext-dynamicRegistration (SMART) and the mTLS certificate.</summary>
+    private async T.Task AddLegacyExtensionNodes(Endpoint endpoint, List<TreeItemData<FhirHierarchyEntry>> children)
+    {
+        var typed = endpoint.ToTypedElement();
+        var dynamicEndpointTypes = typed.Select(
+            "extension.where($this.url in 'http://hl7.org/fhir/us/ndh/StructureDefinition/base-ext-dynamicRegistration').descendants().select($this.descendants().coding.code)");
+
+        foreach (var dynamicEndpointType in dynamicEndpointTypes)
+        {
+            if (dynamicEndpointType.Value?.ToString() != "smart")
+            {
+                continue;
+            }
+
+            var results = await MetadataService.GetSmartMetadata(
+                $"{endpoint.Address.EnsureTrailingSlash()}.well-known/smart-configuration", default);
+
+            children.Add(new TreeItemData(endpoint.Id, endpoint.Name ?? endpoint.Address, DirectoryBundle.Reference(endpoint),
+                Icons.Material.TwoTone.SmartDisplay,
+                results == null ? Color.Error : Color.Success,
+                endpoint.Address,
+                "smart",
+                isLoading: false));
+        }
+
+        var mTlsEndpointTypes = typed.Select(
+            "extension.where($this.url = 'http://hl7.org/fhir/us/ndh/StructureDefinition/base-ext-secureExchangeArtifacts').select($this.where($this.descendants().coding.code in 'x509-mtls-certificate'))");
+
+        foreach (var mTlsEndpointType in mTlsEndpointTypes)
+        {
+            var certificate = GetMtlsServerCertificate(mTlsEndpointType);
+            var notifications = certificate == null ? null : await MtlsService.VerifyMtlsTrust(certificate);
+
+            children.Add(new TreeItemData(endpoint.Id, endpoint.Name ?? endpoint.Address, DirectoryBundle.Reference(endpoint),
+                Icons.Material.TwoTone.DynamicForm,
+                notifications != null && notifications.Any() ? Color.Error : Color.Success,
+                endpoint.Address,
+                mTlsEndpointType.Select("extension.descendants().coding.code").First().Value?.ToString(),
+                null,
+                notifications,
+                null,
+                null,
+                certificate,
+                isLoading: false));
+        }
+    }
+
+    /// <summary>
+    /// Probes .well-known/udap for every UDAP node still loading, at any depth of the tree. Nodes that share an
+    /// address (an endpoint shared by two organizations) are probed once. The tree re-renders as each probe finishes.
+    /// </summary>
     private async T.Task AugmentHandler()
     {
-        if (_fhirResults.TreeViewStore.Children != null)
-        {
-            var tasks = _fhirResults.TreeViewStore.Children.Where(c => 
-                    c.Children != null && c.Children.Any())
-                .SelectMany(c => c.Children)
-                .Where(treeItemData => treeItemData.Value != null 
-                                       && treeItemData.Value.IsLoading
-                                       && treeItemData.Value.Type == "udap")
-                .Select(async treeItemData =>
-                {
-                    var fhirHierarchyEntry = treeItemData.Value;
-                    
-                    if(fhirHierarchyEntry == null)
-                    {
-                        return;
-                    }
+        var probesByLink = Flatten(_fhirResults.TreeViewStore)
+            .Select(item => item.Value)
+            .OfType<FhirHierarchyEntry>()
+            .Where(entry => entry is { IsLoading: true, Type: UdapType, Link: not null })
+            .GroupBy(entry => entry.Link!, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
-                    await T.Task.Yield();
-                    var results = await MetadataService.GetUdapMetadataVerificationModel(
-                        $"{fhirHierarchyEntry.Link}", null, default);
-                    
-                    if (results == null)
-                    {
-                        return;
-                    }
-                    
-                    fhirHierarchyEntry.IsLoading = false;
-                    fhirHierarchyEntry.UdapMetadata = results;
-                    fhirHierarchyEntry.Untrusted = results.Untrusted;
-                    fhirHierarchyEntry.TokenErrors = results.TokenErrors;
-                    fhirHierarchyEntry.Problems = results.Problems;
-                });
-            await T.Task.WhenAll(tasks);
+        if (probesByLink.Count == 0)
+        {
+            return;
         }
+
+        using var throttle = new SemaphoreSlim(MaxConcurrentProbes);
+
+        await T.Task.WhenAll(probesByLink.Select(async group =>
+        {
+            await throttle.WaitAsync();
+            MetadataVerificationModel? result;
+            try
+            {
+                result = await ProbeUdap(group.Key);
+            }
+            finally
+            {
+                throttle.Release();
+            }
+
+            foreach (var entry in group)
+            {
+                ApplyProbeResult(entry, result);
+            }
+
+            await InvokeAsync(StateHasChanged);
+        }));
     }
 
-    private string? AppendUdapWellKnown(string endpointResourceAddress)
+    private async T.Task<MetadataVerificationModel?> ProbeUdap(string link)
     {
-        if (!endpointResourceAddress.Contains(UdapConstants.Discovery.DiscoveryEndpoint))
+        using var timeout = new CancellationTokenSource(ProbeTimeout);
+        try
         {
-            return endpointResourceAddress.EnsureTrailingSlash() + UdapConstants.Discovery.DiscoveryEndpoint;
+            return await MetadataService.ProbeUdapMetadata(link, timeout.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private static void ApplyProbeResult(FhirHierarchyEntry entry, MetadataVerificationModel? result)
+    {
+        entry.IsLoading = false;
+
+        if (!PublishesUdap(result?.UdapServerMetaData))
+        {
+            entry.Type = UdapAbsentType;
+            return;
         }
 
-        return endpointResourceAddress;
+        entry.UdapMetadata = result;
+        entry.Untrusted = result!.Untrusted;
+        entry.TokenErrors = result.TokenErrors;
+        entry.Problems = result.Problems;
     }
+
+    /// <summary>
+    /// A 200 that is not UDAP metadata (an HTML page, an OperationOutcome) can still deserialize into an empty
+    /// <see cref="UdapMetadata"/>. Count it as UDAP only when it names a UDAP version or carries signed metadata.
+    /// </summary>
+    private static bool PublishesUdap(UdapMetadata? metadata) =>
+        metadata != null
+        && (metadata.UdapVersionsSupported?.Count > 0 || !string.IsNullOrEmpty(metadata.SignedMetadata));
+
+    private static IEnumerable<ITreeItemData<FhirHierarchyEntry>> Flatten(
+        IEnumerable<ITreeItemData<FhirHierarchyEntry>>? items) =>
+        items?.SelectMany(item => Flatten(item.Children).Prepend(item)) ?? [];
+
+    private static bool IsHttpAddress(string? address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
+
+    private static string AppendUdapWellKnown(string endpointResourceAddress) =>
+        endpointResourceAddress.Contains(UdapConstants.Discovery.DiscoveryEndpoint)
+            ? endpointResourceAddress
+            : endpointResourceAddress.EnsureTrailingSlash() + UdapConstants.Discovery.DiscoveryEndpoint;
 
     private static string? GetMtlsServerCertificate(ITypedElement mTlsEndpointType)
     {
         try
         {
-            return mTlsEndpointType.Select("extension.where(url = 'certificate').value").FirstOrDefault().Value.ToString();
+            return mTlsEndpointType.Select("extension.where(url = 'certificate').value").FirstOrDefault()?.Value?.ToString();
         }
         catch { return "Can't parse"; }
     }
@@ -526,16 +716,17 @@ private readonly List<string> _supportedResources = new List<string>()
 
     public class TreeItemData : TreeItemData<FhirHierarchyEntry>
     {
-        public TreeItemData(string id, string name, 
+        public TreeItemData(string id, string name,
             string resourceReference,
             string? icon = null, Color? iconColor = null,
-            string? link = null, string? type = null, 
-            MetadataVerificationModel? metadata = null, 
+            string? link = null, string? type = null,
+            MetadataVerificationModel? metadata = null,
             List<string>? untrusted = null,
             List<string>? tokenErrors = null,
             List<string>? problems = null,
             string? mtlCertificate = null,
-            bool isLoading = true) : base(new FhirHierarchyEntry())
+            bool isLoading = true,
+            string? detail = null) : base(new FhirHierarchyEntry())
         {
             Value!.Id = id;
             Value.Name = name;
@@ -550,55 +741,56 @@ private readonly List<string> _supportedResources = new List<string>()
             Value.Problems = problems;
             Value.MtlsServerCertificate = mtlCertificate;
             Value.IsLoading = isLoading;
+            Value.Detail = detail;
+            Expanded = true;
         }
     }
 
     public record FhirHierarchyEntry
     {
-        public string Id;
-        public string Name;
-        public string ResourceReference;
+        public string Id = string.Empty;
+        public string Name = string.Empty;
+        public string ResourceReference = string.Empty;
         public string? Type;
         public string? Link;
+        public string? Detail;
         public bool IsLoading { get; set; } = true;
 
         public string? Icon { get; set; }
         public Color IconColor { get; set; } = Color.Warning;
 
-        public string? Metadata { get; set; }
-
-        public List<string>? Untrusted { get; set; } = null;
-        public List<string>? TokenErrors { get; set; } = null;
-        public List<string>? Problems { get; set; } = null;
-        public MetadataVerificationModel? UdapMetadata { get; set; } = null;
+        public List<string>? Untrusted { get; set; }
+        public List<string>? TokenErrors { get; set; }
+        public List<string>? Problems { get; set; }
+        public MetadataVerificationModel? UdapMetadata { get; set; }
         public string? MtlsServerCertificate { get; set; }
     }
 
-
-    record FhirResults
+    private sealed class FhirResults
     {
-        public string HttpStatus { get; set; }
-        public string RawFhir { get; set; }
-        public List<Hl7.Fhir.Model.Bundle.EntryComponent>? Entries { get; set; }
-        public TreeItemData<FhirHierarchyEntry> TreeViewStore = new () { Children = new List<TreeItemData<FhirHierarchyEntry>>() };
-    }
+        public string? HttpStatus { get; set; }
+        public int? CompressedSize { get; set; }
+        public int? DecompressedSize { get; set; }
+        public long? ElapsedMs { get; set; }
+        public OutgoingRequestInfo? OutgoingRequest { get; set; }
+        public string? RawFhir { get; set; }
+        public DirectoryBundle? Bundle { get; set; }
+        public List<TreeItemData<FhirHierarchyEntry>> TreeViewStore { get; } = [];
 
-
-    public class ObjectToFhirBoolConverter : IReversibleConverter<string, bool?>
-    {
-        public bool? Convert(string input)
+        public string Summary
         {
-            return input switch
+            get
             {
-                "true" => true,
-                "false" => false,
-                _ => null
-            };
-        }
+                if (Bundle == null)
+                {
+                    return string.Empty;
+                }
 
-        public string ConvertBack(bool? input)
-        {
-            return input == true ? "true" : "false";
+                var count = Bundle.Matches.Count;
+                var total = Bundle.Total is { } t ? $" of {t}" : string.Empty;
+                var more = Bundle.NextUrl != null ? ", more on the next page" : string.Empty;
+                return $"{count}{total} matches on this page{more}";
+            }
         }
     }
 }

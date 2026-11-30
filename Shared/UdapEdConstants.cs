@@ -69,5 +69,6 @@ public static class UdapEdConstants
         public const string FhirCompressedSize = "X-Fhir-Compressed-Size";
         public const string FhirDecompressedSize = "X-Fhir-Decompressed-Size";
         public const string FhirOutgoingRequest = "X-Fhir-Outgoing-Request";
+        public const string FhirElapsedMs = "X-Fhir-Elapsed-Ms";
     }
 }

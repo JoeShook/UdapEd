@@ -1,0 +1,250 @@
+@*
+    Shows one FHIR resource as readable sections, with its JSON alongside. References are links: a resource
+    already in hand (the search Bundle) opens at once, anything else goes through Resolve. Back walks the trail.
+*@
+@using Hl7.Fhir.Model
+@using Hl7.Fhir.Serialization
+@using Task = System.Threading.Tasks.Task
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap" Class="mb-2" data-testid="resource-title">
+            @if (_trail.Count > 1)
+            {
+                <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Size="Size.Small" OnClick="Back"
+                               aria-label="Back" title="Back to the previous resource" data-testid="resource-back" />
+            }
+            <MudChip T="string" Color="Color.Primary" Size="Size.Small">@Current.TypeName</MudChip>
+            <MudText Typo="Typo.h6">@Title(Current)</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">@($"{Current.TypeName}/{Current.Id}")</MudText>
+        </MudStack>
+        @if (_error != null)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@_error</MudAlert>
+        }
+        <MudTabs Elevation="0" KeepPanelsAlive="false" PanelClass="pt-3">
+            <MudTabPanel Text="Resource">
+                <div style="max-height: 65vh; overflow: auto;" data-testid="resource-view">
+                    @if (Current.Meta is { } meta)
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+                            @if (meta.LastUpdated != null)
+                            {
+                                <span>Last updated @meta.LastUpdated.Value.ToString("u")</span>
+                            }
+                            @foreach (var profile in meta.Profile)
+                            {
+                                <span style="margin-left: 16px;">Profile: @ShortUrl(profile)</span>
+                            }
+                        </MudText>
+                    }
+                    @Elements(Current, topLevel: true)
+                </div>
+            </MudTabPanel>
+            <MudTabPanel Text="JSON">
+                <pre style="max-height: 65vh; overflow: auto; white-space: pre-wrap;" data-testid="resource-json">@Json(Current)</pre>
+            </MudTabPanel>
+        </MudTabs>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Color="Color.Primary" OnClick="@(() => MudDialog.Close())">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = null!;
+
+    /// <summary>The resource to show first.</summary>
+    [Parameter] public Resource Resource { get; set; } = null!;
+
+    /// <summary>Turns a reference into a resource: the search Bundle first, then the directory.</summary>
+    [Parameter] public Func<string, Task<Resource?>>? Resolve { get; set; }
+
+    /// <summary>Display name for a resource; the dialog falls back to the resource id.</summary>
+    [Parameter] public Func<Resource, string?>? DisplayName { get; set; }
+
+    private readonly List<Resource> _trail = [];
+    private string? _error;
+
+    private Resource Current => _trail.Count > 0 ? _trail[^1] : Resource;
+
+    /// <summary>Elements that are bookkeeping rather than content; meta is shown in the header line.</summary>
+    private static readonly HashSet<string> SkippedTopLevel = ["id", "meta", "text", "contained", "implicitRules", "language"];
+
+    protected override void OnInitialized()
+    {
+        _trail.Add(Resource);
+    }
+
+    private string Title(Resource resource) => DisplayName?.Invoke(resource) ?? resource.Id ?? resource.TypeName;
+
+    private void Back()
+    {
+        if (_trail.Count > 1)
+        {
+            _trail.RemoveAt(_trail.Count - 1);
+            _error = null;
+        }
+    }
+
+    private async Task Follow(string reference)
+    {
+        _error = null;
+        Resource? target = null;
+
+        try
+        {
+            target = Resolve == null ? null : await Resolve(reference);
+        }
+        catch (Exception ex)
+        {
+            _error = $"Could not read {reference}: {ex.Message}";
+            return;
+        }
+
+        if (target == null)
+        {
+            _error = $"Could not read {reference}.";
+            return;
+        }
+
+        _trail.Add(target);
+    }
+
+    private static string Json(Resource resource) =>
+        new FhirJsonSerializer(new SerializerSettings { Pretty = true }).SerializeToString(resource);
+
+    private static string ShortUrl(string? url) =>
+        url == null ? string.Empty : url.TrimEnd('/').Split('/').LastOrDefault() ?? url;
+
+    /// <summary>The element name, or the extension's name for an extension.</summary>
+    private static string Label(ElementValue child) =>
+        child.Value is Extension extension ? ShortUrl(extension.Url).Replace("base-ext-", string.Empty) : child.ElementName;
+
+    /// <summary>The children of an element, grouped by name so repeats sit together.</summary>
+    private RenderFragment Elements(Base node, bool topLevel = false) => __builder =>
+    {
+        var groups = node.NamedChildren
+            .Where(c => !topLevel || !SkippedTopLevel.Contains(c.ElementName))
+            .GroupBy(Label)
+            .ToList();
+
+        <table class="udaped-resource-table" style="width: 100%; border-collapse: collapse;">
+            @foreach (var group in groups)
+            {
+                <tr style="border-bottom: 1px solid var(--mud-palette-lines-default); vertical-align: top;">
+                    <td style="padding: 4px 12px 4px 0; white-space: nowrap; width: 1%;">
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@group.Key</MudText>
+                    </td>
+                    <td style="padding: 4px 0;">
+                        @foreach (var child in group)
+                        {
+                            <div>@Value(child.Value)</div>
+                        }
+                    </td>
+                </tr>
+            }
+        </table>
+    };
+
+    /// <summary>One value: the common datatypes read as a line, anything else nests.</summary>
+    private RenderFragment Value(object? value) => __builder =>
+    {
+        switch (value)
+        {
+            case null:
+                break;
+            case ResourceReference reference:
+                var label = reference.Display ?? reference.Reference ?? reference.Identifier?.Value ?? "(reference)";
+                if (!string.IsNullOrEmpty(reference.Reference))
+                {
+                    <MudLink OnClick="@(() => Follow(reference.Reference))" Typo="Typo.body2" data-testid="resource-reference">@label</MudLink>
+                    @if (reference.Display != null)
+                    {
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary ml-2" Inline="true">@reference.Reference</MudText>
+                    }
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2">@label</MudText>
+                }
+                break;
+            case Extension extension when extension.Value != null && extension.Extension.Count == 0:
+                @Value(extension.Value)
+                break;
+            case Extension extension:
+                @SubExtensions(extension)
+                break;
+            case Coding coding:
+                <MudText Typo="Typo.body2">@CodingText(coding)</MudText>
+                break;
+            case CodeableConcept concept:
+                <MudText Typo="Typo.body2">
+                    @(concept.Text ?? string.Join(", ", concept.Coding.Select(CodingText)))
+                </MudText>
+                break;
+            case Hl7.Fhir.Model.Identifier identifier:
+                <MudText Typo="Typo.body2">
+                    @identifier.Value
+                    <span class="mud-text-secondary ml-2" style="font-size: 0.75rem;">
+                        @(string.Join(" · ", new[] { identifier.Type?.Text ?? identifier.Type?.Coding.FirstOrDefault()?.Code, ShortUrl(identifier.System) }.Where(s => !string.IsNullOrEmpty(s))))
+                    </span>
+                </MudText>
+                break;
+            case HumanName name:
+                <MudText Typo="Typo.body2">
+                    @(name.Text ?? string.Join(" ", name.Prefix.Concat(name.Given).Append(name.Family).Concat(name.Suffix).Where(s => !string.IsNullOrEmpty(s))))
+                </MudText>
+                break;
+            case ContactPoint contact:
+                <MudText Typo="Typo.body2">
+                    @contact.Value
+                    <span class="mud-text-secondary ml-2" style="font-size: 0.75rem;">@string.Join(" · ", new[] { contact.System?.ToString(), contact.Use?.ToString() }.Where(s => s != null))</span>
+                </MudText>
+                break;
+            case Hl7.Fhir.Model.Address address:
+                <MudText Typo="Typo.body2">
+                    @(address.Text ?? string.Join(", ", address.Line.Append(address.City).Append(string.Join(" ", new[] { address.State, address.PostalCode }.Where(s => !string.IsNullOrEmpty(s)))).Append(address.Country).Where(s => !string.IsNullOrEmpty(s))))
+                </MudText>
+                break;
+            case Period period:
+                <MudText Typo="Typo.body2">@(period.StartElement?.Value ?? "…") – @(period.EndElement?.Value ?? "ongoing")</MudText>
+                break;
+            case FhirUrl or FhirUri or Canonical when value.ToString() is { } url && url.StartsWith("http", StringComparison.OrdinalIgnoreCase):
+                <MudLink Href="@url" Target="_blank" Typo="Typo.body2" Style="overflow-wrap: anywhere;">@url</MudLink>
+                break;
+            case PrimitiveType primitive:
+                <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">@primitive.ToString()</MudText>
+                break;
+            case Base complex:
+                <div class="ml-2">@Elements(complex)</div>
+                break;
+            default:
+                <MudText Typo="Typo.body2">@value.ToString()</MudText>
+                break;
+        }
+    };
+
+    private static string CodingText(Coding coding) =>
+        coding.Display != null ? $"{coding.Display} ({coding.Code})" : coding.Code ?? string.Empty;
+
+    /// <summary>A complex extension read as its sub-extensions, labelled by their short urls.</summary>
+    private RenderFragment SubExtensions(Extension extension) => __builder =>
+    {
+        <table style="width: 100%; border-collapse: collapse;" class="ml-2">
+            @foreach (var sub in extension.Extension)
+            {
+                <tr style="vertical-align: top;">
+                    <td style="padding: 2px 12px 2px 0; white-space: nowrap; width: 1%;">
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">@ShortUrl(sub.Url)</MudText>
+                    </td>
+                    <td style="padding: 2px 0;">@Value(sub)</td>
+                </tr>
+            }
+            @if (extension.Value != null)
+            {
+                <tr><td></td><td>@Value(extension.Value)</td></tr>
+            }
+        </table>
+    };
+}

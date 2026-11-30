@@ -36,7 +36,15 @@ public class DiscoveryService : IDiscoveryService
     /// <param name="community"></param>
     /// <param name="token"></param>
     /// <returns></returns>
-    public async Task<MetadataVerificationModel?> GetUdapMetadataVerificationModel(string metadataUrl, string? community, CancellationToken token)
+    public Task<MetadataVerificationModel?> GetUdapMetadataVerificationModel(string metadataUrl, string? community, CancellationToken token) =>
+        GetUdapMetadataVerificationModel(metadataUrl, community, probe: false, token);
+
+    /// <inheritdoc />
+    public Task<MetadataVerificationModel?> ProbeUdapMetadata(string metadataUrl, CancellationToken token) =>
+        GetUdapMetadataVerificationModel(metadataUrl, null, probe: true, token);
+
+    private async Task<MetadataVerificationModel?> GetUdapMetadataVerificationModel(
+        string metadataUrl, string? community, bool probe, CancellationToken token)
     {
         try
         {
@@ -45,6 +53,12 @@ public class DiscoveryService : IDiscoveryService
             if (loadedStatus != null && (loadedStatus.CertLoaded == CertLoadedEnum.Positive))
             {
                 var udapMetadataUrl = $"Metadata?metadataUrl={metadataUrl}";
+
+                if (probe)
+                {
+                    // Validate without making this URL the session's FHIR server.
+                    udapMetadataUrl += "&probe=true";
+                }
 
                 if (community != null)
                 {

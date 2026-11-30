@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using UdapEd.Shared;
@@ -71,6 +72,16 @@ public class RequestCaptureHandler : DelegatingHandler
                 Convert.ToBase64String(Encoding.UTF8.GetBytes(json));
         }
 
-        return await base.SendAsync(request, cancellationToken);
+        // Time the call to the FHIR server alone: this handler is innermost, so the UdapEd hop is not counted.
+        var stopwatch = Stopwatch.StartNew();
+        var response = await base.SendAsync(request, cancellationToken);
+        stopwatch.Stop();
+
+        if (httpContext != null)
+        {
+            httpContext.Items[UdapEdConstants.FhirClient.FhirElapsedMs] = stopwatch.ElapsedMilliseconds.ToString();
+        }
+
+        return response;
     }
 }
