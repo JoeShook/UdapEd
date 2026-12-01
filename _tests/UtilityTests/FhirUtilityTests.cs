@@ -80,7 +80,7 @@ public class FhirUtilityTests
     [Trait("Category", "LocalEnvironment")]
     public async T.Task CapabilityStatement()
     {
-        var capabilityStatement = await new FhirJsonParser().ParseAsync<CapabilityStatement>(await File.ReadAllTextAsync(@"C:\Users\Joseph.Shook\.fhir\packages\hl7.fhir.us.ndh#1.0.0-ballot\package\CapabilityStatement-national-directory-api-server.json"));
+        var capabilityStatement = await new FhirJsonParser().ParseAsync<CapabilityStatement>(await File.ReadAllTextAsync(DirectorySearchTests.NdhCapabilityStatementPath()));
 
         foreach (var resourceComponent in capabilityStatement.Rest.SelectMany(restComponent => restComponent.Resource))
         {

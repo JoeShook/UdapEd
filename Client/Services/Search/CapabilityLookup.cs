@@ -7,8 +7,9 @@
 // */
 #endregion
 
+using System.Text.Json;
 using Hl7.Fhir.Model;
-using Hl7.Fhir.Serialization;
+using UdapEd.Shared;
 using UdapEd.Shared.Search;
 using UdapEd.Shared.Services.Search;
 using Task = System.Threading.Tasks.Task;
@@ -42,26 +43,73 @@ public class CapabilityLookup : ICapabilityLookup
         // Maybe read from metadata first?
         // There are two other less constrained capability statement you could use.
 
-        var response = await _httpClient.GetAsync("_content/UdapEd.Shared/CapabilityStatement-national-directory-api-server.json");
-        var capabilityStatement = await new FhirJsonParser().ParseAsync<CapabilityStatement>(await response.Content.ReadAsStringAsync());
-        
-
-        foreach (var resourceComponent in capabilityStatement.Rest.SelectMany(restComponent => restComponent.Resource))
+        try
         {
-            var spDefinition = new List<ModelInfo.SearchParamDefinition>();
-            foreach (var searchParam in resourceComponent.SearchParam)
-            {
-                //_testOutputHelper.WriteLine($"\t\t{searchParam.Name} :: {searchParam.Type}");
-                spDefinition.Add(new ModelInfo.SearchParamDefinition() { Resource = resourceComponent.Type, Code = searchParam.Name, Type = searchParam.Type.GetValueOrDefault(), Url = searchParam.Definition, Description = searchParam.Documentation});
-
-            }
-            
-            SearchParamMap.Add(new ResourceToSearchParamMap(resourceComponent.Type, spDefinition.Select(sp => sp).ToList()));
-            
-            IncludeMap.Add(resourceComponent.Type, resourceComponent.SearchInclude.ToList());
-            ReverseIncludeMap.Add(resourceComponent.Type, resourceComponent.SearchRevInclude.ToList());
+            var json = await _httpClient.GetStringAsync(UdapEdConstants.NationalDirectory.CapabilityStatementUrl);
+            Read(json, SearchParamMap, IncludeMap, ReverseIncludeMap);
+        }
+        catch (Exception ex)
+        {
+            // The IG statement only adds options on demand, and stands in when /metadata fails; the page works without it.
+            Console.WriteLine($"Could not load the NDH IG CapabilityStatement: {ex.Message}");
         }
 
         _built = true;
+    }
+
+    /// <summary>
+    /// Reads the resources, search parameters and includes from a CapabilityStatement with System.Text.Json.
+    /// The Firely parser cannot be used here: in the published (trimmed) WebAssembly build it throws
+    /// IndexOutOfRangeException (FhirJsonNode.deriveMainName) on the NDH statement.
+    /// </summary>
+    public static void Read(string json, List<ResourceToSearchParamMap> searchParamMap,
+        Dictionary<string, List<string>> includeMap, Dictionary<string, List<string>> reverseIncludeMap)
+    {
+        using var document = JsonDocument.Parse(json);
+
+        if (!document.RootElement.TryGetProperty("rest", out var rest))
+        {
+            return;
+        }
+
+        foreach (var resource in rest.EnumerateArray()
+                     .Where(r => r.TryGetProperty("resource", out _))
+                     .SelectMany(r => r.GetProperty("resource").EnumerateArray()))
+        {
+            var type = Text(resource, "type");
+            if (string.IsNullOrEmpty(type) || includeMap.ContainsKey(type))
+            {
+                continue;
+            }
+
+            var definitions = Items(resource, "searchParam")
+                .Select(p => new ModelInfo.SearchParamDefinition
+                {
+                    Resource = type,
+                    Code = Text(p, "name"),
+                    Type = Enum.TryParse<SearchParamType>(Text(p, "type"), true, out var t) ? t : default,
+                    Url = Text(p, "definition"),
+                    Description = Text(p, "documentation")
+                })
+                .Where(d => !string.IsNullOrEmpty(d.Code))
+                .ToList();
+
+            searchParamMap.Add(new ResourceToSearchParamMap(type, definitions));
+            includeMap.Add(type, Strings(resource, "searchInclude"));
+            reverseIncludeMap.Add(type, Strings(resource, "searchRevInclude"));
+        }
+
+        static IEnumerable<JsonElement> Items(JsonElement element, string name) =>
+            element.TryGetProperty(name, out var array) && array.ValueKind == JsonValueKind.Array
+                ? array.EnumerateArray()
+                : [];
+
+        static List<string> Strings(JsonElement element, string name) =>
+            Items(element, name).Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToList();
+
+        static string? Text(JsonElement element, string name) =>
+            element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString()
+                : null;
     }
 }

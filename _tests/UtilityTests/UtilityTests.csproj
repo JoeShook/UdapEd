@@ -34,6 +34,10 @@
     <ProjectReference Include="..\..\Shared\UdapEd.Shared.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The NDH IG CapabilityStatement the Directory page ships (UdapEdConstants.NationalDirectory). -->
+    <None Include="..\..\Shared\wwwroot\ndh\*.json" Link="ndh\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>

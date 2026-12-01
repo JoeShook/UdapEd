@@ -9,12 +9,54 @@
 
 using Hl7.Fhir.Model;
 using Shouldly;
+using UdapEd.Shared;
 using UdapEd.Shared.Search;
 
 namespace UtilityTests;
 
 public class DirectorySearchTests
 {
+    /// <summary>
+    /// The NDH IG CapabilityStatement the Directory page ships; the test project copies Shared/wwwroot/ndh into its
+    /// output, so this also proves UdapEdConstants.NationalDirectory names a file that exists.
+    /// </summary>
+    internal static string NdhCapabilityStatementPath() =>
+        Path.Combine(AppContext.BaseDirectory, UdapEdConstants.NationalDirectory.CapabilityStatementFile);
+
+    [Fact]
+    public async System.Threading.Tasks.Task ShipsTheNdhStu2CapabilityStatement()
+    {
+        var json = await File.ReadAllTextAsync(NdhCapabilityStatementPath());
+        var statement = await new Hl7.Fhir.Serialization.FhirJsonParser().ParseAsync<CapabilityStatement>(json);
+
+        statement.Url.ShouldBe("http://hl7.org/fhir/us/ndh/CapabilityStatement/ndh-server");
+        statement.Version.ShouldStartWith("2.0.0");
+
+        var endpoint = statement.Rest.SelectMany(r => r.Resource).Single(r => r.Type == "Endpoint");
+        var parameters = endpoint.SearchParam.Select(p => p.Name).ToList();
+        parameters.ShouldContain("connection-type");
+        // STU2 dropped these (FHIR-58999); the page should not offer them as IG options.
+        parameters.ShouldNotContain("access-control-mechanism");
+        parameters.ShouldNotContain("dynamic-registration-trust-profile");
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task ReadsTheIgCapabilityStatementWithoutTheFhirParser()
+    {
+        var json = await File.ReadAllTextAsync(NdhCapabilityStatementPath());
+        List<ResourceToSearchParamMap> searchParams = [];
+        Dictionary<string, List<string>> includes = new();
+        Dictionary<string, List<string>> revIncludes = new();
+
+        UdapEd.Client.Services.Search.CapabilityLookup.Read(json, searchParams, includes, revIncludes);
+
+        includes["Organization"].ShouldContain("Organization:endpoint");
+        revIncludes["Organization"].ShouldNotBeEmpty();
+        var endpoint = searchParams.Single(m => m.Resource == "Endpoint").ParamDefinitions!;
+        endpoint.Select(d => d.Code).ShouldContain("connection-type");
+        endpoint.Single(d => d.Code == "connection-type").Type.ShouldBe(SearchParamType.Token);
+    }
+
     [Theory]
     [InlineData("name=mayo", null, null, "name=mayo")]
     [InlineData("?name=mayo", null, null, "name=mayo")]
@@ -194,6 +236,13 @@ public class DirectorySearchTests
         merged.IsAdvertised("param", "Organization", "endpoint").ShouldBeFalse();
         DirectoryCapabilities.From(ig, "ig").MergedWith(new DirectoryCapabilities())
             .IsAdvertised("param", "Organization", "endpoint").ShouldBeTrue();
+
+        // "Show NDH STU2 options" off: only what the directory lists, all of it advertised.
+        var directoryOnly = DirectoryCapabilities.From(directory, "cms").MergedWith(new DirectoryCapabilities());
+        directoryOnly.SearchParamsFor("Organization").ShouldBe(["name"]);
+        directoryOnly.IncludesFor("Organization").ShouldBe(["Organization:partof"]);
+        directoryOnly.IsAdvertised("param", "Organization", "name").ShouldBeTrue();
+        directoryOnly.IsAdvertised("include", "Organization", "Organization:partof").ShouldBeTrue();
     }
 
     private static Bundle.EntryComponent Match(Resource resource) => Entry(resource, Bundle.SearchEntryMode.Match);
