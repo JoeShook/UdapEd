@@ -75,6 +75,10 @@ public partial class Directory
     };
 
     private DirectoryCapabilities _igCapabilities = new();
+    /// <summary>What the directory's own <c>/metadata</c> lists; null when it could not be read.</summary>
+    private DirectoryCapabilities? _directoryCapabilities;
+    /// <summary>Also offer the NDH IG options the directory does not list (greyed), to test what it should support.</summary>
+    private bool _showIgOptions;
     private DirectoryCapabilities _capabilities = new();
     private string? _capabilitiesLoadedFor;
     private string _searchString = string.Empty;
@@ -100,9 +104,40 @@ public partial class Directory
         KnownDirectories.FirstOrDefault(d => string.Equals(d.Url, url, StringComparison.OrdinalIgnoreCase)).Note;
 
     private string CapabilitiesNote =>
-        _capabilities.Source != null
-            ? $"Resources, parameters and includes from {_capabilities.Source}. Greyed options marked ({IgLabel}) are not listed there and the directory may ignore them."
-            : $"Parameters and includes from the {IgLabel} IG (the directory's CapabilityStatement could not be read).";
+        _directoryCapabilities == null
+            ? $"Parameters and includes from the {IgLabel} IG (the directory's CapabilityStatement could not be read)."
+            : _showIgOptions
+                ? $"Resources, parameters and includes from {_directoryCapabilities.Source}. Greyed options marked ({IgLabel}) are not listed there and the directory may ignore or reject them."
+                : $"Resources, parameters and includes from {_directoryCapabilities.Source}.";
+
+    /// <summary>
+    /// The directory's own options, plus the NDH IG's when asked for. Only the IG's when <c>/metadata</c> failed.
+    /// </summary>
+    private void ApplyCapabilities()
+    {
+        _capabilities = _directoryCapabilities == null
+            ? _igCapabilities
+            : _directoryCapabilities.MergedWith(_showIgOptions ? _igCapabilities : new DirectoryCapabilities());
+
+        // Drop checked includes the pickers no longer offer, so the query matches what is shown.
+        Prune(_fhirSearch.Includes, _capabilities.IncludesFor(_fhirSearch.ResourceName));
+        Prune(_fhirSearch.RevIncludes, _capabilities.RevIncludesFor(_fhirSearch.ResourceName));
+
+        static void Prune(Dictionary<string, bool> map, IReadOnlyList<string> offered)
+        {
+            foreach (var key in map.Keys.Where(k => !k.EndsWith('*') && !offered.Contains(k)).ToList())
+            {
+                map.Remove(key);
+            }
+        }
+    }
+
+    private void ShowIgOptionsChanged(bool show)
+    {
+        _showIgOptions = show;
+        ApplyCapabilities();
+        BuildSearch();
+    }
 
     private const string IgLabel = UdapEdConstants.NationalDirectory.IgLabel;
     private const string IgOnlyTitle = "In the " + IgLabel + " IG; this directory's CapabilityStatement does not list it";
@@ -142,7 +177,8 @@ public partial class Directory
         }
 
         _capabilitiesLoadedFor = baseUrl;
-        _capabilities = _igCapabilities;
+        _directoryCapabilities = null;
+        ApplyCapabilities();
 
         if (!IsHttpAddress(baseUrl))
         {
@@ -156,8 +192,8 @@ public partial class Directory
             if (result.Result is CapabilityStatement capabilityStatement
                 && string.Equals(baseUrl, _capabilitiesLoadedFor, StringComparison.OrdinalIgnoreCase))
             {
-                _capabilities = DirectoryCapabilities.From(capabilityStatement, $"{baseUrl}/metadata")
-                    .MergedWith(_igCapabilities);
+                _directoryCapabilities = DirectoryCapabilities.From(capabilityStatement, $"{baseUrl}/metadata");
+                ApplyCapabilities();
             }
         }
         catch (Exception)

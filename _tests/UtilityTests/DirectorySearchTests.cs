@@ -40,6 +40,23 @@ public class DirectorySearchTests
         parameters.ShouldNotContain("dynamic-registration-trust-profile");
     }
 
+    [Fact]
+    public async System.Threading.Tasks.Task ReadsTheIgCapabilityStatementWithoutTheFhirParser()
+    {
+        var json = await File.ReadAllTextAsync(NdhCapabilityStatementPath());
+        List<ResourceToSearchParamMap> searchParams = [];
+        Dictionary<string, List<string>> includes = new();
+        Dictionary<string, List<string>> revIncludes = new();
+
+        UdapEd.Client.Services.Search.CapabilityLookup.Read(json, searchParams, includes, revIncludes);
+
+        includes["Organization"].ShouldContain("Organization:endpoint");
+        revIncludes["Organization"].ShouldNotBeEmpty();
+        var endpoint = searchParams.Single(m => m.Resource == "Endpoint").ParamDefinitions!;
+        endpoint.Select(d => d.Code).ShouldContain("connection-type");
+        endpoint.Single(d => d.Code == "connection-type").Type.ShouldBe(SearchParamType.Token);
+    }
+
     [Theory]
     [InlineData("name=mayo", null, null, "name=mayo")]
     [InlineData("?name=mayo", null, null, "name=mayo")]
@@ -219,6 +236,13 @@ public class DirectorySearchTests
         merged.IsAdvertised("param", "Organization", "endpoint").ShouldBeFalse();
         DirectoryCapabilities.From(ig, "ig").MergedWith(new DirectoryCapabilities())
             .IsAdvertised("param", "Organization", "endpoint").ShouldBeTrue();
+
+        // "Show NDH STU2 options" off: only what the directory lists, all of it advertised.
+        var directoryOnly = DirectoryCapabilities.From(directory, "cms").MergedWith(new DirectoryCapabilities());
+        directoryOnly.SearchParamsFor("Organization").ShouldBe(["name"]);
+        directoryOnly.IncludesFor("Organization").ShouldBe(["Organization:partof"]);
+        directoryOnly.IsAdvertised("param", "Organization", "name").ShouldBeTrue();
+        directoryOnly.IsAdvertised("include", "Organization", "Organization:partof").ShouldBeTrue();
     }
 
     private static Bundle.EntryComponent Match(Resource resource) => Entry(resource, Bundle.SearchEntryMode.Match);

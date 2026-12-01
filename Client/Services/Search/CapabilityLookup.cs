@@ -7,8 +7,8 @@
 // */
 #endregion
 
+using System.Text.Json;
 using Hl7.Fhir.Model;
-using Hl7.Fhir.Serialization;
 using UdapEd.Shared;
 using UdapEd.Shared.Search;
 using UdapEd.Shared.Services.Search;
@@ -43,74 +43,73 @@ public class CapabilityLookup : ICapabilityLookup
         // Maybe read from metadata first?
         // There are two other less constrained capability statement you could use.
 
-        CapabilityStatement capabilityStatement;
         try
         {
-            var response = await _httpClient.GetAsync(UdapEdConstants.NationalDirectory.CapabilityStatementUrl);
-            var json = WithoutPrimitiveExtensions(await response.Content.ReadAsStringAsync());
-            capabilityStatement = await new FhirJsonParser().ParseAsync<CapabilityStatement>(json);
+            var json = await _httpClient.GetStringAsync(UdapEdConstants.NationalDirectory.CapabilityStatementUrl);
+            Read(json, SearchParamMap, IncludeMap, ReverseIncludeMap);
         }
         catch (Exception ex)
         {
-            // The IG statement only fills in options the directory does not advertise; the page works without it.
+            // The IG statement only adds options on demand, and stands in when /metadata fails; the page works without it.
             Console.WriteLine($"Could not load the NDH IG CapabilityStatement: {ex.Message}");
-            _built = true;
-            return;
-        }
-
-
-        foreach (var resourceComponent in capabilityStatement.Rest.SelectMany(restComponent => restComponent.Resource))
-        {
-            var spDefinition = new List<ModelInfo.SearchParamDefinition>();
-            foreach (var searchParam in resourceComponent.SearchParam)
-            {
-                //_testOutputHelper.WriteLine($"\t\t{searchParam.Name} :: {searchParam.Type}");
-                spDefinition.Add(new ModelInfo.SearchParamDefinition() { Resource = resourceComponent.Type, Code = searchParam.Name, Type = searchParam.Type.GetValueOrDefault(), Url = searchParam.Definition, Description = searchParam.Documentation});
-
-            }
-            
-            SearchParamMap.Add(new ResourceToSearchParamMap(resourceComponent.Type, spDefinition.Select(sp => sp).ToList()));
-            
-            IncludeMap.Add(resourceComponent.Type, resourceComponent.SearchInclude.ToList());
-            ReverseIncludeMap.Add(resourceComponent.Type, resourceComponent.SearchRevInclude.ToList());
         }
 
         _built = true;
     }
 
     /// <summary>
-    /// Drops the "_name" members (extensions on primitive values, here the IG's conformance expectations on
-    /// searchInclude, searchRevInclude and supportedProfile). In the published (Release) WebAssembly build the Firely
-    /// parser throws IndexOutOfRangeException on them (FhirJsonNode.deriveMainName), which took the Directory page
-    /// down on load. Nothing here reads those extensions.
+    /// Reads the resources, search parameters and includes from a CapabilityStatement with System.Text.Json.
+    /// The Firely parser cannot be used here: in the published (trimmed) WebAssembly build it throws
+    /// IndexOutOfRangeException (FhirJsonNode.deriveMainName) on the NDH statement.
     /// </summary>
-    private static string WithoutPrimitiveExtensions(string json)
+    public static void Read(string json, List<ResourceToSearchParamMap> searchParamMap,
+        Dictionary<string, List<string>> includeMap, Dictionary<string, List<string>> reverseIncludeMap)
     {
-        var node = System.Text.Json.Nodes.JsonNode.Parse(json);
-        Strip(node);
-        return node?.ToJsonString() ?? json;
+        using var document = JsonDocument.Parse(json);
 
-        static void Strip(System.Text.Json.Nodes.JsonNode? n)
+        if (!document.RootElement.TryGetProperty("rest", out var rest))
         {
-            switch (n)
-            {
-                case System.Text.Json.Nodes.JsonObject obj:
-                    foreach (var key in obj.Select(p => p.Key).Where(k => k.StartsWith('_')).ToList())
-                    {
-                        obj.Remove(key);
-                    }
-                    foreach (var child in obj.Select(p => p.Value).ToList())
-                    {
-                        Strip(child);
-                    }
-                    break;
-                case System.Text.Json.Nodes.JsonArray array:
-                    foreach (var child in array)
-                    {
-                        Strip(child);
-                    }
-                    break;
-            }
+            return;
         }
+
+        foreach (var resource in rest.EnumerateArray()
+                     .Where(r => r.TryGetProperty("resource", out _))
+                     .SelectMany(r => r.GetProperty("resource").EnumerateArray()))
+        {
+            var type = Text(resource, "type");
+            if (string.IsNullOrEmpty(type) || includeMap.ContainsKey(type))
+            {
+                continue;
+            }
+
+            var definitions = Items(resource, "searchParam")
+                .Select(p => new ModelInfo.SearchParamDefinition
+                {
+                    Resource = type,
+                    Code = Text(p, "name"),
+                    Type = Enum.TryParse<SearchParamType>(Text(p, "type"), true, out var t) ? t : default,
+                    Url = Text(p, "definition"),
+                    Description = Text(p, "documentation")
+                })
+                .Where(d => !string.IsNullOrEmpty(d.Code))
+                .ToList();
+
+            searchParamMap.Add(new ResourceToSearchParamMap(type, definitions));
+            includeMap.Add(type, Strings(resource, "searchInclude"));
+            reverseIncludeMap.Add(type, Strings(resource, "searchRevInclude"));
+        }
+
+        static IEnumerable<JsonElement> Items(JsonElement element, string name) =>
+            element.TryGetProperty(name, out var array) && array.ValueKind == JsonValueKind.Array
+                ? array.EnumerateArray()
+                : [];
+
+        static List<string> Strings(JsonElement element, string name) =>
+            Items(element, name).Where(e => e.ValueKind == JsonValueKind.String).Select(e => e.GetString()!).ToList();
+
+        static string? Text(JsonElement element, string name) =>
+            element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString()
+                : null;
     }
 }

@@ -156,6 +156,14 @@
                                 </MudExpansionPanels>
                             </MudItem>
                             <MudItem xs="12">
+                                @if (_directoryCapabilities != null)
+                                {
+                                    <MudSwitch T="bool" Color="Color.Primary" Size="Size.Small"
+                                               Value="@_showIgOptions" ValueChanged="ShowIgOptionsChanged"
+                                               title="Also offer the NDH STU2 IG's parameters and includes that this directory's CapabilityStatement does not list">
+                                        Show @IgLabel options
+                                    </MudSwitch>
+                                }
                                 <MudText Typo="Typo.caption" Class="mud-text-secondary">@CapabilitiesNote</MudText>
                             </MudItem>
                         </MudGrid>
