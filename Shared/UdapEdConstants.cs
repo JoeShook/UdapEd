@@ -71,4 +71,25 @@ public static class UdapEdConstants
         public const string FhirOutgoingRequest = "X-Fhir-Outgoing-Request";
         public const string FhirElapsedMs = "X-Fhir-Elapsed-Ms";
     }
+
+    /// <summary>
+    /// The NDH IG CapabilityStatement the Directory page falls back on for options a directory does not advertise.
+    /// The file lives in UdapEd.Shared's wwwroot; Blazor serves a Razor class library's wwwroot under
+    /// _content/{assembly name}/, and the MAUI app packages it under wwwroot/_content/{assembly name}/.
+    /// To move to a newer NDH release, replace the file and change these together.
+    /// </summary>
+    public static class NationalDirectory
+    {
+        /// <summary>How the page tags options that come from the IG rather than the directory.</summary>
+        public const string IgLabel = "NDH STU2";
+
+        /// <summary>Path of the file inside UdapEd.Shared/wwwroot.</summary>
+        public const string CapabilityStatementFile = "ndh/CapabilityStatement-ndh-server-2.0.0-ballot.json";
+
+        /// <summary>URL of the file relative to the app's base address (Blazor WebAssembly).</summary>
+        public const string CapabilityStatementUrl = "_content/UdapEd.Shared/" + CapabilityStatementFile;
+
+        /// <summary>Path of the file in the MAUI app package.</summary>
+        public const string CapabilityStatementPackagePath = "wwwroot/" + CapabilityStatementUrl;
+    }
 }

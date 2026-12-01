@@ -9,12 +9,37 @@
 
 using Hl7.Fhir.Model;
 using Shouldly;
+using UdapEd.Shared;
 using UdapEd.Shared.Search;
 
 namespace UtilityTests;
 
 public class DirectorySearchTests
 {
+    /// <summary>
+    /// The NDH IG CapabilityStatement the Directory page ships; the test project copies Shared/wwwroot/ndh into its
+    /// output, so this also proves UdapEdConstants.NationalDirectory names a file that exists.
+    /// </summary>
+    internal static string NdhCapabilityStatementPath() =>
+        Path.Combine(AppContext.BaseDirectory, UdapEdConstants.NationalDirectory.CapabilityStatementFile);
+
+    [Fact]
+    public async System.Threading.Tasks.Task ShipsTheNdhStu2CapabilityStatement()
+    {
+        var json = await File.ReadAllTextAsync(NdhCapabilityStatementPath());
+        var statement = await new Hl7.Fhir.Serialization.FhirJsonParser().ParseAsync<CapabilityStatement>(json);
+
+        statement.Url.ShouldBe("http://hl7.org/fhir/us/ndh/CapabilityStatement/ndh-server");
+        statement.Version.ShouldStartWith("2.0.0");
+
+        var endpoint = statement.Rest.SelectMany(r => r.Resource).Single(r => r.Type == "Endpoint");
+        var parameters = endpoint.SearchParam.Select(p => p.Name).ToList();
+        parameters.ShouldContain("connection-type");
+        // STU2 dropped these (FHIR-58999); the page should not offer them as IG options.
+        parameters.ShouldNotContain("access-control-mechanism");
+        parameters.ShouldNotContain("dynamic-registration-trust-profile");
+    }
+
     [Theory]
     [InlineData("name=mayo", null, null, "name=mayo")]
     [InlineData("?name=mayo", null, null, "name=mayo")]

@@ -9,6 +9,7 @@
 
 using Hl7.Fhir.Model;
 using Hl7.Fhir.Serialization;
+using UdapEd.Shared;
 using UdapEd.Shared.Search;
 using UdapEd.Shared.Services.Search;
 using Task = System.Threading.Tasks.Task;
@@ -42,9 +43,21 @@ public class CapabilityLookup : ICapabilityLookup
         // Maybe read from metadata first?
         // There are two other less constrained capability statement you could use.
 
-        var response = await _httpClient.GetAsync("_content/UdapEd.Shared/CapabilityStatement-national-directory-api-server.json");
-        var capabilityStatement = await new FhirJsonParser().ParseAsync<CapabilityStatement>(await response.Content.ReadAsStringAsync());
-        
+        CapabilityStatement capabilityStatement;
+        try
+        {
+            var response = await _httpClient.GetAsync(UdapEdConstants.NationalDirectory.CapabilityStatementUrl);
+            var json = WithoutPrimitiveExtensions(await response.Content.ReadAsStringAsync());
+            capabilityStatement = await new FhirJsonParser().ParseAsync<CapabilityStatement>(json);
+        }
+        catch (Exception ex)
+        {
+            // The IG statement only fills in options the directory does not advertise; the page works without it.
+            Console.WriteLine($"Could not load the NDH IG CapabilityStatement: {ex.Message}");
+            _built = true;
+            return;
+        }
+
 
         foreach (var resourceComponent in capabilityStatement.Rest.SelectMany(restComponent => restComponent.Resource))
         {
@@ -63,5 +76,41 @@ public class CapabilityLookup : ICapabilityLookup
         }
 
         _built = true;
+    }
+
+    /// <summary>
+    /// Drops the "_name" members (extensions on primitive values, here the IG's conformance expectations on
+    /// searchInclude, searchRevInclude and supportedProfile). In the published (Release) WebAssembly build the Firely
+    /// parser throws IndexOutOfRangeException on them (FhirJsonNode.deriveMainName), which took the Directory page
+    /// down on load. Nothing here reads those extensions.
+    /// </summary>
+    private static string WithoutPrimitiveExtensions(string json)
+    {
+        var node = System.Text.Json.Nodes.JsonNode.Parse(json);
+        Strip(node);
+        return node?.ToJsonString() ?? json;
+
+        static void Strip(System.Text.Json.Nodes.JsonNode? n)
+        {
+            switch (n)
+            {
+                case System.Text.Json.Nodes.JsonObject obj:
+                    foreach (var key in obj.Select(p => p.Key).Where(k => k.StartsWith('_')).ToList())
+                    {
+                        obj.Remove(key);
+                    }
+                    foreach (var child in obj.Select(p => p.Value).ToList())
+                    {
+                        Strip(child);
+                    }
+                    break;
+                case System.Text.Json.Nodes.JsonArray array:
+                    foreach (var child in array)
+                    {
+                        Strip(child);
+                    }
+                    break;
+            }
+        }
     }
 }

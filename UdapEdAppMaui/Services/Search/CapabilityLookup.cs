@@ -10,6 +10,7 @@
 using Hl7.Fhir.Model;
 using Hl7.Fhir.Serialization;
 using Microsoft.AspNetCore.Components;
+using UdapEd.Shared;
 using UdapEd.Shared.Search;
 using UdapEd.Shared.Services.Search;
 using Task = System.Threading.Tasks.Task;
@@ -37,7 +38,7 @@ public class CapabilityLookup : ICapabilityLookup
 
         // Maybe read from metadata first?
         // There are two other less constrained capability statements you could use.
-        await using var stream = await FileSystem.OpenAppPackageFileAsync("wwwroot/_content/UdapEd.Shared/CapabilityStatement-national-directory-api-server.json");
+        await using var stream = await FileSystem.OpenAppPackageFileAsync(UdapEdConstants.NationalDirectory.CapabilityStatementPackagePath);
         using var reader = new StreamReader(stream);
         var capabilityStatementJson = await reader.ReadToEndAsync();
         var capabilityStatement = await new FhirJsonParser().ParseAsync<CapabilityStatement>(capabilityStatementJson);

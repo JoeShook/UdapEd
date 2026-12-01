@@ -101,8 +101,11 @@ public partial class Directory
 
     private string CapabilitiesNote =>
         _capabilities.Source != null
-            ? $"Resources, parameters and includes from {_capabilities.Source}. Greyed options marked (NDH IG) are not listed there and the directory may ignore them."
-            : "Parameters and includes from the NDH IG (the directory's CapabilityStatement could not be read).";
+            ? $"Resources, parameters and includes from {_capabilities.Source}. Greyed options marked ({IgLabel}) are not listed there and the directory may ignore them."
+            : $"Parameters and includes from the {IgLabel} IG (the directory's CapabilityStatement could not be read).";
+
+    private const string IgLabel = UdapEdConstants.NationalDirectory.IgLabel;
+    private const string IgOnlyTitle = "In the " + IgLabel + " IG; this directory's CapabilityStatement does not list it";
 
     protected override async T.Task OnInitializedAsync()
     {
@@ -229,9 +232,9 @@ public partial class Directory
         if (!plain)
         {
             builder.AddAttribute(1, "class", "mud-text-secondary");
-            builder.AddAttribute(2, "title", "In the NDH IG; this directory's CapabilityStatement does not list it");
+            builder.AddAttribute(2, "title", IgOnlyTitle);
         }
-        builder.AddContent(3, plain ? value : $"{value} (NDH IG)");
+        builder.AddContent(3, plain ? value : $"{value} ({IgLabel})");
         builder.CloseElement();
     };
 
