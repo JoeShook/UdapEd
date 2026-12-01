@@ -130,13 +130,15 @@ public class MetadataController : Controller
     {
         try
         {
-            var httpClient = new HttpClient();
-            return Ok(await httpClient.GetFromJsonAsync<SmartMetadata>(metadataUrl));
+            using var httpClient = new HttpClient();
+            return Ok(await httpClient.GetFromJsonAsync<SmartMetadata>(metadataUrl, HttpContext.RequestAborted));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or NotSupportedException)
         {
-            _logger.LogError(ex, "Failed loading metadata from {metadataUrl}", metadataUrl);
-            throw;
+            // Expected: the Directory page probes every endpoint, and many publish no SMART configuration. No Content
+            // (not an error status) keeps those misses out of the browser console; the client reads it as null.
+            _logger.LogWarning("No SMART configuration from {metadataUrl}: {message}", metadataUrl, ex.Message);
+            return NoContent();
         }
     }
 

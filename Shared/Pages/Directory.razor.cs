@@ -21,6 +21,7 @@ using Udap.Common.Extensions;
 
 #pragma warning disable SDK0001 // ToTypedElement is experimental in Firely SDK 6
 using Udap.Model;
+using Udap.Smart.Model;
 using UdapEd.Shared.Components;
 using UdapEd.Shared.Extensions;
 using UdapEd.Shared.Model;
@@ -64,6 +65,9 @@ public partial class Directory
     private const string UnresolvedType = "unresolved";
     private const string UdapType = "udap";
     private const string UdapAbsentType = "udap-absent";
+    private const string SmartType = "smart";
+    private const string SmartAbsentType = "smart-absent";
+    private const string SmartWellKnown = ".well-known/smart-configuration";
     private const int MaxConcurrentProbes = 6;
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(20);
 
@@ -544,9 +548,10 @@ public partial class Directory
     }
 
     /// <summary>
-    /// An Endpoint with what can be learned about its security: every http(s) address gets a UDAP node that
-    /// <see cref="AugmentHandler"/> resolves by probing <c>{address}/.well-known/udap</c>. NDH STU2 removed the
-    /// extensions that used to say so; the STU1 ones are still read for directories that carry them.
+    /// An Endpoint with what can be learned about its security: every http(s) address gets a UDAP node and a SMART
+    /// node that <see cref="AugmentHandler"/> resolves by probing <c>{address}/.well-known/udap</c> and
+    /// <c>{address}/.well-known/smart-configuration</c>. NDH STU2 removed the extensions that used to say so; the
+    /// STU1 mTLS certificate is still read for directories that carry it.
     /// </summary>
     private async T.Task<TreeItemData<FhirHierarchyEntry>> EndpointNode(Endpoint endpoint, DirectoryBundle bundle)
     {
@@ -571,6 +576,14 @@ public partial class Directory
                 iconColor: Color.Default,
                 link: AppendUdapWellKnown(endpoint.Address),
                 type: UdapType));
+            children.Add(new TreeItemData(
+                id: endpoint.Id,
+                name: endpoint.Name ?? endpoint.Address,
+                resourceReference: DirectoryBundle.Reference(endpoint),
+                icon: Icons.Material.TwoTone.SmartDisplay,
+                iconColor: Color.Default,
+                link: endpoint.Address.EnsureTrailingSlash() + SmartWellKnown,
+                type: SmartType));
         }
 
         await AddLegacyExtensionNodes(endpoint, children);
@@ -583,31 +596,13 @@ public partial class Directory
         return node;
     }
 
-    /// <summary>NDH STU1 extensions: base-ext-dynamicRegistration (SMART) and the mTLS certificate.</summary>
+    /// <summary>
+    /// The NDH STU1 mTLS certificate extension. (STU1's base-ext-dynamicRegistration "smart" flag is no longer read:
+    /// every endpoint's smart-configuration is probed.)
+    /// </summary>
     private async T.Task AddLegacyExtensionNodes(Endpoint endpoint, List<TreeItemData<FhirHierarchyEntry>> children)
     {
         var typed = endpoint.ToTypedElement();
-        var dynamicEndpointTypes = typed.Select(
-            "extension.where($this.url in 'http://hl7.org/fhir/us/ndh/StructureDefinition/base-ext-dynamicRegistration').descendants().select($this.descendants().coding.code)");
-
-        foreach (var dynamicEndpointType in dynamicEndpointTypes)
-        {
-            if (dynamicEndpointType.Value?.ToString() != "smart")
-            {
-                continue;
-            }
-
-            var results = await MetadataService.GetSmartMetadata(
-                $"{endpoint.Address.EnsureTrailingSlash()}.well-known/smart-configuration", default);
-
-            children.Add(new TreeItemData(endpoint.Id, endpoint.Name ?? endpoint.Address, DirectoryBundle.Reference(endpoint),
-                Icons.Material.TwoTone.SmartDisplay,
-                results == null ? Color.Error : Color.Success,
-                endpoint.Address,
-                "smart",
-                isLoading: false));
-        }
-
         var mTlsEndpointTypes = typed.Select(
             "extension.where($this.url = 'http://hl7.org/fhir/us/ndh/StructureDefinition/base-ext-secureExchangeArtifacts').select($this.where($this.descendants().coding.code in 'x509-mtls-certificate'))");
 
@@ -631,45 +626,84 @@ public partial class Directory
     }
 
     /// <summary>
-    /// Probes .well-known/udap for every UDAP node still loading, at any depth of the tree. Nodes that share an
-    /// address (an endpoint shared by two organizations) are probed once. The tree re-renders as each probe finishes.
+    /// Probes .well-known/udap and .well-known/smart-configuration for every UDAP and SMART node still loading, at
+    /// any depth of the tree. Nodes that share an address (an endpoint shared by two organizations) are probed once.
+    /// The tree re-renders as each probe finishes.
     /// </summary>
     private async T.Task AugmentHandler()
     {
-        var probesByLink = Flatten(_fhirResults.TreeViewStore)
+        var probes = Flatten(_fhirResults.TreeViewStore)
             .Select(item => item.Value)
             .OfType<FhirHierarchyEntry>()
-            .Where(entry => entry is { IsLoading: true, Type: UdapType, Link: not null })
-            .GroupBy(entry => entry.Link!, StringComparer.OrdinalIgnoreCase)
+            .Where(entry => entry is { IsLoading: true, Type: UdapType or SmartType, Link: not null })
+            .GroupBy(entry => (entry.Type, Link: entry.Link!.ToLowerInvariant()))
             .ToList();
 
-        if (probesByLink.Count == 0)
+        if (probes.Count == 0)
         {
             return;
         }
 
         using var throttle = new SemaphoreSlim(MaxConcurrentProbes);
 
-        await T.Task.WhenAll(probesByLink.Select(async group =>
+        await T.Task.WhenAll(probes.Select(async group =>
         {
             await throttle.WaitAsync();
-            MetadataVerificationModel? result;
             try
             {
-                result = await ProbeUdap(group.Key);
+                var link = group.First().Link!;
+
+                if (group.Key.Type == SmartType)
+                {
+                    var smart = await ProbeSmart(link);
+                    foreach (var entry in group)
+                    {
+                        ApplySmartProbeResult(entry, smart);
+                    }
+                }
+                else
+                {
+                    var udap = await ProbeUdap(link);
+                    foreach (var entry in group)
+                    {
+                        ApplyProbeResult(entry, udap);
+                    }
+                }
             }
             finally
             {
                 throttle.Release();
             }
 
-            foreach (var entry in group)
-            {
-                ApplyProbeResult(entry, result);
-            }
-
             await InvokeAsync(StateHasChanged);
         }));
+    }
+
+    private async T.Task<SmartMetadata?> ProbeSmart(string link)
+    {
+        using var timeout = new CancellationTokenSource(ProbeTimeout);
+        try
+        {
+            return await MetadataService.GetSmartMetadata(link, timeout.Token);
+        }
+        catch (Exception)
+        {
+            // Not found, not JSON, refused or timed out: no SMART configuration to show.
+            return null;
+        }
+    }
+
+    private static void ApplySmartProbeResult(FhirHierarchyEntry entry, SmartMetadata? result)
+    {
+        entry.IsLoading = false;
+
+        if (!SmartProbe.Publishes(result))
+        {
+            entry.Type = SmartAbsentType;
+            return;
+        }
+
+        entry.SmartMetadata = result;
     }
 
     private async T.Task<MetadataVerificationModel?> ProbeUdap(string link)
@@ -802,6 +836,7 @@ public partial class Directory
         public List<string>? TokenErrors { get; set; }
         public List<string>? Problems { get; set; }
         public MetadataVerificationModel? UdapMetadata { get; set; }
+        public SmartMetadata? SmartMetadata { get; set; }
         public string? MtlsServerCertificate { get; set; }
     }
 

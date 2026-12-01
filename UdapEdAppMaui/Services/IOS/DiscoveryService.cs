@@ -91,9 +91,14 @@ public class DiscoveryService : IDiscoveryService
         }
     }
 
-    public Task<SmartMetadata?> GetSmartMetadata(string metadataUrl, CancellationToken token)
+    public async Task<SmartMetadata?> GetSmartMetadata(string metadataUrl, CancellationToken token)
     {
-        return _httpClient.GetFromJsonAsync<SmartMetadata>($"Metadata/Smart/?metadataUrl={metadataUrl}", token);
+        var response = await _httpClient.GetAsync($"Metadata/Smart/?metadataUrl={Uri.EscapeDataString(metadataUrl)}", token);
+
+        // 204: the server found no SMART configuration there.
+        return response.StatusCode == System.Net.HttpStatusCode.NoContent
+            ? null
+            : await response.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<SmartMetadata>(token);
     }
 
     public async Task<CertificateStatusViewModel?> UploadAnchorCertificate(string certBytes)
