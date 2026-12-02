@@ -395,13 +395,30 @@
                                                                 <MudText Typo="Typo.body2" Class="mud-text-secondary">No UDAP metadata at @presenter.Link</MudText>
                                                                 break;
 
-                                                            case "smart":
-                                                                <MudImage src="_content/UdapEd.Shared/images/smart/smart-logo.svg"
-                                                                          Alt="SMART Icon" style="height: 32px; width: 32px;" />
-                                                                <MudLink Href="@($"{presenter.Link?.EnsureTrailingSlash()}.well-known/smart-configuration")" Target="_blank">
-                                                                    View SMART configuration
-                                                                    <MudIcon Icon="@Icons.Material.Filled.OpenInNew" Size="Size.Small" />
-                                                                </MudLink>
+                                                            case SmartType:
+                                                                @if (presenter.IsLoading)
+                                                                {
+                                                                    <MudProgressCircular Color="Color.Secondary" Indeterminate="true" Size="Size.Small" />
+                                                                    <MudText Typo="Typo.body2">Probing @presenter.Link ...</MudText>
+                                                                }
+                                                                else
+                                                                {
+                                                                    <MudImage src="_content/UdapEd.Shared/images/smart/smart-logo.svg"
+                                                                              Alt="SMART Icon" style="height: 32px; width: 32px;" />
+                                                                    <MudLink Href="@presenter.Link" Target="_blank" data-testid="directory-smart">
+                                                                        View SMART configuration
+                                                                        <MudIcon Icon="@Icons.Material.Filled.OpenInNew" Size="Size.Small" />
+                                                                    </MudLink>
+                                                                    @if (presenter.SmartMetadata is { } smart && SmartProbe.Summary(smart) is { Length: > 0 } summary)
+                                                                    {
+                                                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                                                                                 title="@(smart.capabilities is { Count: > 0 } caps ? string.Join(", ", caps) : null)">@summary</MudChip>
+                                                                    }
+                                                                }
+                                                                break;
+
+                                                            case SmartAbsentType:
+                                                                <MudText Typo="Typo.body2" Class="mud-text-secondary">No SMART configuration at @presenter.Link</MudText>
                                                                 break;
 
                                                             case "x509-mtls-certificate":

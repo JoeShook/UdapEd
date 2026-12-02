@@ -245,6 +245,24 @@ public class DirectorySearchTests
         directoryOnly.IsAdvertised("include", "Organization", "Organization:partof").ShouldBeTrue();
     }
 
+    [Fact]
+    public void SummarizesASmartConfiguration()
+    {
+        SmartProbe.Publishes(null).ShouldBeFalse();
+        SmartProbe.Publishes(new Udap.Smart.Model.SmartMetadata()).ShouldBeFalse();
+
+        var smart = new Udap.Smart.Model.SmartMetadata
+        {
+            token_endpoint = "https://ehr.example.org/token",
+            token_endpoint_auth_methods_supported = ["private_key_jwt", "client_secret_basic"],
+            code_challenge_methods_supported = ["S256"],
+            capabilities = ["launch-standalone", "client-public", "permission-v2"]
+        };
+
+        SmartProbe.Publishes(smart).ShouldBeTrue();
+        SmartProbe.Summary(smart).ShouldBe("auth: private_key_jwt, client_secret_basic · PKCE S256 · 3 capabilities");
+    }
+
     private static Bundle.EntryComponent Match(Resource resource) => Entry(resource, Bundle.SearchEntryMode.Match);
     private static Bundle.EntryComponent Include(Resource resource) => Entry(resource, Bundle.SearchEntryMode.Include);
 
