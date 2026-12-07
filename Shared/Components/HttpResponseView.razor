@@ -1,0 +1,37 @@
+@*
+    The status line and headers a FHIR server sent back, as UdapEd's server received them. ETag and Last-Modified
+    are highlighted: a read of a versioned resource should carry ETag: W/"<versionId>".
+*@
+@using UdapEd.Shared.Model
+
+@if (Response != null)
+{
+    <pre style="overflow-wrap: anywhere; white-space: pre-wrap; margin: 0 0 4px 0;"
+         data-testid="response-status-line"><b>@Response.StatusLine</b></pre>
+    <MudSimpleTable Dense="true" Striped="true" Elevation="0" data-testid="response-headers">
+        <tbody>
+            @foreach (var header in Response.Headers)
+            {
+                <tr class="@(Highlighted(header.Name) ? "udaped-highlight" : null)">
+                    <td style="white-space: nowrap; vertical-align: top; font-weight: 500;">@header.Name</td>
+                    <td style="overflow-wrap: anywhere;">@header.Value</td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+}
+else
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+        UdapEd's server did not report the response headers (the request failed before an answer, or this build does not record them).
+    </MudText>
+}
+
+@code {
+    [Parameter] public IncomingResponseInfo? Response { get; set; }
+
+    private static readonly HashSet<string> HighlightedHeaders =
+        new(StringComparer.OrdinalIgnoreCase) { "ETag", "Last-Modified", "Content-Type", "Content-Location", "Location" };
+
+    private static bool Highlighted(string name) => HighlightedHeaders.Contains(name);
+}

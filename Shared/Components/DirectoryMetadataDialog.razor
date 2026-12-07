@@ -1,0 +1,128 @@
+@*
+    What the Directory page got back from a directory's /metadata: the CapabilityStatement when it was read, the
+    error when it was not, and the request UdapEd's server actually sent either way.
+*@
+@using Hl7.Fhir.Model
+@using Hl7.Fhir.Serialization
+@using UdapEd.Shared.Search
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="1" Class="mb-2">
+            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
+                <MudChip T="string" Size="Size.Small" Color="@ChipColor"
+                         data-testid="metadata-dialog-status">
+                    @Check.Summary
+                </MudChip>
+                <MudText Typo="Typo.body2" Style="word-break: break-all;">GET @Check.Url</MudText>
+                <CopyToClipboard HoverText="Copy URL" CopyText="@Check.Url" />
+            </MudStack>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                Requested @Check.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") by UdapEd's server, not by this browser.
+            </MudText>
+        </MudStack>
+
+        @if (Check.State == DirectoryMetadataState.Failed)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2" data-testid="metadata-dialog-problem">
+                <pre style="white-space: pre-wrap; margin: 0;">@Check.Problem</pre>
+            </MudAlert>
+        }
+
+        @if (Check.HasJsonIssues)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2" data-testid="metadata-dialog-json-issues">
+                <MudText Typo="Typo.body2" Class="mb-1">
+                    <b>Not valid FHIR JSON.</b> UdapEd read what it could, but validators and conformance test tools
+                    parse strictly and may fail on these:
+                </MudText>
+                <pre style="white-space: pre-wrap; margin: 0; max-height: 30vh; overflow: auto;">@string.Join("\n", Check.JsonIssues!)</pre>
+            </MudAlert>
+        }
+
+        <MudTabs Elevation="0" KeepPanelsAlive="false" PanelClass="pt-3">
+            @if (Check.CapabilityStatement is { } statement)
+            {
+                <MudTabPanel Text="Overview">
+                    <MudSimpleTable Dense="true" Striped="true" data-testid="metadata-dialog-overview">
+                        <tbody>
+                            @Row("Name", statement.Title ?? statement.Name)
+                            @Row("Software", Join(statement.Software?.Name, statement.Software?.Version))
+                            @Row("Implementation", Join(statement.Implementation?.Description, statement.Implementation?.Url))
+                            @Row("FHIR version", statement.FhirVersionElement?.ObjectValue?.ToString())
+                            @Row("Formats", string.Join(", ", statement.Format))
+                            @Row("Security", Check.Security ?? "Not declared")
+                            @Row("Resources", string.Join(", ", statement.Rest.SelectMany(r => r.Resource).Select(r => r.Type).Where(t => t != null)))
+                        </tbody>
+                    </MudSimpleTable>
+                </MudTabPanel>
+            }
+            @if ((Check.CapabilityStatement as Resource ?? Check.OtherResource) is { } resource)
+            {
+                <MudTabPanel Text="JSON">
+                    <MudStack Row="true" AlignItems="AlignItems.Center">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            As UdapEd parsed it: anything the strict check lists above is already dropped here.
+                        </MudText>
+                        <MudSpacer />
+                        <CopyToClipboard HoverText="Copy JSON" CopyText="@Json(resource)" />
+                    </MudStack>
+                    <pre style="max-height: 60vh; overflow: auto; white-space: pre-wrap;" data-testid="metadata-dialog-json">@Json(resource)</pre>
+                </MudTabPanel>
+            }
+            <MudTabPanel Text="Request">
+                @if (Check.OutgoingRequest is { } request)
+                {
+                    <MudText Typo="Typo.body2" Class="mb-2"><b>@request.Method</b> @request.Url</MudText>
+                    <MudSimpleTable Dense="true" Striped="true">
+                        <tbody>
+                            @foreach (var header in request.Headers)
+                            {
+                                @Row(header.Name, header.Value)
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                        UdapEd's server did not report the request it sent (it failed before sending, or this build does not record it).
+                    </MudText>
+                }
+            </MudTabPanel>
+            <MudTabPanel Text="Response">
+                <HttpResponseView Response="Check.Response" />
+            </MudTabPanel>
+        </MudTabs>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Color="Color.Primary" OnClick="@(() => MudDialog.Close())">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter] public DirectoryMetadataCheck Check { get; set; } = null!;
+
+    private Color ChipColor => Check.State switch
+    {
+        DirectoryMetadataState.Loaded when Check.HasJsonIssues => Color.Warning,
+        DirectoryMetadataState.Loaded => Color.Success,
+        _ => Color.Error
+    };
+
+    private static RenderFragment Row(string label, string? value) => @<tr>
+        <td style="white-space: nowrap; vertical-align: top;"><b>@label</b></td>
+        <td style="word-break: break-word;">@(string.IsNullOrWhiteSpace(value) ? "—" : value)</td>
+    </tr>;
+
+    private static string? Join(params string?[] parts)
+    {
+        var present = parts.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+        return present.Count == 0 ? null : string.Join(" · ", present);
+    }
+
+    private static string Json(Resource resource) =>
+        new FhirJsonSerializer(new SerializerSettings { Pretty = true }).SerializeToString(resource);
+}

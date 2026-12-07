@@ -24,6 +24,10 @@ public class FhirResultModel<T>
     /// <summary>Milliseconds the FHIR server took to answer, timed by UdapEd's server.</summary>
     public long? FhirElapsedMs { get; set; }
     public OutgoingRequestInfo? OutgoingRequestInfo { get; set; }
+    /// <summary>The FHIR server's status line and headers, as UdapEd's server received them.</summary>
+    public IncomingResponseInfo? ResponseInfo { get; set; }
+    /// <summary>Problems a strict FHIR JSON parse found in the body; null when it was not checked.</summary>
+    public List<string>? FhirJsonIssues { get; set; }
 
     // Public flags (kept as fields to match existing signature)
     public bool HasResult;

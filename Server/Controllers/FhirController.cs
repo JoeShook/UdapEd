@@ -15,8 +15,10 @@ using Microsoft.AspNetCore.RateLimiting;
 using System.Net;
 using UdapEd.Server.Extensions;
 using UdapEd.Server.Services.Fhir;
+using UdapEd.Shared;
 using UdapEd.Shared.Extensions;
 using UdapEd.Shared.Model;
+using UdapEd.Shared.Search;
 using UdapEd.Shared.Services;
 using UdapEd.Server.Services.Authentication;
 using UdapEd.Shared.Services.Fhir;
@@ -459,12 +461,14 @@ public class FhirBaseController<T> : ControllerBase
             var resource = await fhirClient.GetAsync(resourcePath);
             var resourceJson = await new FhirJsonSerializer().SerializeToStringAsync(resource);
 
+            RecordStrictJsonIssues(resourcePath);
             CopyCustomHeadersToResponse();
             return Ok(resourceJson);
         }
         catch (FhirOperationException ex)
         {
             _logger.LogWarning(ex.Message);
+            RecordStrictJsonIssues(resourcePath);
             CopyCustomHeadersToResponse();
 
             if (ex.Status == HttpStatusCode.Unauthorized)
@@ -487,10 +491,33 @@ public class FhirBaseController<T> : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex.Message);
+            // The server answered with something the FHIR client could not read (an HTML page with a 200, say), or did
+            // not answer at all. Report it as a bad gateway with the reason, keeping the captured request and response
+            // headers, rather than throwing them away with a 500.
+            _logger.LogWarning(ex, "GET {ResourcePath} failed", resourcePath);
+            RecordStrictJsonIssues(resourcePath);
             CopyCustomHeadersToResponse();
-            throw;
+            return StatusCode((int)HttpStatusCode.BadGateway, "Resource Server Error: " + ex.Message);
         }
+    }
+
+    /// <summary>
+    /// For a CapabilityStatement read, parse the body again strictly and pass on what is wrong with it: the FHIR client
+    /// forgives errors such as <c>"operation": {}</c> that validators and test tools reject.
+    /// </summary>
+    private void RecordStrictJsonIssues(string resourcePath)
+    {
+        if (!Uri.TryCreate(resourcePath, UriKind.Absolute, out var uri)
+            || !uri.AbsolutePath.TrimEnd('/').EndsWith("/metadata", StringComparison.OrdinalIgnoreCase)
+            || HttpContext.Items[CustomDecompressionHandler.RawResponseBodyKey] is not string body
+            || string.IsNullOrWhiteSpace(body))
+        {
+            return;
+        }
+
+        var issues = FhirJsonCheck.Issues(body);
+        HttpContext.Items[UdapEdConstants.FhirClient.FhirJsonIssues] =
+            Convert.ToBase64String(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(issues));
     }
 
     /// <summary>
