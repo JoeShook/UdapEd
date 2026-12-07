@@ -502,14 +502,13 @@ public class FhirBaseController<T> : ControllerBase
     }
 
     /// <summary>
-    /// For a CapabilityStatement read, parse the body again strictly and pass on what is wrong with it: the FHIR client
-    /// forgives errors such as <c>"operation": {}</c> that validators and test tools reject.
+    /// For a single read (a resource or /metadata), parse the body again strictly and pass on what is wrong with it: the
+    /// FHIR client forgives errors such as <c>"operation": {}</c> that validators and test tools reject. GetSearch and
+    /// PostSearch skip it; their Bundles can be large and the page reads them leniently.
     /// </summary>
     private void RecordStrictJsonIssues(string resourcePath)
     {
-        if (!Uri.TryCreate(resourcePath, UriKind.Absolute, out var uri)
-            || !uri.AbsolutePath.TrimEnd('/').EndsWith("/metadata", StringComparison.OrdinalIgnoreCase)
-            || HttpContext.Items[CustomDecompressionHandler.RawResponseBodyKey] is not string body
+        if (HttpContext.Items[CustomDecompressionHandler.RawResponseBodyKey] is not string body
             || string.IsNullOrWhiteSpace(body))
         {
             return;
