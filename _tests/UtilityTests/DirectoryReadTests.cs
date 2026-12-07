@@ -39,8 +39,8 @@ public class DirectoryReadTests
     [Fact]
     public void Full_Url_Gives_The_Base()
     {
-        DirectoryRead.Parse($"https://touchstone.example.net:61404/fhir/Endpoint/{Id}")
-            .ShouldBe(new DirectoryRead.Target("https://touchstone.example.net:61404/fhir", "Endpoint", Id, null));
+        DirectoryRead.Parse($"https://proxy.example.net:61404/fhir/Endpoint/{Id}")
+            .ShouldBe(new DirectoryRead.Target("https://proxy.example.net:61404/fhir", "Endpoint", Id, null));
     }
 
     [Fact]
