@@ -50,8 +50,8 @@
                                 {
                                     <MudTooltip Text="@($"GET {metadataCheck.Url} at {metadataCheck.StartedAt.ToLocalTime():HH:mm:ss}. Click to see what came back.")">
                                         <MudChip T="string" Size="Size.Small" OnClick="ShowMetadata"
-                                                 Color="@(metadataCheck.State == DirectoryMetadataState.Loaded ? Color.Success : Color.Error)"
-                                                 Icon="@(metadataCheck.State == DirectoryMetadataState.Loaded ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Error)"
+                                                 Color="@MetadataChipColor(metadataCheck)"
+                                                 Icon="@MetadataChipIcon(metadataCheck)"
                                                  data-testid="directory-metadata-status">
                                             @metadataCheck.Summary
                                         </MudChip>
@@ -307,6 +307,13 @@
                                             <pre style="margin-top:8px; padding-top:8px; border-top:1px solid #ccc; white-space: pre-wrap;">@outgoing.Body</pre>
                                         }
                                     </MudExpansionPanel>
+                                    @if (_fhirResults.Response is { } response)
+                                    {
+                                        <MudExpansionPanel Text="@($"Response headers ({response.StatusCode})")"
+                                                           Dense="true" data-testid="directory-response-headers">
+                                            <HttpResponseView Response="response" />
+                                        </MudExpansionPanel>
+                                    }
                                 </MudExpansionPanels>
                             }
                         }

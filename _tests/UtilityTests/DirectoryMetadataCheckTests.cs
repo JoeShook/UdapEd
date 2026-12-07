@@ -155,6 +155,7 @@ public class DirectoryMetadataCheckTests
 
         check.State.ShouldBe(DirectoryMetadataState.Failed);
         check.Problem.ShouldBe("Expected a CapabilityStatement but the directory returned a Patient.");
+        check.Summary.ShouldBe("metadata: failed");
     }
 
     [Fact]

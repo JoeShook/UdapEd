@@ -199,6 +199,20 @@ public partial class Directory
         BuildSearch();
     }
 
+    private static Color MetadataChipColor(DirectoryMetadataCheck check) => check.State switch
+    {
+        DirectoryMetadataState.Loaded when check.HasJsonIssues => Color.Warning,
+        DirectoryMetadataState.Loaded => Color.Success,
+        _ => Color.Error
+    };
+
+    private static string MetadataChipIcon(DirectoryMetadataCheck check) => check.State switch
+    {
+        DirectoryMetadataState.Loaded when check.HasJsonIssues => Icons.Material.Filled.Warning,
+        DirectoryMetadataState.Loaded => Icons.Material.Filled.CheckCircle,
+        _ => Icons.Material.Filled.Error
+    };
+
     private async T.Task ShowMetadata()
     {
         if (_metadataCheck is not { State: not DirectoryMetadataState.Loading } check)
@@ -466,6 +480,7 @@ public partial class Directory
         _fhirResults.DecompressedSize = result.FhirDecompressedSize;
         _fhirResults.ElapsedMs = result.FhirElapsedMs;
         _fhirResults.OutgoingRequest = result.OutgoingRequestInfo;
+        _fhirResults.Response = result.ResponseInfo;
 
         if (result.HttpStatusCode != null)
         {
@@ -908,6 +923,8 @@ public partial class Directory
         public int? DecompressedSize { get; set; }
         public long? ElapsedMs { get; set; }
         public OutgoingRequestInfo? OutgoingRequest { get; set; }
+        /// <summary>The directory's status line and headers for the search.</summary>
+        public IncomingResponseInfo? Response { get; set; }
         public string? RawFhir { get; set; }
         public DirectoryBundle? Bundle { get; set; }
         public List<TreeItemData<FhirHierarchyEntry>> TreeViewStore { get; } = [];

@@ -10,7 +10,7 @@
     <DialogContent>
         <MudStack Spacing="1" Class="mb-2">
             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2" Wrap="Wrap.Wrap">
-                <MudChip T="string" Size="Size.Small" Color="@(Check.State == DirectoryMetadataState.Loaded ? Color.Success : Color.Error)"
+                <MudChip T="string" Size="Size.Small" Color="@ChipColor"
                          data-testid="metadata-dialog-status">
                     @Check.Summary
                 </MudChip>
@@ -26,6 +26,17 @@
         {
             <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2" data-testid="metadata-dialog-problem">
                 <pre style="white-space: pre-wrap; margin: 0;">@Check.Problem</pre>
+            </MudAlert>
+        }
+
+        @if (Check.HasJsonIssues)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2" data-testid="metadata-dialog-json-issues">
+                <MudText Typo="Typo.body2" Class="mb-1">
+                    <b>Not valid FHIR JSON.</b> UdapEd read what it could, but validators and conformance test tools
+                    parse strictly and may fail on these:
+                </MudText>
+                <pre style="white-space: pre-wrap; margin: 0; max-height: 30vh; overflow: auto;">@string.Join("\n", Check.JsonIssues!)</pre>
             </MudAlert>
         }
 
@@ -49,7 +60,11 @@
             @if ((Check.CapabilityStatement as Resource ?? Check.OtherResource) is { } resource)
             {
                 <MudTabPanel Text="JSON">
-                    <MudStack Row="true" Justify="Justify.FlexEnd">
+                    <MudStack Row="true" AlignItems="AlignItems.Center">
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                            As UdapEd parsed it: anything the strict check lists above is already dropped here.
+                        </MudText>
+                        <MudSpacer />
                         <CopyToClipboard HoverText="Copy JSON" CopyText="@Json(resource)" />
                     </MudStack>
                     <pre style="max-height: 60vh; overflow: auto; white-space: pre-wrap;" data-testid="metadata-dialog-json">@Json(resource)</pre>
@@ -75,6 +90,9 @@
                     </MudText>
                 }
             </MudTabPanel>
+            <MudTabPanel Text="Response">
+                <HttpResponseView Response="Check.Response" />
+            </MudTabPanel>
         </MudTabs>
     </DialogContent>
     <DialogActions>
@@ -86,6 +104,13 @@
     [CascadingParameter] IMudDialogInstance MudDialog { get; set; } = null!;
 
     [Parameter] public DirectoryMetadataCheck Check { get; set; } = null!;
+
+    private Color ChipColor => Check.State switch
+    {
+        DirectoryMetadataState.Loaded when Check.HasJsonIssues => Color.Warning,
+        DirectoryMetadataState.Loaded => Color.Success,
+        _ => Color.Error
+    };
 
     private static RenderFragment Row(string label, string? value) => @<tr>
         <td style="white-space: nowrap; vertical-align: top;"><b>@label</b></td>

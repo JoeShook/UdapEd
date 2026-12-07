@@ -80,8 +80,46 @@ public class RequestCaptureHandler : DelegatingHandler
         if (httpContext != null)
         {
             httpContext.Items[UdapEdConstants.FhirClient.FhirElapsedMs] = stopwatch.ElapsedMilliseconds.ToString();
+            httpContext.Items[UdapEdConstants.FhirClient.FhirResponseInfo] =
+                Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(Capture(response)));
         }
 
         return response;
+    }
+
+    /// <summary>Longest header value kept; the whole set travels back to the browser in one response header.</summary>
+    private const int MaxHeaderValueLength = 1024;
+    private const int MaxHeaders = 60;
+
+    /// <summary>
+    /// The status line and headers as the FHIR server sent them: this handler is innermost, so the decompression
+    /// handler has not yet replaced the body and its Content-Type and Content-Encoding.
+    /// </summary>
+    private static IncomingResponseInfo Capture(HttpResponseMessage response)
+    {
+        var info = new IncomingResponseInfo
+        {
+            StatusCode = (int)response.StatusCode,
+            ReasonPhrase = response.ReasonPhrase,
+            Version = response.Version.ToString()
+        };
+
+        var headers = response.Headers.AsEnumerable();
+        if (response.Content != null)
+        {
+            headers = headers.Concat(response.Content.Headers);
+        }
+
+        foreach (var header in headers.Take(MaxHeaders))
+        {
+            var value = string.Join(", ", header.Value);
+            info.Headers.Add(new OutgoingRequestInfo.HeaderItem
+            {
+                Name = header.Key,
+                Value = value.Length > MaxHeaderValueLength ? value[..MaxHeaderValueLength] + "…" : value
+            });
+        }
+
+        return info;
     }
 }

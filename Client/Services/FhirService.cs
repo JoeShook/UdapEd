@@ -672,5 +672,17 @@ public class FhirService : IFhirService
                 resultModel.OutgoingRequestInfo = JsonSerializer.Deserialize<OutgoingRequestInfo>(json);
             }
         }
+
+        if (responseMessage.Headers.TryGetValues(UdapEdConstants.FhirClient.FhirResponseInfo, out var responseValues)
+            && responseValues.FirstOrDefault() is { } responseBase64)
+        {
+            resultModel.ResponseInfo = JsonSerializer.Deserialize<IncomingResponseInfo>(Convert.FromBase64String(responseBase64));
+        }
+
+        if (responseMessage.Headers.TryGetValues(UdapEdConstants.FhirClient.FhirJsonIssues, out var issueValues)
+            && issueValues.FirstOrDefault() is { } issuesBase64)
+        {
+            resultModel.FhirJsonIssues = JsonSerializer.Deserialize<List<string>>(Convert.FromBase64String(issuesBase64));
+        }
     }
 }

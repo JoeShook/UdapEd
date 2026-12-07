@@ -35,6 +35,11 @@ public sealed class DirectoryMetadataCheck
     public HttpStatusCode? StatusCode { get; private init; }
     public long? ElapsedMs { get; private init; }
     public OutgoingRequestInfo? OutgoingRequest { get; private init; }
+    /// <summary>The status line and headers the directory sent, as UdapEd's server received them.</summary>
+    public IncomingResponseInfo? Response { get; private init; }
+    /// <summary>What a strict FHIR JSON parse found wrong with the body; null when it was not checked.</summary>
+    public IReadOnlyList<string>? JsonIssues { get; private init; }
+    public bool HasJsonIssues => JsonIssues is { Count: > 0 };
     /// <summary>Why the read failed, in the words of whatever answered.</summary>
     public string? Problem { get; private init; }
 
@@ -53,7 +58,9 @@ public sealed class DirectoryMetadataCheck
                 CapabilityStatement = capabilityStatement,
                 StatusCode = result.HttpStatusCode ?? HttpStatusCode.OK,
                 ElapsedMs = result.FhirElapsedMs,
-                OutgoingRequest = result.OutgoingRequestInfo
+                OutgoingRequest = result.OutgoingRequestInfo,
+                Response = result.ResponseInfo,
+                JsonIssues = result.FhirJsonIssues
             };
         }
 
@@ -70,9 +77,15 @@ public sealed class DirectoryMetadataCheck
             StartedAt = StartedAt,
             State = DirectoryMetadataState.Failed,
             OtherResource = result.Result ?? result.OperationOutcome,
-            StatusCode = result.UnAuthorized ? HttpStatusCode.Unauthorized : result.HttpStatusCode,
+            // The directory's own status when UdapEd's server saw it: an HTML page served with a 200 reaches the page
+            // as UdapEd's 502, and the 200 is the useful part.
+            StatusCode = result.UnAuthorized
+                ? HttpStatusCode.Unauthorized
+                : result.ResponseInfo is { } response ? (HttpStatusCode)response.StatusCode : result.HttpStatusCode,
             ElapsedMs = result.FhirElapsedMs,
             OutgoingRequest = result.OutgoingRequestInfo,
+            Response = result.ResponseInfo,
+            JsonIssues = result.FhirJsonIssues,
             Problem = problem
         };
     }
@@ -86,7 +99,7 @@ public sealed class DirectoryMetadataCheck
             Problem = exception.Message
         };
 
-    /// <summary>The indicator's text, e.g. "metadata: 200 OK · 476 ms" or "metadata: 404 NotFound".</summary>
+    /// <summary>The indicator's text, e.g. "metadata: 200 OK · 476 ms · 16 JSON issues" or "metadata: 404 NotFound".</summary>
     public string Summary
     {
         get
@@ -101,6 +114,13 @@ public sealed class DirectoryMetadataCheck
             if (StatusCode is { } status)
             {
                 parts.Add($"{(int)status} {status}");
+
+                if (State == DirectoryMetadataState.Failed && (int)status is >= 200 and < 300)
+                {
+                    parts.Add(OtherResource is { } other and not OperationOutcome
+                        ? $"{other.TypeName}, not a CapabilityStatement"
+                        : "not FHIR");
+                }
             }
             else if (State == DirectoryMetadataState.Failed)
             {
@@ -110,6 +130,11 @@ public sealed class DirectoryMetadataCheck
             if (ElapsedMs is { } elapsed)
             {
                 parts.Add($"{elapsed} ms");
+            }
+
+            if (HasJsonIssues)
+            {
+                parts.Add(JsonIssues!.Count == 1 ? "1 JSON issue" : $"{JsonIssues.Count} JSON issues");
             }
 
             return "metadata: " + string.Join(" · ", parts);

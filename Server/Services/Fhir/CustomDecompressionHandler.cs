@@ -16,6 +16,9 @@ namespace UdapEd.Server.Services.Fhir;
 
 public class CustomDecompressionHandler : DelegatingHandler
 {
+    /// <summary>HttpContext.Items key for the decompressed response body (no "X-" prefix: it stays on the server).</summary>
+    public const string RawResponseBodyKey = "UdapEd.RawResponseBody";
+
     private readonly IFhirClientOptionsProvider _provider;
     private readonly IHttpContextAccessor _httpContextAccessor;
 
@@ -61,10 +64,16 @@ public class CustomDecompressionHandler : DelegatingHandler
 
             _httpContextAccessor.HttpContext!.Items[UdapEdConstants.FhirClient.FhirCompressedSize] = countingStream.BytesRead.ToString();
             _httpContextAccessor.HttpContext.Items[UdapEdConstants.FhirClient.FhirDecompressedSize] = Encoding.UTF8.GetByteCount(decompressedContent).ToString();
+            // The body as the server wrote it, before the Firely parser forgives anything; not copied to the response.
+            _httpContextAccessor.HttpContext.Items[RawResponseBodyKey] = decompressedContent;
 
-            // Replace the response content with the decompressed content
+            // Replace the response content with the decompressed content. Keep the server's Content-Type, so an HTML
+            // error page is reported as text/html rather than as unreadable FHIR JSON; assume FHIR JSON only when the
+            // server named none.
+            var contentType = response.Content.Headers.ContentType;
             response.Content = new StringContent(decompressedContent);
-            response.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/fhir+json");
+            response.Content.Headers.ContentType = contentType
+                ?? new System.Net.Http.Headers.MediaTypeHeaderValue("application/fhir+json");
             response.Content.Headers.ContentEncoding.Clear();
         }
         
