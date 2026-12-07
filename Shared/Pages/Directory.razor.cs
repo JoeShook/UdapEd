@@ -88,6 +88,15 @@ public partial class Directory
     /// <summary>The latest read of the directory's <c>/metadata</c>; null when the base URL is not an http(s) address.</summary>
     private DirectoryMetadataCheck? _metadataCheck;
     private CancellationTokenSource? _metadataDebounce;
+    /// <summary>The READ tab: an id, Type/id, Type/id/_history/vid or a full resource URL.</summary>
+    private string? _readInput;
+    private string? _readVersion;
+    private int _requestTab;
+    private const int ReadTabIndex = 2;
+    /// <summary>The search a read replaced in the results card.</summary>
+    private SearchSnapshot? _searchSnapshot;
+
+    private sealed record SearchSnapshot(FhirResults Results, string? Request, string? OutcomeMessage, Severity OutcomeSeverity);
     private static readonly TimeSpan MetadataDebounce = TimeSpan.FromMilliseconds(750);
     private string _searchString = string.Empty;
     private string _postSearchString = string.Empty;
@@ -444,11 +453,156 @@ public partial class Directory
             FormUrlEncoded = _postSearchParams ?? []
         }));
 
+    /// <summary>What the READ tab will request, from what was typed and the page's base URL and Resource.</summary>
+    private string? ReadUrl
+    {
+        get
+        {
+            if (DirectoryRead.Parse(_readInput) is not { } target)
+            {
+                return null;
+            }
+
+            var baseUrl = target.BaseUrl ?? _fhirSearch.BaseUrl;
+            var resource = target.ResourceName ?? _fhirSearch.ResourceName;
+
+            return string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(resource)
+                ? null
+                : DirectoryRead.Url(baseUrl, resource, target.Id,
+                    target.VersionId ?? (string.IsNullOrWhiteSpace(_readVersion) ? null : _readVersion));
+        }
+    }
+
+    private string ReadPreview =>
+        ReadUrl is { } url ? $"GET {url}" : $"GET {_fhirSearch.BaseUrl}/{_fhirSearch.ResourceName}/{{id}}";
+
+    private async T.Task ReadById()
+    {
+        if (ReadUrl is not { } url)
+        {
+            _outComeSeverity = Severity.Warning;
+            _outComeMessage = "Enter an id, Type/id, or a full resource URL to read.";
+            return;
+        }
+
+        await RunRead(url);
+    }
+
+    /// <summary>A Read button on a result row: fill the READ tab with that resource and read it from the directory.</summary>
+    private async T.Task ReadFromResults(string reference)
+    {
+        _readInput = reference;
+        _readVersion = null;
+        _requestTab = ReadTabIndex;
+        await ReadById();
+    }
+
+    private async T.Task RunRead(string url)
+    {
+        // Keep the search this read replaced, so the results card can go back to it.
+        if (_fhirResults.Bundle != null)
+        {
+            _searchSnapshot = new SearchSnapshot(_fhirResults, _lastRequest, _outComeMessage, _outComeSeverity);
+        }
+
+        _isSearching = true;
+        _lastRequest = $"GET {url}";
+        _fhirResults = new FhirResults();
+        _outComeMessage = null;
+        _outComeSeverity = Severity.Error;
+        StateHasChanged();
+
+        try
+        {
+            var result = await FhirService.Get(url);
+
+            _fhirResults.CompressedSize = result.FhirCompressedSize;
+            _fhirResults.DecompressedSize = result.FhirDecompressedSize;
+            _fhirResults.ElapsedMs = result.FhirElapsedMs;
+            _fhirResults.OutgoingRequest = result.OutgoingRequestInfo;
+            _fhirResults.Response = result.ResponseInfo;
+            _fhirResults.JsonIssues = result.FhirJsonIssues;
+            _fhirResults.HttpStatus = result.ResponseInfo is { } response
+                ? $"{response.StatusCode} {response.ReasonPhrase}".TrimEnd()
+                : result.HttpStatusCode is { } status ? $"{(int)status} {status}" : null;
+
+            if (result.UnAuthorized)
+            {
+                _outComeMessage = $"{HttpStatusCode.Unauthorized}. This directory needs an access token: get one on the B2B page first.";
+            }
+            else if (result.Result is { } resource and not OperationOutcome)
+            {
+                _fhirResults.ReadResource = resource;
+                _fhirResults.VersionCheck = DirectoryRead.CheckVersion(result.ResponseInfo, resource);
+                _fhirResults.RawFhir = await new FhirJsonSerializer(new SerializerSettings { Pretty = true })
+                    .SerializeToStringAsync(resource);
+            }
+            else if ((result.Result as OperationOutcome ?? result.OperationOutcome) is { } outcome)
+            {
+                _outComeMessage = string.Concat(outcome.Issue.Select(issue =>
+                    $"{issue.Severity}: {HtmlSanitizer.Sanitize(issue.Diagnostics ?? issue.Details?.Text)} ({issue.Code})<br/>"));
+            }
+        }
+        catch (Exception ex)
+        {
+            _outComeMessage = HtmlSanitizer.Sanitize(ex.Message);
+        }
+        finally
+        {
+            _isSearching = false;
+        }
+
+        StateHasChanged();
+    }
+
+    private void BackToSearch()
+    {
+        if (_searchSnapshot is not { } snapshot)
+        {
+            return;
+        }
+
+        _fhirResults = snapshot.Results;
+        _lastRequest = snapshot.Request;
+        _outComeMessage = snapshot.OutcomeMessage;
+        _outComeSeverity = snapshot.OutcomeSeverity;
+        _searchSnapshot = null;
+        _requestTab = 0;
+    }
+
+    private async T.Task OpenReadResource()
+    {
+        if (_fhirResults.ReadResource is not { } resource)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<FhirResourceDialog>
+        {
+            { d => d.Resource, resource },
+            { d => d.Resolve, ResolveReference },
+            { d => d.DisplayName, r => new DirectoryBundle(new Bundle(), null).DisplayName(r) }
+        };
+
+        await DialogService.ShowAsync<FhirResourceDialog>(null, parameters, new DialogOptions
+        {
+            MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true
+        });
+    }
+
+    private static Color VersionCheckColor(VersionCheck check) => check.State switch
+    {
+        VersionCheckState.Matches => Color.Success,
+        VersionCheckState.Unversioned => Color.Default,
+        _ => Color.Warning
+    };
+
     /// <summary>Follows a Bundle paging link (next, previous, first) exactly as the server gave it.</summary>
     private T.Task GoToPage(string url) => RunSearch($"GET {url}", () => FhirService.SearchGet(url));
 
     private async T.Task RunSearch(string request, Func<T.Task<FhirResultModel<Bundle>>> search)
     {
+        _searchSnapshot = null;
         _isSearching = true;
         _lastRequest = request;
         _fhirResults = new FhirResults();
@@ -923,8 +1077,14 @@ public partial class Directory
         public int? DecompressedSize { get; set; }
         public long? ElapsedMs { get; set; }
         public OutgoingRequestInfo? OutgoingRequest { get; set; }
-        /// <summary>The directory's status line and headers for the search.</summary>
+        /// <summary>The directory's status line and headers for the search or read.</summary>
         public IncomingResponseInfo? Response { get; set; }
+        /// <summary>The resource a read returned; null for a search.</summary>
+        public Resource? ReadResource { get; set; }
+        /// <summary>The read's ETag against the resource's meta.versionId.</summary>
+        public VersionCheck? VersionCheck { get; set; }
+        /// <summary>What a strict FHIR JSON parse found wrong with the read's body.</summary>
+        public List<string>? JsonIssues { get; set; }
         public string? RawFhir { get; set; }
         public DirectoryBundle? Bundle { get; set; }
         public List<TreeItemData<FhirHierarchyEntry>> TreeViewStore { get; } = [];

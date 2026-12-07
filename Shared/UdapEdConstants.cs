@@ -72,7 +72,7 @@ public static class UdapEdConstants
         public const string FhirElapsedMs = "X-Fhir-Elapsed-Ms";
         /// <summary>The FHIR server's status line and headers, as it sent them (base64 JSON <see cref="Model.IncomingResponseInfo"/>).</summary>
         public const string FhirResponseInfo = "X-Fhir-Response-Info";
-        /// <summary>What a strict FHIR JSON parse found wrong with the body (base64 JSON string list); set for /metadata.</summary>
+        /// <summary>What a strict FHIR JSON parse found wrong with the body (base64 JSON string list); set for single reads and /metadata.</summary>
         public const string FhirJsonIssues = "X-Fhir-Json-Issues";
     }
 

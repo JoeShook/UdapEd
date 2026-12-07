@@ -206,7 +206,7 @@
                 </MudCard>
 
                 <MudPaper Class="mt-3">
-                    <MudTabs>
+                    <MudTabs @bind-ActivePanelIndex="_requestTab">
                         <MudTabPanel Text="GET">
                             <MudCard Elevation="0">
                                 <MudCardContent>
@@ -260,6 +260,39 @@
                                 </MudCardActions>
                             </MudCard>
                         </MudTabPanel>
+                        <MudTabPanel Text="READ" data-testid="directory-read-tab">
+                            <MudCard Elevation="0">
+                                <MudCardContent>
+                                    <MudText Typo="Typo.h6" Style="overflow-wrap: anywhere;" data-testid="directory-read-preview">@ReadPreview</MudText>
+                                    <MudStack Row="true" AlignItems="AlignItems.Start" Spacing="2">
+                                        <MudTextField T="string" @bind-Value="_readInput" Immediate="true"
+                                                      Label="Id"
+                                                      HelperText="An id, Endpoint/{id}, Endpoint/{id}/_history/{vid} or a full resource URL"
+                                                      Class="flex-grow-1" data-testid="directory-read-id" />
+                                        <MudTextField T="string" @bind-Value="_readVersion" Immediate="true"
+                                                      Label="Version (optional)" Style="max-width: 160px;"
+                                                      HelperText="Reads _history/{vid}" data-testid="directory-read-version" />
+                                    </MudStack>
+                                </MudCardContent>
+                                <MudCardActions>
+                                    <MudButton Color="Color.Primary"
+                                               Variant="Variant.Filled"
+                                               OnClick="ReadById"
+                                               Disabled="@(_isSearching || ReadUrl == null)"
+                                               data-testid="directory-read">
+                                        @if (_isSearching)
+                                        {
+                                            <MudProgressCircular Class="ms-n1" Size="Size.Small" Indeterminate="true"/>
+                                            <MudText Class="ms-2">Reading</MudText>
+                                        }
+                                        else
+                                        {
+                                            <MudText>Read</MudText>
+                                        }
+                                    </MudButton>
+                                </MudCardActions>
+                            </MudCard>
+                        </MudTabPanel>
                     </MudTabs>
                 </MudPaper>
             </MudItem>
@@ -267,6 +300,11 @@
             <MudItem xs="12" xl="6">
                 <MudCard Elevation="3" Style="margin-top: 10px">
                     <MudCardContent>
+                        @if (_searchSnapshot != null && !_isSearching)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.ArrowBack"
+                                       OnClick="BackToSearch" Class="mb-1" data-testid="directory-back-to-search">Back to search results</MudButton>
+                        }
                         @if (_lastRequest != null)
                         {
                             <MudText Typo="Typo.body2" Class="mb-2" Style="overflow-wrap: anywhere;" data-testid="directory-request">
@@ -288,6 +326,25 @@
                                     @if (_fhirResults.Bundle != null)
                                     {
                                         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@_fhirResults.Bundle.EntryCount entries</MudChip>
+                                    }
+                                    @if (_fhirResults.ReadResource is { } readChip)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary">@readChip.TypeName</MudChip>
+                                    }
+                                    @if (_fhirResults.VersionCheck is { } versionCheck)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@VersionCheckColor(versionCheck)"
+                                                 title="FHIR asks a server that keeps versions to return ETag: W/&quot;versionId&quot; on a read"
+                                                 data-testid="directory-read-etag">@versionCheck.Text</MudChip>
+                                    }
+                                    @if (_fhirResults.ReadResource != null && _fhirResults.JsonIssues != null)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
+                                                 Color="@(_fhirResults.JsonIssues.Count == 0 ? Color.Success : Color.Warning)"
+                                                 title="A strict FHIR JSON parse of the body, as validators and conformance test tools read it"
+                                                 data-testid="directory-read-json">
+                                            @(_fhirResults.JsonIssues.Count == 0 ? "strict JSON ok" : $"{_fhirResults.JsonIssues.Count} JSON issues")
+                                        </MudChip>
                                     }
                                 </MudStack>
                             }
@@ -321,7 +378,42 @@
                         {
                             <MudAlert Severity="_outComeSeverity" data-testid="directory-error">@(new MarkupString(_outComeMessage))</MudAlert>
                         }
-                        @if (!_fhirResults.RawFhir.IsNullOrEmpty())
+                        @if (_fhirResults.ReadResource is { } readResource)
+                        {
+                            @if (_fhirResults.JsonIssues is { Count: > 0 } readIssues)
+                            {
+                                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2" data-testid="directory-read-json-issues">
+                                    <MudText Typo="Typo.body2" Class="mb-1"><b>Not valid FHIR JSON.</b> UdapEd read what it could; strict parsers may fail on these:</MudText>
+                                    <pre style="white-space: pre-wrap; margin: 0; max-height: 30vh; overflow: auto;">@string.Join("\n", readIssues)</pre>
+                                </MudAlert>
+                            }
+                            <MudTabs>
+                                <MudTabPanel Text="Resource">
+                                    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="2" Class="mt-2">
+                                        <MudLink Typo="Typo.subtitle1" OnClick="OpenReadResource" title="Open in the resource viewer"
+                                                 data-testid="directory-read-open">
+                                            <b>@(new DirectoryBundle(new Bundle(), null).DisplayName(readResource))</b>
+                                        </MudLink>
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">@($"{readResource.TypeName}/{readResource.Id}")</MudText>
+                                    </MudStack>
+                                    <MudSimpleTable Dense="true" Striped="true" Elevation="0" Class="mt-2" data-testid="directory-read-meta">
+                                        <tbody>
+                                            <tr><td><b>versionId</b></td><td>@(readResource.Meta?.VersionId ?? "—")</td></tr>
+                                            <tr><td><b>lastUpdated</b></td><td>@(readResource.Meta?.LastUpdated?.ToString("u") ?? "—")</td></tr>
+                                            <tr><td><b>profile</b></td><td style="overflow-wrap: anywhere;">@(readResource.Meta?.Profile.Any() == true ? string.Join(", ", readResource.Meta.Profile) : "—")</td></tr>
+                                            <tr><td><b>ETag</b></td><td>@(_fhirResults.Response?.Header("ETag") ?? "—")</td></tr>
+                                            <tr><td><b>Last-Modified</b></td><td>@(_fhirResults.Response?.Header("Last-Modified") ?? "—")</td></tr>
+                                        </tbody>
+                                    </MudSimpleTable>
+                                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Class="mt-2" OnClick="OpenReadResource"
+                                               StartIcon="@Icons.Material.Filled.OpenInNew">Open in the resource viewer</MudButton>
+                                </MudTabPanel>
+                                <MudTabPanel Text="JSON">
+                                    <pre style="max-height: 70vh; overflow: auto; white-space: pre-wrap;" data-testid="directory-read-json-body">@_fhirResults.RawFhir</pre>
+                                </MudTabPanel>
+                            </MudTabs>
+                        }
+                        else if (!_fhirResults.RawFhir.IsNullOrEmpty())
                         {
                             <MudTabs>
                                 <MudTabPanel Text="Results">
@@ -371,6 +463,10 @@
                                                                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@presenter.Detail</MudChip>
                                                                 }
                                                                 <MudText Typo="Typo.caption" Class="mud-text-secondary">@presenter.ResourceReference</MudText>
+                                                                <MudIconButton Icon="@Icons.Material.Filled.OpenInBrowser" Size="Size.Small"
+                                                                               OnClick="@(() => ReadFromResults(presenter.ResourceReference))"
+                                                                               title="@($"Read {presenter.ResourceReference} from the directory (GET by id)")"
+                                                                               aria-label="Read" data-testid="directory-row-read" />
                                                                 break;
 
                                                             case RelatedType:
@@ -399,6 +495,10 @@
                                                                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Tertiary">@presenter.Detail</MudChip>
                                                                 }
                                                                 <MudText Typo="Typo.caption" Class="mud-text-secondary">@presenter.ResourceReference</MudText>
+                                                                <MudIconButton Icon="@Icons.Material.Filled.OpenInBrowser" Size="Size.Small"
+                                                                               OnClick="@(() => ReadFromResults(presenter.ResourceReference))"
+                                                                               title="@($"Read {presenter.ResourceReference} from the directory (GET by id)")"
+                                                                               aria-label="Read" data-testid="directory-row-read" />
                                                                 break;
 
                                                             case UdapType:
