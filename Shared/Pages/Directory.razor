@@ -16,6 +16,7 @@
                             <MudTextField T="string"
                                           @bind-Value="_fhirSearch.BaseUrl"
                                           @bind-Value:after="BaseUrlChanged"
+                                          Immediate="true"
                                           Label="Directory Base Url"
                                           HelperText="@(DirectoryNote(_fhirSearch.BaseUrl) ?? "Any FHIR directory base URL")"
                                           Variant="Variant.Outlined"
@@ -33,6 +34,40 @@
                                 }
                             </MudMenu>
                         </MudStack>
+                        @if (_metadataCheck is { } metadataCheck)
+                        {
+                            <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="1" Wrap="Wrap.Wrap" Class="mt-1"
+                                      data-testid="directory-metadata">
+                                @if (metadataCheck.State == DirectoryMetadataState.Loading)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info"
+                                             data-testid="directory-metadata-status">
+                                        <MudProgressCircular Indeterminate="true" Size="Size.Small" Class="mr-1" Style="height: 14px; width: 14px;" />
+                                        @metadataCheck.Summary
+                                    </MudChip>
+                                }
+                                else
+                                {
+                                    <MudTooltip Text="@($"GET {metadataCheck.Url} at {metadataCheck.StartedAt.ToLocalTime():HH:mm:ss}. Click to see what came back.")">
+                                        <MudChip T="string" Size="Size.Small" OnClick="ShowMetadata"
+                                                 Color="@(metadataCheck.State == DirectoryMetadataState.Loaded ? Color.Success : Color.Error)"
+                                                 Icon="@(metadataCheck.State == DirectoryMetadataState.Loaded ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Error)"
+                                                 data-testid="directory-metadata-status">
+                                            @metadataCheck.Summary
+                                        </MudChip>
+                                    </MudTooltip>
+                                    <MudIconButton Icon="@Icons.Material.Filled.Refresh" Size="Size.Small"
+                                                   OnClick="ReloadMetadata" aria-label="Read /metadata again"
+                                                   title="Read /metadata again" data-testid="directory-metadata-reload" />
+                                    @if (metadataCheck.State == DirectoryMetadataState.Loaded)
+                                    {
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                            Security: @(metadataCheck.Security ?? "not declared")
+                                        </MudText>
+                                    }
+                                }
+                            </MudStack>
+                        }
                         <MudGrid Class="mt-1">
                             <MudItem xs="12" sm="8">
                                 <MudSelect T="string" Label="Resource" @bind-Value="_fhirSearch.ResourceName"

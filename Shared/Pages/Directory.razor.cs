@@ -85,6 +85,10 @@ public partial class Directory
     private bool _showIgOptions;
     private DirectoryCapabilities _capabilities = new();
     private string? _capabilitiesLoadedFor;
+    /// <summary>The latest read of the directory's <c>/metadata</c>; null when the base URL is not an http(s) address.</summary>
+    private DirectoryMetadataCheck? _metadataCheck;
+    private CancellationTokenSource? _metadataDebounce;
+    private static readonly TimeSpan MetadataDebounce = TimeSpan.FromMilliseconds(750);
     private string _searchString = string.Empty;
     private string _postSearchString = string.Empty;
     private List<string>? _postSearchParams;
@@ -101,7 +105,9 @@ public partial class Directory
     private async T.Task PickDirectory(string url)
     {
         _fhirSearch.BaseUrl = url;
-        await BaseUrlChanged();
+        _metadataDebounce?.Cancel();
+        await LoadDirectoryCapabilities();
+        BuildSearch();
     }
 
     private static string? DirectoryNote(string? url) =>
@@ -161,10 +167,50 @@ public partial class Directory
         _errorBoundary?.Recover();
     }
 
+    /// <summary>
+    /// The field binds on every keystroke, so a search always uses what is in the box. Reading <c>/metadata</c>
+    /// waits until the URL has stopped changing (a paste is one change), so typing does not fetch each prefix.
+    /// </summary>
     private async T.Task BaseUrlChanged()
     {
+        BuildSearch();
+        _metadataDebounce?.Cancel();
+        var debounce = new CancellationTokenSource();
+        _metadataDebounce = debounce;
+
+        try
+        {
+            await T.Task.Delay(MetadataDebounce, debounce.Token);
+        }
+        catch (TaskCanceledException)
+        {
+            return;
+        }
+
         await LoadDirectoryCapabilities();
         BuildSearch();
+    }
+
+    /// <summary>Reads <c>/metadata</c> again for the same base URL.</summary>
+    private async T.Task ReloadMetadata()
+    {
+        _capabilitiesLoadedFor = null;
+        await LoadDirectoryCapabilities();
+        BuildSearch();
+    }
+
+    private async T.Task ShowMetadata()
+    {
+        if (_metadataCheck is not { State: not DirectoryMetadataState.Loading } check)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<DirectoryMetadataDialog> { { d => d.Check, check } };
+        await DialogService.ShowAsync<DirectoryMetadataDialog>(null, parameters, new DialogOptions
+        {
+            MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true
+        });
     }
 
     /// <summary>
@@ -182,27 +228,42 @@ public partial class Directory
 
         _capabilitiesLoadedFor = baseUrl;
         _directoryCapabilities = null;
+        _metadataCheck = null;
         ApplyCapabilities();
 
         if (!IsHttpAddress(baseUrl))
         {
+            StateHasChanged();
             return;
         }
 
+        var metadataUrl = $"{baseUrl}/metadata";
+        var check = DirectoryMetadataCheck.Started(metadataUrl, DateTimeOffset.Now);
+        _metadataCheck = check;
+        StateHasChanged();
+
         try
         {
-            var result = await FhirService.Get($"{baseUrl}/metadata");
+            var result = await FhirService.Get(metadataUrl);
+            check = check.Completed(result);
 
             if (result.Result is CapabilityStatement capabilityStatement
                 && string.Equals(baseUrl, _capabilitiesLoadedFor, StringComparison.OrdinalIgnoreCase))
             {
-                _directoryCapabilities = DirectoryCapabilities.From(capabilityStatement, $"{baseUrl}/metadata");
+                _directoryCapabilities = DirectoryCapabilities.From(capabilityStatement, metadataUrl);
                 ApplyCapabilities();
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // Keep the NDH IG capabilities.
+            // Keep the NDH IG capabilities; the indicator shows why /metadata could not be read.
+            check = check.Failed(ex);
+        }
+
+        // A newer base URL may have started its own read meanwhile; only the latest one owns the indicator.
+        if (string.Equals(baseUrl, _capabilitiesLoadedFor, StringComparison.OrdinalIgnoreCase))
+        {
+            _metadataCheck = check;
         }
 
         if (!Resources.Contains(_fhirSearch.ResourceName))
