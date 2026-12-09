@@ -303,6 +303,35 @@ public class Infrastructure : IInfrastructure
         }
     }
 
+    public async Task<OutboundTlsStatus> GetOutboundTlsStatus()
+    {
+        try
+        {
+            var status = await _httpClient.GetFromJsonAsync<OutboundTlsStatus>("Infrastructure/OutboundTls");
+            return status ?? new OutboundTlsStatus { Note = "The server did not report its outbound TLS settings." };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed GetOutboundTlsStatus");
+            return new OutboundTlsStatus { Note = $"Could not read the server's outbound TLS settings: {ex.Message}" };
+        }
+    }
+
+    public async Task<OutboundTlsStatus> SetHybridPqcForSession(bool enable)
+    {
+        try
+        {
+            var response = await _httpClient.PutAsJsonAsync("Infrastructure/OutboundTls/HybridPqc", enable);
+            var status = await response.Content.ReadFromJsonAsync<OutboundTlsStatus>();
+            return status ?? new OutboundTlsStatus { Note = $"The server answered {(int)response.StatusCode}." };
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed SetHybridPqcForSession to {Enable}", enable);
+            return await GetOutboundTlsStatus();
+        }
+    }
+
     public async Task<bool> GetCertificateCacheEnabled()
     {
         try

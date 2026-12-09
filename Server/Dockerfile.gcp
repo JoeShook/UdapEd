@@ -1,13 +1,20 @@
 #See https://aka.ms/containerfastmode to understand how Visual Studio uses this Dockerfile to build your images for faster debugging.
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
+# Alpine for OpenSSL 3.5+, which has the hybrid post-quantum key exchange X25519MLKEM768 (Tls:RequireHybridPqc).
+# The Ubuntu-based aspnet:10.0 image ships OpenSSL 3.0.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS base
 ARG TAG_NAME
 WORKDIR /app
 EXPOSE 8080
 EXPOSE 443
-COPY ./Server/SureFhirLabs_CA.cer /etc/ssl/certs
-COPY ./Server/ngnix-proxy-TestCA.cer /etc/ssl/certs
+RUN apk add --no-cache ca-certificates icu-libs icu-data-full tzdata
+ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
+COPY ./Server/SureFhirLabs_CA.cer /usr/local/share/ca-certificates/SureFhirLabs_CA.crt
+COPY ./Server/ngnix-proxy-TestCA.cer /usr/local/share/ca-certificates/ngnix-proxy-TestCA.crt
 RUN update-ca-certificates
+COPY ./Server/tls/hybrid-pqc.cnf /etc/ssl/udaped-hybrid-pqc.cnf
+COPY ./Server/tls/entrypoint.sh /app/entrypoint.sh
+RUN sed -i 's/\r$//' /app/entrypoint.sh /etc/ssl/udaped-hybrid-pqc.cnf && chmod 755 /app/entrypoint.sh
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
@@ -39,4 +46,4 @@ FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
 ENV ASPNETCORE_URLS=http://*:8080
-ENTRYPOINT ["dotnet", "UdapEd.Server.dll"]
+ENTRYPOINT ["/app/entrypoint.sh"]

@@ -12,17 +12,45 @@
                    @bind-Value:after="SaveCertificateCacheSetting"
                    Color="Color.Primary"
                    Label="Enable Certificate Download Cache"/>
+        <MudSwitch T="bool" @bind-Value="_hybridPqc"
+                   @bind-Value:after="SaveHybridPqcSetting"
+                   Color="Color.Primary"
+                   Disabled="@(_tls is not { SwitchAvailable: true })"
+                   data-testid="settings-hybrid-pqc"
+                   Label="Require hybrid post-quantum TLS (X25519MLKEM768)"/>
+        @if (_tls != null)
+        {
+            <MudText Typo="Typo.body2" Class="ml-2" data-testid="settings-outbound-tls">Outbound TLS: @_tls.Mode</MudText>
+            <MudText Typo="Typo.caption" Class="ml-2 d-block">
+                When on, this session's HTTPS connections must use TLS 1.3 with the hybrid post-quantum key exchange
+                X25519MLKEM768, and servers that can't are refused. Plain HTTP downloads (CRLs, AIA) and mutual TLS are not covered.
+            </MudText>
+            @if (!string.IsNullOrEmpty(_tls.Note))
+            {
+                <MudText Typo="Typo.caption" Color="Color.Warning" Class="ml-2 d-block">@_tls.Note</MudText>
+            }
+        }
     </MudPaper>
 </MudContainer>
 
 @code {
     private bool _enableCompression;
     private bool _enableCertificateCache = true;
+    private bool _hybridPqc;
+    private UdapEd.Shared.Model.OutboundTlsStatus? _tls;
 
     protected override async Task OnInitializedAsync()
     {
         _enableCompression = await Infrastructure.GetFhirCompression();
         _enableCertificateCache = await Infrastructure.GetCertificateCacheEnabled();
+        _tls = await Infrastructure.GetOutboundTlsStatus();
+        _hybridPqc = _tls.HybridRequired;
+    }
+
+    private async Task SaveHybridPqcSetting()
+    {
+        _tls = await Infrastructure.SetHybridPqcForSession(_hybridPqc);
+        _hybridPqc = _tls.HybridRequired;
     }
 
     private async Task SaveCompressionSetting()
