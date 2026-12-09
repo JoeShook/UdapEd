@@ -303,6 +303,24 @@ public class InfrastructureController : Controller
         return Ok(enabled);
     }
 
+    [HttpGet("OutboundTls")]
+    public IActionResult GetOutboundTls() => Ok(OutboundTls.Status(HttpContext));
+
+    [HttpPut("OutboundTls/HybridPqc")]
+    public IActionResult SetHybridPqc([FromBody] bool enable)
+    {
+        var status = OutboundTls.Status(HttpContext);
+        if (!status.SwitchAvailable)
+        {
+            return Conflict(status);
+        }
+
+        OutboundTls.SetSessionValue(HttpContext, enable);
+        _logger.LogInformation("Hybrid post-quantum TLS for this session: {Enabled}", enable);
+
+        return Ok(OutboundTls.Status(HttpContext));
+    }
+
     [HttpPut("SetCertificateCache")]
     public async Task<IActionResult> SetCertificateCache([FromBody] bool enable)
     {

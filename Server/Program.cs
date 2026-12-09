@@ -19,6 +19,7 @@ using System.Text.Json.Serialization;
 using Udap.CdsHooks.Model;
 using Udap.Client;
 using Udap.Client.Configuration;
+using Microsoft.Extensions.Http;
 using Udap.Common.Certificates;
 using UdapEd.Server;
 using UdapEd.Server.Extensions;
@@ -32,6 +33,14 @@ using UdapEd.Shared.Services.Fhir;
 using CdsService = UdapEd.Shared.Services.Cds.CdsService;
 using FhirClientWithUrlProvider = UdapEd.Shared.Services.FhirClientWithUrlProvider;
 using IBaseUrlProvider = UdapEd.Shared.Services.IBaseUrlProvider;
+
+// A second copy of this server, started by the first, forwards the HTTPS requests of sessions that require hybrid
+// post-quantum TLS. See HybridPqcForwarder.
+if (args.Contains(HybridPqcForwarder.ModeArgument))
+{
+    return await HybridPqcForwarder.RunAsync();
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -57,6 +66,18 @@ OutboundTls.Configure(builder.Configuration.GetSection("Tls").Get<OutboundTlsOpt
 Console.WriteLine(OutboundTls.Verify());
 builder.Services.ConfigureHttpClientDefaults(http =>
     http.ConfigurePrimaryHttpMessageHandler((handler, _) => OutboundTls.Apply(handler)));
+// The Settings page's "Require hybrid post-quantum TLS" switch: every client gets the per-session switch handler, and
+// the forwarder process starts wherever OpenSSL has ML-KEM.
+builder.Services.AddSingleton<IHttpMessageHandlerBuilderFilter, HybridPqcHandlerFilter>();
+var hybridSwitchProblem = OutboundTls.SessionSwitchProblem();
+if (!OutboundTls.Options.RequireHybridPqc && hybridSwitchProblem == null)
+{
+    HybridPqcForwarder.Start(OutboundTls.Options.HybridPqcConfig);
+}
+else if (hybridSwitchProblem != null)
+{
+    Console.WriteLine($"Hybrid post-quantum session switch unavailable: {hybridSwitchProblem}");
+}
 
 builder.Services.AddSingleton<CrlCacheService>();
 
@@ -138,7 +159,7 @@ builder.Services.AddSingleton<CustomDecompressionHandler>(sp =>
     var handler = new CustomDecompressionHandler(
         sp.GetRequiredService<IFhirClientOptionsProvider>(),
         sp.GetRequiredService<IHttpContextAccessor>());
-    handler.InnerHandler = OutboundTls.Apply(new HttpClientHandler());
+    handler.InnerHandler = OutboundTls.Pipeline(new HttpClientHandler());
     return handler;
 });
 
@@ -218,7 +239,7 @@ builder.Services.AddTransient<FhirMTlsClientWithUrlProvider>(sp =>
     
     var fhirMTlsProvider = new FhirMTlsClientWithUrlProvider(
         baeUrlProvider, 
-        new HttpClient(httpClientHandler), 
+        new HttpClient(OutboundTls.Pipeline(httpClientHandler)),
         new FhirClientSettings(){PreferredFormat = ResourceFormat.Json});
 
     return fhirMTlsProvider;
@@ -273,6 +294,9 @@ builder.Services.AddDataProtection()
 
 var app = builder.Build();
 
+OutboundTls.HttpContextAccessor = app.Services.GetRequiredService<IHttpContextAccessor>();
+app.Lifetime.ApplicationStopping.Register(HybridPqcForwarder.Stop);
+
 app.UseSerilogRequestLogging();
 app.UseResponseCompression();
 
@@ -318,3 +342,4 @@ if (Environment.GetEnvironmentVariable("proxy-hosts") != null)
 }
 
 app.Run();
+return 0;

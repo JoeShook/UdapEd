@@ -67,6 +67,13 @@ public interface IInfrastructure
 
     Task<bool> GetCertificateCacheEnabled();
 
+    /// <summary>How outbound connections are protected, and this session's hybrid post-quantum TLS switch.</summary>
+    /// <remarks>Only UdapEd's server can limit TLS to hybrid post-quantum key exchange; elsewhere the switch is unavailable.</remarks>
+    Task<OutboundTlsStatus> GetOutboundTlsStatus() => Task.FromResult(OutboundTlsStatus.NotAvailableHere);
+
+    /// <summary>Turns this session's "Require hybrid post-quantum TLS" switch on or off.</summary>
+    Task<OutboundTlsStatus> SetHybridPqcForSession(bool enable) => Task.FromResult(OutboundTlsStatus.NotAvailableHere);
+
     Task ClearAiaCache(string url);
 
     Task ClearCrlCache(string url);
