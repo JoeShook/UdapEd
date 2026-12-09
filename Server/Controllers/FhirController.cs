@@ -531,7 +531,7 @@ public class FhirBaseController<T> : ControllerBase
 
         return new HttpClient(new CustomDecompressionHandler(services.GetRequiredService<IFhirClientOptionsProvider>(), accessor)
         {
-            InnerHandler = new RequestCaptureHandler(accessor) { InnerHandler = new HttpClientHandler() }
+            InnerHandler = new RequestCaptureHandler(accessor) { InnerHandler = OutboundTls.Apply(new HttpClientHandler()) }
         });
     }
 

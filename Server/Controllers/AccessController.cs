@@ -48,7 +48,7 @@ public class AccessController : Controller
         [FromQuery] AuthorizeHttpMethod method,
         CancellationToken token)
     {
-        var handler = new HttpClientHandler() { AllowAutoRedirect = false };
+        var handler = OutboundTls.Apply(new HttpClientHandler() { AllowAutoRedirect = false });
         var httpClient = new HttpClient(handler);
 
         var response = await httpClient

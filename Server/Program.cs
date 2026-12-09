@@ -20,6 +20,7 @@ using Udap.CdsHooks.Model;
 using Udap.Client;
 using Udap.Client.Configuration;
 using Udap.Common.Certificates;
+using UdapEd.Server;
 using UdapEd.Server.Extensions;
 using UdapEd.Server.Rest;
 using UdapEd.Server.Services.Authentication;
@@ -49,6 +50,13 @@ builder.Host.UseSerilog((ctx, lc) => lc
 
 // Mount Cloud Secrets
 builder.Configuration.AddJsonFile("/secret/udapEdAppsettings", true, false);
+
+// Outbound TLS ("Tls" settings): TLS 1.3 only, or hybrid post-quantum key exchange only. Verify stops startup when
+// hybrid PQC is required but this runtime can't enforce it. Handlers created by hand go through OutboundTls.Apply too.
+OutboundTls.Configure(builder.Configuration.GetSection("Tls").Get<OutboundTlsOptions>() ?? new OutboundTlsOptions());
+Console.WriteLine(OutboundTls.Verify());
+builder.Services.ConfigureHttpClientDefaults(http =>
+    http.ConfigurePrimaryHttpMessageHandler((handler, _) => OutboundTls.Apply(handler)));
 
 builder.Services.AddSingleton<CrlCacheService>();
 
@@ -130,7 +138,7 @@ builder.Services.AddSingleton<CustomDecompressionHandler>(sp =>
     var handler = new CustomDecompressionHandler(
         sp.GetRequiredService<IFhirClientOptionsProvider>(),
         sp.GetRequiredService<IHttpContextAccessor>());
-    handler.InnerHandler = new HttpClientHandler();
+    handler.InnerHandler = OutboundTls.Apply(new HttpClientHandler());
     return handler;
 });
 
@@ -187,7 +195,7 @@ builder.Services.AddHttpClient<IServiceExchange, ServiceExchange>();
 builder.Services.AddTransient<FhirMTlsClientWithUrlProvider>(sp =>
 {
     var baeUrlProvider = sp.GetRequiredService<IBaseUrlProvider>();
-    var httpClientHandler = new HttpClientHandler();
+    var httpClientHandler = OutboundTls.Apply(new HttpClientHandler());
     var certificateProvider = sp.GetRequiredService<IClientCertificateProvider>();
     var certificate = certificateProvider.GetClientCertificate();
     var anchorCertificate = certificateProvider.GetAnchorCertificates();
@@ -228,10 +236,10 @@ var settings = new FhirClientSettings
 
 
 builder.Services.AddHttpClient("FhirTerminologyClient")
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler()
+    .ConfigurePrimaryHttpMessageHandler(() => OutboundTls.Apply(new HttpClientHandler()
     {
         AutomaticDecompression = DecompressionMethods.Deflate | DecompressionMethods.GZip
-    });
+    }));
 
 builder.Services.AddTransient(ctx => {
 

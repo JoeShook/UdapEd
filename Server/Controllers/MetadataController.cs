@@ -130,7 +130,7 @@ public class MetadataController : Controller
     {
         try
         {
-            using var httpClient = new HttpClient();
+            using var httpClient = new HttpClient(OutboundTls.Apply(new HttpClientHandler()));
             return Ok(await httpClient.GetFromJsonAsync<SmartMetadata>(metadataUrl, HttpContext.RequestAborted));
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or NotSupportedException)
