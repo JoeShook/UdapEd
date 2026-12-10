@@ -304,11 +304,26 @@ public partial class Directory
         BuildSearch();
     }
 
-    private T.Task<IEnumerable<string>> SearchParamNames(string? text, CancellationToken token) =>
-        T.Task.FromResult(_capabilities.SearchParamsFor(_fhirSearch.ResourceName)
-            .OrderByDescending(code => _capabilities.IsAdvertised("param", _fhirSearch.ResourceName, code))
-            .ThenBy(code => code, StringComparer.Ordinal)
-            .Where(code => string.IsNullOrWhiteSpace(text) || code.Contains(text, StringComparison.OrdinalIgnoreCase)));
+    /// <summary>
+    /// The resource's own parameters, then, once something is typed, chained ones such as practitioner.family
+    /// on PractitionerRole. Chains stay out of the unfiltered list, which they would make several times longer.
+    /// </summary>
+    private T.Task<IEnumerable<string>> SearchParamNames(string? text, CancellationToken token)
+    {
+        var resource = _fhirSearch.ResourceName;
+        var names = string.IsNullOrWhiteSpace(text)
+            ? Ordered(_capabilities.SearchParamsFor(resource))
+            : Ordered(_capabilities.SearchParamsFor(resource).Where(Matches))
+                .Concat(Ordered(_capabilities.ChainedParamsFor(resource).Where(Matches)));
+
+        return T.Task.FromResult(names);
+
+        bool Matches(string code) => code.Contains(text!, StringComparison.OrdinalIgnoreCase);
+
+        IEnumerable<string> Ordered(IEnumerable<string> codes) => codes
+            .OrderByDescending(code => _capabilities.IsAdvertised("param", resource, code))
+            .ThenBy(code => code, StringComparer.Ordinal);
+    }
 
     private void AddSearchParam()
     {
@@ -389,6 +404,48 @@ public partial class Directory
             .Concat(_fhirSearch.ResultCountPerPage > 0 ? [$"_count={_fhirSearch.ResultCountPerPage}"] : [])
             .ToList();
         _postSearchString = string.Join("\n", _postSearchParams);
+    }
+
+    /// <summary>
+    /// Reads the GET box back into the controls (directory, resource, parameter table, include pickers and page
+    /// size) so a typed or pasted query shows up in them. The box keeps the text as typed.
+    /// </summary>
+    private async T.Task QueryEdited()
+    {
+        var text = _searchString;
+        var parsed = DirectoryQuery.Parse(text);
+
+        if (parsed.BaseUrl != null && IsHttpAddress(parsed.BaseUrl)
+            && !string.Equals(parsed.BaseUrl, _fhirSearch.BaseUrl?.Trim().TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
+        {
+            _fhirSearch.BaseUrl = parsed.BaseUrl;
+            await LoadDirectoryCapabilities();
+        }
+
+        if (parsed.ResourceName != null)
+        {
+            _fhirSearch.ResourceName = parsed.ResourceName;
+        }
+
+        var parts = DirectoryQuery.Decompose(parsed.Query,
+            suffix => SearchModifierValueSet.SearchModifiers.Any(m => m.Value == suffix));
+
+        _fhirSearch.SearchParams = parts.Parameters
+            .Select((p, i) => new FhirSearchParam(p.Name,
+                SearchModifierValueSet.SearchModifiers.Find(m => m.Value == p.Modifier)?.Name ?? string.Empty,
+                p.Modifier, p.Value) { Id = i })
+            .ToList();
+        _fhirSearch.Includes = parts.Includes.Distinct().ToDictionary(i => i, _ => true);
+        _fhirSearch.RevIncludes = parts.RevIncludes.Distinct().ToDictionary(i => i, _ => true);
+
+        if (parts.Count is > 0)
+        {
+            _fhirSearch.ResultCountPerPage = parts.Count.Value;
+        }
+
+        // Rebuild the POST form from the controls, then put back the GET text as typed.
+        BuildSearch();
+        _searchString = text;
     }
 
     private void PageSizeChanged(int size)
@@ -581,13 +638,43 @@ public partial class Directory
         {
             { d => d.Resource, resource },
             { d => d.Resolve, ResolveReference },
-            { d => d.DisplayName, r => new DirectoryBundle(new Bundle(), null).DisplayName(r) }
+            { d => d.DisplayName, r => new DirectoryBundle(new Bundle(), null).DisplayName(r) },
+            { d => d.Capabilities, _capabilities },
+            { d => d.Search, SearchFromDialog }
         };
 
         await DialogService.ShowAsync<FhirResourceDialog>(null, parameters, new DialogOptions
         {
             MaxWidth = MaxWidth.Large, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true
         });
+    }
+
+    /// <summary>
+    /// Runs a search the resource viewer offers, such as the plans that use a network, against this directory.
+    /// </summary>
+    private async T.Task<DiscoveryResult> SearchFromDialog(string query)
+    {
+        var url = $"{_fhirSearch.BaseUrl.Trim().TrimEnd('/')}/{query}";
+
+        try
+        {
+            var result = await FhirService.Get(url);
+
+            if (result.Result is Bundle bundle)
+            {
+                return new DiscoveryResult(bundle, null);
+            }
+
+            var outcome = result.Result as OperationOutcome ?? result.OperationOutcome;
+            var diagnostics = outcome?.Issue.Select(i => i.Diagnostics ?? i.Details?.Text).FirstOrDefault(d => d != null);
+
+            return new DiscoveryResult(null,
+                $"The directory answered {(int?)result.HttpStatusCode}" + (diagnostics == null ? "." : $": {diagnostics}"));
+        }
+        catch (Exception ex)
+        {
+            return new DiscoveryResult(null, ex.Message);
+        }
     }
 
     private static Color VersionCheckColor(VersionCheck check) => check.State switch
@@ -738,7 +825,9 @@ public partial class Directory
         {
             { d => d.Resource, resource },
             { d => d.Resolve, ResolveReference },
-            { d => d.DisplayName, r => _fhirResults.Bundle?.DisplayName(r) ?? new DirectoryBundle(new Bundle(), null).DisplayName(r) }
+            { d => d.DisplayName, r => _fhirResults.Bundle?.DisplayName(r) ?? new DirectoryBundle(new Bundle(), null).DisplayName(r) },
+            { d => d.Capabilities, _capabilities },
+            { d => d.Search, SearchFromDialog }
         };
 
         await DialogService.ShowAsync<FhirResourceDialog>(null, parameters, new DialogOptions

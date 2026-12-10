@@ -87,6 +87,74 @@ public static class DirectoryQuery
         return string.Join('&', parts);
     }
 
+    /// <summary>A query taken apart: what the page's parameter table, include pickers and page size hold.</summary>
+    public sealed record Parts(
+        IReadOnlyList<(string Name, string? Modifier, string Value)> Parameters,
+        IReadOnlyList<string> Includes,
+        IReadOnlyList<string> RevIncludes,
+        int? Count);
+
+    /// <summary>
+    /// Takes a query string apart, the reverse of <see cref="Build"/>. A <c>name:suffix</c> key is split only when
+    /// <paramref name="isModifier"/> knows the suffix (<c>family:exact</c>); anything else after a colon stays in
+    /// the name, as a chained type does (<c>subject:Patient.name</c>).
+    /// </summary>
+    public static Parts Decompose(string? query, Func<string, bool> isModifier)
+    {
+        var parameters = new List<(string Name, string? Modifier, string Value)>();
+        var includes = new List<string>();
+        var revIncludes = new List<string>();
+        int? count = null;
+
+        foreach (var pair in (query ?? string.Empty).Trim().TrimStart('?')
+                     .Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var equals = pair.IndexOf('=');
+            var key = Unescape(equals >= 0 ? pair[..equals] : pair).Trim();
+            var value = equals >= 0 ? Unescape(pair[(equals + 1)..]) : string.Empty;
+
+            switch (key)
+            {
+                case "":
+                    continue;
+                case "_include":
+                    includes.Add(value);
+                    continue;
+                case "_revinclude":
+                    revIncludes.Add(value);
+                    continue;
+                case "_count" when int.TryParse(value, out var size):
+                    count = size;
+                    continue;
+            }
+
+            var colon = key.LastIndexOf(':');
+
+            if (colon > 0 && isModifier(key[(colon + 1)..]))
+            {
+                parameters.Add((key[..colon], key[(colon + 1)..], value));
+            }
+            else
+            {
+                parameters.Add((key, null, value));
+            }
+        }
+
+        return new Parts(parameters, includes, revIncludes, count);
+
+        static string Unescape(string text)
+        {
+            try
+            {
+                return Uri.UnescapeDataString(text);
+            }
+            catch (UriFormatException)
+            {
+                return text;
+            }
+        }
+    }
+
     public static string EscapeValue(string? value) =>
         Uri.EscapeDataString(value ?? string.Empty)
             .Replace("%7C", "|", StringComparison.OrdinalIgnoreCase)
