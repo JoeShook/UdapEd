@@ -109,6 +109,27 @@ public static partial class DirectoryRead
         return string.IsNullOrWhiteSpace(versionId) ? url : $"{url}/_history/{versionId.Trim()}";
     }
 
+    /// <summary>
+    /// The request for one resource plus what it references or what references it. A read returns the resource alone,
+    /// with nowhere to put more, so <c>_include</c> and <c>_revinclude</c> only work on a search; <c>_id</c> makes that
+    /// search match exactly the resource the read would return. A version read has no such search (<c>_id</c> matches
+    /// the current version), so a version, or no includes, gives the plain read.
+    /// </summary>
+    public static string Url(string baseUrl, string resourceName, string id, string? versionId,
+        IEnumerable<string>? includes, IEnumerable<string>? revIncludes)
+    {
+        var parameters = (includes ?? []).Select(include => $"_include={include}")
+            .Concat((revIncludes ?? []).Select(revInclude => $"_revinclude={revInclude}"))
+            .ToList();
+
+        return !string.IsNullOrWhiteSpace(versionId) || parameters.Count == 0
+            ? Url(baseUrl, resourceName, id, versionId)
+            : $"{baseUrl.Trim().TrimEnd('/')}/{resourceName}?_id={id}&{string.Join('&', parameters)}";
+    }
+
+    /// <summary>True when the URL is the search by <c>_id</c> that stands in for a read with includes.</summary>
+    public static bool IsSearchById(string url) => url.Contains("?_id=", StringComparison.Ordinal);
+
     /// <summary>The version an ETag names: <c>W/"3"</c> and <c>"3"</c> both give <c>3</c>.</summary>
     public static string? ETagVersion(string? etag)
     {

@@ -91,6 +91,8 @@ public partial class Directory
     /// <summary>The READ tab: an id, Type/id, Type/id/_history/vid or a full resource URL.</summary>
     private string? _readInput;
     private string? _readVersion;
+    private IReadOnlyCollection<string> _readIncludes = [];
+    private IReadOnlyCollection<string> _readRevIncludes = [];
     private int _requestTab;
     private const int ReadTabIndex = 2;
     /// <summary>The search a read replaced in the results card.</summary>
@@ -525,10 +527,18 @@ public partial class Directory
 
             return string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(resource)
                 ? null
-                : DirectoryRead.Url(baseUrl, resource, target.Id,
-                    target.VersionId ?? (string.IsNullOrWhiteSpace(_readVersion) ? null : _readVersion));
+                : DirectoryRead.Url(baseUrl, resource, target.Id, ReadVersion,
+                    _readIncludes.Intersect(_capabilities.IncludesFor(resource)),
+                    _readRevIncludes.Intersect(_capabilities.RevIncludesFor(resource)));
         }
     }
+
+    /// <summary>The resource type the READ tab names: from what was typed, else the page's Resource.</summary>
+    private string? ReadResourceName => DirectoryRead.Parse(_readInput)?.ResourceName ?? _fhirSearch.ResourceName;
+
+    /// <summary>The version to read: from what was typed (…/_history/2), else the Version box.</summary>
+    private string? ReadVersion =>
+        DirectoryRead.Parse(_readInput)?.VersionId ?? (string.IsNullOrWhiteSpace(_readVersion) ? null : _readVersion.Trim());
 
     private string ReadPreview =>
         ReadUrl is { } url ? $"GET {url}" : $"GET {_fhirSearch.BaseUrl}/{_fhirSearch.ResourceName}/{{id}}";
@@ -542,6 +552,12 @@ public partial class Directory
             return;
         }
 
+        if (DirectoryRead.IsSearchById(url))
+        {
+            await RunSearch($"GET {url}", () => FhirService.SearchGet(url), ReadResourceName);
+            return;
+        }
+
         await RunRead(url);
     }
 
@@ -550,6 +566,8 @@ public partial class Directory
     {
         _readInput = reference;
         _readVersion = null;
+        _readIncludes = [];
+        _readRevIncludes = [];
         _requestTab = ReadTabIndex;
         await ReadById();
     }
@@ -687,12 +705,17 @@ public partial class Directory
     /// <summary>Follows a Bundle paging link (next, previous, first) exactly as the server gave it.</summary>
     private T.Task GoToPage(string url) => RunSearch($"GET {url}", () => FhirService.SearchGet(url));
 
-    private async T.Task RunSearch(string request, Func<T.Task<FhirResultModel<Bundle>>> search)
+    /// <param name="request">The request line shown above the results.</param>
+    /// <param name="search">Runs the search.</param>
+    /// <param name="resourceName">
+    /// The type searched, when it isn't the page's Resource: the READ tab's search by _id reads whatever type was typed.
+    /// </param>
+    private async T.Task RunSearch(string request, Func<T.Task<FhirResultModel<Bundle>>> search, string? resourceName = null)
     {
         _searchSnapshot = null;
         _isSearching = true;
         _lastRequest = request;
-        _fhirResults = new FhirResults();
+        _fhirResults = new FhirResults { ResourceName = resourceName ?? _fhirSearch.ResourceName };
         _outComeMessage = null;
         _outComeSeverity = Severity.Error;
         StateHasChanged();
@@ -766,7 +789,7 @@ public partial class Directory
 
         _fhirResults.RawFhir = await new FhirJsonSerializer(new SerializerSettings { Pretty = true })
             .SerializeToStringAsync(result.Result);
-        var bundle = new DirectoryBundle(result.Result, _fhirSearch.ResourceName);
+        var bundle = new DirectoryBundle(result.Result, _fhirResults.ResourceName ?? _fhirSearch.ResourceName);
         _fhirResults.Bundle = bundle;
 
         foreach (var match in bundle.Matches)
@@ -1172,6 +1195,8 @@ public partial class Directory
         public Resource? ReadResource { get; set; }
         /// <summary>The read's ETag against the resource's meta.versionId.</summary>
         public VersionCheck? VersionCheck { get; set; }
+        /// <summary>The type these results are for; a search by _id from the READ tab may differ from the page's Resource.</summary>
+        public string? ResourceName { get; set; }
         /// <summary>What a strict FHIR JSON parse found wrong with the read's body.</summary>
         public List<string>? JsonIssues { get; set; }
         public string? RawFhir { get; set; }
