@@ -167,7 +167,31 @@ public class DirectorySearchTests
         var directory = new DirectoryBundle(bundle, "PractitionerRole");
 
         directory.RelatedTo(directory.Matches.Single()).Select(r => (r.Relation, r.Resource.Id))
-            .ShouldBe([("network-reference", "Network1")]);
+            .ShouldBe([("network", "Network1")]);
+        directory.NetworksNotIncluded(directory.Matches.Single()).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ListsTheNetworksTheDirectoryDidNotInclude()
+    {
+        // The CMS NPD ignores _include=PractitionerRole:network: the role names OR PPO, the Bundle doesn't carry it.
+        var bundle = new Bundle { Type = Bundle.BundleType.Searchset };
+        var role = new PractitionerRole { Id = "role1", Practitioner = new ResourceReference("Practitioner/p1") };
+        role.Extension.Add(new Extension("http://hl7.org/fhir/us/ndh/StructureDefinition/base-ext-network-reference",
+            new ResourceReference("Organization/orppo")));
+        var newPatients = new Extension { Url = "http://hl7.org/fhir/us/ndh/StructureDefinition/base-ext-newpatients" };
+        newPatients.Extension.Add(new Extension("acceptingPatients", new CodeableConcept { Text = "yes" }));
+        newPatients.Extension.Add(new Extension("fromNetwork", new ResourceReference("Organization/orppo")));
+        role.Extension.Add(newPatients);
+        bundle.Entry.Add(Match(role));
+
+        var directory = new DirectoryBundle(bundle, "PractitionerRole");
+
+        directory.NetworksNotIncluded(directory.Matches.Single()).ShouldBe(
+        [
+            (DirectoryBundle.NetworkLabel, "Organization/orppo"),
+            (DirectoryBundle.NewPatientsLabel, "Organization/orppo")
+        ]);
     }
 
     [Fact]
@@ -368,6 +392,55 @@ public class DirectorySearchTests
         // CMS scans for this one: 8 s bare, 47 s with includes, for nothing. It goes bare.
         discoveries.Single(d => d.Param == "new-patient-from-network").Query.ShouldBe(
             "PractitionerRole?new-patient-from-network=Organization/6ca310ba&_count=50");
+    }
+
+    [Fact]
+    public void NarrowsOrDropsTheNetworkSearchesTheCmsDirectoryRefusesOnTheirOwn()
+    {
+        // The CMS NPD answers 400 "requires a co-selective parameter" to PractitionerRole?network and
+        // HealthcareService?network. organization:missing=true is accepted, and means the network-only roles.
+        var network = new Organization { Id = "6ca310ba", Name = "OR PPO", Type = [new CodeableConcept { Text = "ntwk" }] };
+        var practitionerRole = Resource("PractitionerRole", "practitioner", "organization", "network");
+        practitionerRole.SearchInclude = ["PractitionerRole:practitioner", "PractitionerRole:organization"];
+        var directory = new CapabilityStatement
+        {
+            Rest =
+            [
+                new CapabilityStatement.RestComponent
+                {
+                    Resource =
+                    [
+                        Resource("Organization", "name"),
+                        Resource("InsurancePlan", "network"),
+                        practitionerRole,
+                        Resource("HealthcareService", "network")
+                    ]
+                }
+            ]
+        };
+
+        var cms = DirectoryCapabilities.From(directory, "https://directory.cms.gov/fhir/metadata")
+            .MergedWith(new DirectoryCapabilities());
+        var discoveries = DirectoryGuide.Discoveries(network, cms);
+
+        var practitioners = discoveries.Single(d => d.Resource == "PractitionerRole");
+        practitioners.Label.ShouldBe("Practitioners in this network");
+        practitioners.Query.ShouldBe(
+            "PractitionerRole?network=Organization/6ca310ba&organization:missing=true&_count=50");
+        practitioners.Note.ShouldNotBeNull();
+        discoveries.ShouldNotContain(d => d.Resource == "HealthcareService");
+
+        // Another directory gets the plain searches, until it refuses one.
+        var other = DirectoryCapabilities.From(directory, "https://ndh.example/fhir/metadata").MergedWith(new DirectoryCapabilities());
+        DirectoryGuide.Discoveries(network, other).Single(d => d.Resource == "PractitionerRole").Query
+            .ShouldStartWith("PractitionerRole?network=Organization/6ca310ba&_include=");
+        DirectoryGuide.Discoveries(network, other).ShouldContain(d => d.Resource == "HealthcareService");
+
+        DirectoryCapabilities.IsCoSelectiveRefusal(
+            "The 'network' search parameter for HealthcareService requires a co-selective parameter (location, organization)")
+            .ShouldBeTrue();
+        other.MarkNeedsCoSelective("HealthcareService", "network");
+        DirectoryGuide.Discoveries(network, other).ShouldNotContain(d => d.Resource == "HealthcareService");
     }
 
     [Fact]

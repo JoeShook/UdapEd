@@ -68,6 +68,29 @@ public class DirectoryReadTests
         DirectoryRead.Url("https://d.example/fhir", "Endpoint", "e1", "3").ShouldBe("https://d.example/fhir/Endpoint/e1/_history/3");
     }
 
+    [Fact]
+    public void Read_With_Includes_Becomes_A_Search_By_Id()
+    {
+        // A read returns the resource alone; includes need a Bundle, so the same resource is asked for by _id.
+        var url = DirectoryRead.Url("https://d.example/fhir/", "Practitioner", "p1", null,
+            ["Practitioner:location"], ["PractitionerRole:practitioner"]);
+
+        url.ShouldBe("https://d.example/fhir/Practitioner?_id=p1&_include=Practitioner:location&_revinclude=PractitionerRole:practitioner");
+        DirectoryRead.IsSearchById(url).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Read_Without_Includes_Or_With_A_Version_Stays_A_Read()
+    {
+        var plain = DirectoryRead.Url("https://d.example/fhir", "Practitioner", "p1", null, [], []);
+        plain.ShouldBe("https://d.example/fhir/Practitioner/p1");
+        DirectoryRead.IsSearchById(plain).ShouldBeFalse();
+
+        // _id finds only the current version, so a version read can't carry includes.
+        DirectoryRead.Url("https://d.example/fhir", "Practitioner", "p1", "2", [], ["PractitionerRole:practitioner"])
+            .ShouldBe("https://d.example/fhir/Practitioner/p1/_history/2");
+    }
+
     [Theory]
     [InlineData("W/\"3\"", "3")]
     [InlineData("\"3\"", "3")]

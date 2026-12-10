@@ -91,6 +91,8 @@ public partial class Directory
     /// <summary>The READ tab: an id, Type/id, Type/id/_history/vid or a full resource URL.</summary>
     private string? _readInput;
     private string? _readVersion;
+    private IReadOnlyCollection<string> _readIncludes = [];
+    private IReadOnlyCollection<string> _readRevIncludes = [];
     private int _requestTab;
     private const int ReadTabIndex = 2;
     /// <summary>The search a read replaced in the results card.</summary>
@@ -525,10 +527,18 @@ public partial class Directory
 
             return string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(resource)
                 ? null
-                : DirectoryRead.Url(baseUrl, resource, target.Id,
-                    target.VersionId ?? (string.IsNullOrWhiteSpace(_readVersion) ? null : _readVersion));
+                : DirectoryRead.Url(baseUrl, resource, target.Id, ReadVersion,
+                    _readIncludes.Intersect(_capabilities.IncludesFor(resource)),
+                    _readRevIncludes.Intersect(_capabilities.RevIncludesFor(resource)));
         }
     }
+
+    /// <summary>The resource type the READ tab names: from what was typed, else the page's Resource.</summary>
+    private string? ReadResourceName => DirectoryRead.Parse(_readInput)?.ResourceName ?? _fhirSearch.ResourceName;
+
+    /// <summary>The version to read: from what was typed (…/_history/2), else the Version box.</summary>
+    private string? ReadVersion =>
+        DirectoryRead.Parse(_readInput)?.VersionId ?? (string.IsNullOrWhiteSpace(_readVersion) ? null : _readVersion.Trim());
 
     private string ReadPreview =>
         ReadUrl is { } url ? $"GET {url}" : $"GET {_fhirSearch.BaseUrl}/{_fhirSearch.ResourceName}/{{id}}";
@@ -542,6 +552,12 @@ public partial class Directory
             return;
         }
 
+        if (DirectoryRead.IsSearchById(url))
+        {
+            await RunSearch($"GET {url}", () => FhirService.SearchGet(url), ReadResourceName);
+            return;
+        }
+
         await RunRead(url);
     }
 
@@ -550,6 +566,8 @@ public partial class Directory
     {
         _readInput = reference;
         _readVersion = null;
+        _readIncludes = [];
+        _readRevIncludes = [];
         _requestTab = ReadTabIndex;
         await ReadById();
     }
@@ -658,14 +676,16 @@ public partial class Directory
 
         try
         {
-            var result = await FhirService.Get(url);
+            // The search path, not the generic GET: the GET re-encodes the query, and the CMS NPD refuses
+            // organization%3Amissing where it accepts organization:missing.
+            var result = await FhirService.SearchGet(url);
 
-            if (result.Result is Bundle bundle)
+            if (result.Result is { } bundle)
             {
                 return new DiscoveryResult(bundle, null);
             }
 
-            var outcome = result.Result as OperationOutcome ?? result.OperationOutcome;
+            var outcome = result.OperationOutcome;
             var diagnostics = outcome?.Issue.Select(i => i.Diagnostics ?? i.Details?.Text).FirstOrDefault(d => d != null);
 
             return new DiscoveryResult(null,
@@ -687,12 +707,17 @@ public partial class Directory
     /// <summary>Follows a Bundle paging link (next, previous, first) exactly as the server gave it.</summary>
     private T.Task GoToPage(string url) => RunSearch($"GET {url}", () => FhirService.SearchGet(url));
 
-    private async T.Task RunSearch(string request, Func<T.Task<FhirResultModel<Bundle>>> search)
+    /// <param name="request">The request line shown above the results.</param>
+    /// <param name="search">Runs the search.</param>
+    /// <param name="resourceName">
+    /// The type searched, when it isn't the page's Resource: the READ tab's search by _id reads whatever type was typed.
+    /// </param>
+    private async T.Task RunSearch(string request, Func<T.Task<FhirResultModel<Bundle>>> search, string? resourceName = null)
     {
         _searchSnapshot = null;
         _isSearching = true;
         _lastRequest = request;
-        _fhirResults = new FhirResults();
+        _fhirResults = new FhirResults { ResourceName = resourceName ?? _fhirSearch.ResourceName };
         _outComeMessage = null;
         _outComeSeverity = Severity.Error;
         StateHasChanged();
@@ -711,7 +736,7 @@ public partial class Directory
         }
 
         StateHasChanged();
-        await AugmentHandler();
+        await T.Task.WhenAll(ResolveNetworkNames(), AugmentHandler());
     }
 
     private async T.Task SearchHandler(FhirResultModel<Bundle> result)
@@ -766,7 +791,7 @@ public partial class Directory
 
         _fhirResults.RawFhir = await new FhirJsonSerializer(new SerializerSettings { Pretty = true })
             .SerializeToStringAsync(result.Result);
-        var bundle = new DirectoryBundle(result.Result, _fhirSearch.ResourceName);
+        var bundle = new DirectoryBundle(result.Result, _fhirResults.ResourceName ?? _fhirSearch.ResourceName);
         _fhirResults.Bundle = bundle;
 
         foreach (var match in bundle.Matches)
@@ -801,12 +826,96 @@ public partial class Directory
                 type: RelatedType, isLoading: false, detail: relation));
         }
 
+        // Networks the directory left out of the Bundle: shown by reference now, named by ResolveNetworkNames.
+        var networkOnly = match is PractitionerRole role && DirectoryGuide.IsNetworkOnlyRole(role);
+
+        foreach (var (relation, reference) in bundle.NetworksNotIncluded(match))
+        {
+            var item = new TreeItemData(reference, reference, reference, type: RelatedType, isLoading: true, detail: relation);
+            children.Add(item);
+
+            if (networkOnly && relation == DirectoryBundle.NetworkLabel)
+            {
+                _fhirResults.NetworkOnlyRoles.Add((node.Value!, reference));
+            }
+        }
+
         if (children.Count > 0)
         {
             node.Children = children;
         }
 
         return node;
+    }
+
+    /// <summary>The most networks read by name after one search; a page of roles usually names only a few.</summary>
+    private const int MaxNetworkNames = 20;
+
+    /// <summary>
+    /// Names the network rows: the CMS NPD ignores _include=PractitionerRole:network, so each network the page
+    /// names is read once. A role that records only network membership is then titled with its network.
+    /// </summary>
+    private async T.Task ResolveNetworkNames()
+    {
+        var results = _fhirResults;
+        var rows = Flatten(results.TreeViewStore)
+            .Select(item => item.Value)
+            .OfType<FhirHierarchyEntry>()
+            .Where(entry => entry is { Type: RelatedType, IsLoading: true })
+            .GroupBy(entry => entry.ResourceReference)
+            .ToList();
+
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        using var throttle = new SemaphoreSlim(MaxConcurrentProbes);
+
+        await T.Task.WhenAll(rows.Take(MaxNetworkNames).Select(async group =>
+        {
+            await throttle.WaitAsync();
+            try
+            {
+                if (await ResolveReference(group.Key) is Organization { Name: { Length: > 0 } name })
+                {
+                    names[group.Key] = name;
+                }
+            }
+            catch
+            {
+                // A network that can't be read keeps its reference as its name.
+            }
+            finally
+            {
+                throttle.Release();
+            }
+        }));
+
+        if (!ReferenceEquals(results, _fhirResults))
+        {
+            return;
+        }
+
+        foreach (var group in rows)
+        {
+            foreach (var entry in group)
+            {
+                entry.Name = names.GetValueOrDefault(group.Key, group.Key);
+                entry.IsLoading = false;
+            }
+        }
+
+        foreach (var (role, network) in results.NetworkOnlyRoles)
+        {
+            if (names.TryGetValue(network, out var name))
+            {
+                role.Name = $"{role.Name} · in network {name}";
+            }
+        }
+
+        StateHasChanged();
     }
 
     /// <summary>Opens a result in the resource viewer, which follows further references the same way.</summary>
@@ -1172,6 +1281,10 @@ public partial class Directory
         public Resource? ReadResource { get; set; }
         /// <summary>The read's ETag against the resource's meta.versionId.</summary>
         public VersionCheck? VersionCheck { get; set; }
+        /// <summary>The type these results are for; a search by _id from the READ tab may differ from the page's Resource.</summary>
+        public string? ResourceName { get; set; }
+        /// <summary>Roles that record only network membership, with their network: titled with its name once read.</summary>
+        public List<(FhirHierarchyEntry Role, string Network)> NetworkOnlyRoles { get; } = [];
         /// <summary>What a strict FHIR JSON parse found wrong with the read's body.</summary>
         public List<string>? JsonIssues { get; set; }
         public string? RawFhir { get; set; }

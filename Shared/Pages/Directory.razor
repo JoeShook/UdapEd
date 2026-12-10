@@ -274,6 +274,45 @@
                                                       Label="Version (optional)" Style="max-width: 160px;"
                                                       HelperText="Reads _history/{vid}" data-testid="directory-read-version" />
                                     </MudStack>
+                                    <MudStack Row="true" AlignItems="AlignItems.Start" Spacing="2" Class="mt-2">
+                                        <MudSelect T="string" MultiSelection="true" Dense="true" Clearable="true"
+                                                   Label="Includes (_include)" Class="flex-grow-1"
+                                                   SelectedValues="_readIncludes"
+                                                   SelectedValuesChanged="@((IReadOnlyCollection<string?> values) => _readIncludes = values.OfType<string>().ToList())"
+                                                   Disabled="@(ReadVersion != null || !_capabilities.IncludesFor(ReadResourceName).Any())"
+                                                   HelperText="What this resource references"
+                                                   data-testid="directory-read-includes">
+                                            @foreach (var include in _capabilities.IncludesFor(ReadResourceName))
+                                            {
+                                                <MudSelectItem T="string" Value="@include">@include</MudSelectItem>
+                                            }
+                                        </MudSelect>
+                                        <MudSelect T="string" MultiSelection="true" Dense="true" Clearable="true"
+                                                   Label="Reverse includes (_revinclude)" Class="flex-grow-1"
+                                                   SelectedValues="_readRevIncludes"
+                                                   SelectedValuesChanged="@((IReadOnlyCollection<string?> values) => _readRevIncludes = values.OfType<string>().ToList())"
+                                                   Disabled="@(ReadVersion != null || !_capabilities.RevIncludesFor(ReadResourceName).Any())"
+                                                   HelperText="What references this resource"
+                                                   data-testid="directory-read-revincludes">
+                                            @foreach (var revInclude in _capabilities.RevIncludesFor(ReadResourceName))
+                                            {
+                                                <MudSelectItem T="string" Value="@revInclude">@revInclude</MudSelectItem>
+                                            }
+                                        </MudSelect>
+                                    </MudStack>
+                                    @if (ReadVersion != null && (_readIncludes.Any() || _readRevIncludes.Any()))
+                                    {
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1" data-testid="directory-read-mode">
+                                            A version read returns that version alone: _id searches only find the current version, so the includes are left out.
+                                        </MudText>
+                                    }
+                                    else if (ReadUrl is { } readUrl && DirectoryRead.IsSearchById(readUrl))
+                                    {
+                                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1" data-testid="directory-read-mode">
+                                            Search by _id: a read returns the resource alone, so with includes this asks for the same resource as a search,
+                                            and the results are a Bundle with it as the match and the rest as includes. There's no ETag on a search.
+                                        </MudText>
+                                    }
                                 </MudCardContent>
                                 <MudCardActions>
                                     <MudButton Color="Color.Primary"
@@ -419,7 +458,7 @@
                             <MudTabs>
                                 <MudTabPanel Text="Results">
                                     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="mt-2">
-                                        <MudText Typo="Typo.h6" Color="Color.Primary">@_fhirSearch.ResourceName</MudText>
+                                        <MudText Typo="Typo.h6" Color="Color.Primary">@(_fhirResults.ResourceName ?? _fhirSearch.ResourceName)</MudText>
                                         <MudText Typo="Typo.body2" Class="mud-text-secondary" data-testid="directory-summary">@_fhirResults.Summary</MudText>
                                         <MudSpacer />
                                         @if (_fhirResults.Bundle?.FirstUrl is { } first && _fhirResults.Bundle.PreviousUrl != null)
@@ -473,9 +512,18 @@
                                                             case RelatedType:
                                                                 <MudIcon Icon="@Icons.Material.Outlined.Link" Size="Size.Small" />
                                                                 <MudText Typo="Typo.body2">@presenter.Detail:</MudText>
-                                                                <MudLink Typo="Typo.body2" OnClick="@(() => OpenResource(presenter.ResourceReference))"
-                                                                         title="Open this resource">@presenter.Name</MudLink>
-                                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@presenter.ResourceReference</MudText>
+                                                                @if (presenter.IsLoading)
+                                                                {
+                                                                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Style="width: 14px; height: 14px;" />
+                                                                    <MudLink Typo="Typo.body2" OnClick="@(() => OpenResource(presenter.ResourceReference))"
+                                                                             title="Not in these results: reading its name from the directory">@presenter.ResourceReference</MudLink>
+                                                                }
+                                                                else
+                                                                {
+                                                                    <MudLink Typo="Typo.body2" OnClick="@(() => OpenResource(presenter.ResourceReference))"
+                                                                             title="Open this resource" data-testid="directory-related">@presenter.Name</MudLink>
+                                                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@presenter.ResourceReference</MudText>
+                                                                }
                                                                 break;
 
                                                             case UnresolvedType:

@@ -142,6 +142,20 @@ public sealed class DirectoryBundle
         }
     }
 
+    /// <summary>
+    /// Networks a match points to that aren't in the Bundle. NDH carries them in extensions
+    /// (<c>base-ext-network-reference</c>, and <c>fromNetwork</c> inside <c>base-ext-newpatients</c>), and the
+    /// CMS NPD ignores <c>_include=PractitionerRole:network</c>, so they're read one by one to be named.
+    /// </summary>
+    public IEnumerable<(string Relation, string Reference)> NetworksNotIncluded(Resource match) =>
+        References(match)
+            .Where(r => r.Path is NetworkLabel or NewPatientsLabel && Resolve(r.Reference) == null)
+            .DistinctBy(r => (r.Path, r.Reference));
+
+    /// <summary>How the network extensions are labelled on result rows.</summary>
+    public const string NetworkLabel = "network";
+    public const string NewPatientsLabel = "new patients from network";
+
     public string DisplayName(Resource resource)
     {
         var name = resource switch
@@ -195,7 +209,7 @@ public sealed class DirectoryBundle
         foreach (var child in node.NamedChildren)
         {
             var label = child.Value is Extension extension
-                ? extension.Url?.Split('/').LastOrDefault()?.Replace("base-ext-", string.Empty) ?? child.ElementName
+                ? ExtensionLabel(extension.Url) ?? child.ElementName
                 : path ?? child.ElementName;
 
             switch (child.Value)
@@ -215,6 +229,19 @@ public sealed class DirectoryBundle
             }
         }
     }
+
+    /// <summary>
+    /// A row label for a reference inside an extension: its name without NDH's prefix, and the two network
+    /// extensions in plain words.
+    /// </summary>
+    private static string? ExtensionLabel(string? url) =>
+        url?.Split('/').LastOrDefault()?.Replace("base-ext-", string.Empty) switch
+        {
+            null => null,
+            "network-reference" => NetworkLabel,
+            "fromNetwork" => NewPatientsLabel,
+            var name => name
+        };
 
     private static bool SameReference(string? reference, string relative) =>
         reference != null && (reference == relative || RelativeReference(reference) == relative);

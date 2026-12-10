@@ -37,6 +37,25 @@ public sealed class DirectoryCapabilities
     private readonly HashSet<string> _advertised = new(StringComparer.Ordinal);
 
     /// <summary>
+    /// Searches this directory refuses on their own ("requires a co-selective parameter"), keyed "resource.param".
+    /// A CapabilityStatement can't say so; they're known for the CMS NPD and learned from a 400 for others.
+    /// </summary>
+    private readonly HashSet<string> _needsCoSelective = new(StringComparer.Ordinal);
+
+    /// <summary>What the CMS NPD answers 400 to without a second parameter (measured 2026-12-10).</summary>
+    private static readonly string[] CmsNeedsCoSelective = ["PractitionerRole.network", "HealthcareService.network"];
+
+    /// <summary>True when the directory refuses this reference search unless another parameter narrows it.</summary>
+    public bool NeedsCoSelective(string resource, string param) => _needsCoSelective.Contains($"{resource}.{param}");
+
+    /// <summary>Records a search the directory refused on its own, so it isn't offered bare again.</summary>
+    public void MarkNeedsCoSelective(string resource, string param) => _needsCoSelective.Add($"{resource}.{param}");
+
+    /// <summary>The 400 a directory gives for a search that needs a second parameter: the CMS NPD's wording.</summary>
+    public static bool IsCoSelectiveRefusal(string? error) =>
+        error?.Contains("co-selective parameter", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>
     /// Reference parameters the NDH IG adds to the base FHIR spec, with the resource each one points to.
     /// </summary>
     private static readonly Dictionary<(string Resource, string Param), string> NdhReferenceTargets = new()
@@ -142,6 +161,11 @@ public sealed class DirectoryCapabilities
     {
         var capabilities = new DirectoryCapabilities { Source = source };
 
+        if (source.Contains("directory.cms.gov", StringComparison.OrdinalIgnoreCase))
+        {
+            capabilities._needsCoSelective.UnionWith(CmsNeedsCoSelective);
+        }
+
         foreach (var resource in capabilityStatement.Rest.SelectMany(r => r.Resource))
         {
             if (string.IsNullOrEmpty(resource.Type))
@@ -180,6 +204,7 @@ public sealed class DirectoryCapabilities
     public DirectoryCapabilities MergedWith(DirectoryCapabilities fallback)
     {
         var merged = new DirectoryCapabilities { Source = Source };
+        merged._needsCoSelective.UnionWith(_needsCoSelective);
 
         foreach (var resource in Resources)
         {
