@@ -4,6 +4,7 @@
 *@
 @using Hl7.Fhir.Model
 @using Hl7.Fhir.Serialization
+@using UdapEd.Shared.Search
 @using Task = System.Threading.Tasks.Task
 
 <MudDialog>
@@ -25,6 +26,16 @@
         <MudTabs Elevation="0" KeepPanelsAlive="false" PanelClass="pt-3">
             <MudTabPanel Text="Resource">
                 <div style="max-height: 65vh; overflow: auto;" data-testid="resource-view">
+                    @if (DirectoryGuide.Explain(Current) is { } explanation)
+                    {
+                        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3" data-testid="resource-explanation">
+                            @if (explanation.KeyFact != null)
+                            {
+                                <div class="mb-1" style="font-weight: 600;" data-testid="resource-key-fact">@explanation.KeyFact</div>
+                            }
+                            <div>@explanation.Text</div>
+                        </MudAlert>
+                    }
                     @if (Current.Meta is { } meta)
                     {
                         <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
@@ -39,6 +50,38 @@
                         </MudText>
                     }
                     @Elements(Current, topLevel: true)
+                    @if (Search != null && Capabilities != null
+                         && DirectoryGuide.Discoveries(Current, Capabilities) is { Count: > 0 } discoveries)
+                    {
+                        <MudText Typo="Typo.subtitle2" Class="mt-4">Explore from here</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+                            What refers to this @Current.TypeName, using the reference searches the directory supports.
+                        </MudText>
+                        <div data-testid="resource-discoveries">
+                            @foreach (var discovery in discoveries.Take(_showAllDiscoveries ? int.MaxValue : TopDiscoveries))
+                            {
+                                <div class="mb-1">
+                                    <MudLink OnClick="@(() => Discover(discovery))" Typo="Typo.body2"
+                                             Color="@(discovery.Advertised ? Color.Primary : Color.Default)"
+                                             title="@discovery.Query" data-testid="resource-discovery">@discovery.Label</MudLink>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary ml-2" Inline="true">
+                                        @discovery.Query.Split('&')[0]@(discovery.Advertised ? null : " · not in this directory's CapabilityStatement")
+                                    </MudText>
+                                    @if (_discovery == discovery)
+                                    {
+                                        @DiscoveryResults()
+                                    }
+                                </div>
+                            }
+                            @if (discoveries.Count > TopDiscoveries)
+                            {
+                                <MudLink OnClick="@(() => _showAllDiscoveries = !_showAllDiscoveries)" Typo="Typo.caption"
+                                         data-testid="resource-discoveries-more">
+                                    @(_showAllDiscoveries ? "Fewer searches" : $"More searches ({discoveries.Count - TopDiscoveries})")
+                                </MudLink>
+                            }
+                        </div>
+                    }
                 </div>
             </MudTabPanel>
             <MudTabPanel Text="JSON">
@@ -63,8 +106,35 @@
     /// <summary>Display name for a resource; the dialog falls back to the resource id.</summary>
     [Parameter] public Func<Resource, string?>? DisplayName { get; set; }
 
+    /// <summary>The directory's parameters and includes, for the "Explore from here" searches.</summary>
+    [Parameter] public DirectoryCapabilities? Capabilities { get; set; }
+
+    /// <summary>Runs a relative search (InsurancePlan?network=Organization/x) against the directory.</summary>
+    [Parameter] public Func<string, Task<DiscoveryResult>>? Search { get; set; }
+
     private readonly List<Resource> _trail = [];
     private string? _error;
+
+    private Discovery? _discovery;
+    private DirectoryBundle? _discoveryResults;
+    private string? _discoveryError;
+    private bool _discovering;
+    private bool _showAllDiscoveries;
+
+    /// <summary>How long the open search has been running, or took; some directories take seconds on searches they don't index.</summary>
+    private readonly System.Diagnostics.Stopwatch _discoveryClock = new();
+
+    /// <summary>Answers slower than this say how long they took, so a slow empty result doesn't read as a broken one.</summary>
+    private static readonly TimeSpan SlowAnswer = TimeSpan.FromSeconds(3);
+
+    /// <summary>The searches shown before "More searches"; the guide ranks the useful ones first.</summary>
+    private const int TopDiscoveries = 4;
+
+    /// <summary>
+    /// Names of organizations the results point to but the directory didn't include, read one by one (the CMS NPD
+    /// ignores _include=InsurancePlan:owned-by).
+    /// </summary>
+    private readonly Dictionary<string, string> _resolvedNames = new(StringComparer.Ordinal);
 
     private Resource Current => _trail.Count > 0 ? _trail[^1] : Resource;
 
@@ -84,8 +154,250 @@
         {
             _trail.RemoveAt(_trail.Count - 1);
             _error = null;
+            CloseDiscovery();
         }
     }
+
+    /// <summary>Opens a discovery result in the viewer, on top of the trail.</summary>
+    private void Open(Resource resource)
+    {
+        _error = null;
+        CloseDiscovery();
+        _trail.Add(resource);
+    }
+
+    /// <summary>
+    /// Opens a discovery result. An affiliation opens the organization on its other side (the member of a network,
+    /// the network a practice belongs to), which is what the result is named after; the link itself is one Back away
+    /// from being found again.
+    /// </summary>
+    private async Task OpenResult(DirectoryBundle results, Resource match)
+    {
+        if (match is OrganizationAffiliation affiliation)
+        {
+            var other = OtherSide(affiliation);
+
+            if (other != null)
+            {
+                if (results.Resolve(other) is { } inBundle)
+                {
+                    Open(inBundle);
+                    return;
+                }
+
+                await Follow(other);
+
+                if (_error == null)
+                {
+                    return;
+                }
+            }
+        }
+
+        Open(match);
+    }
+
+    private void CloseDiscovery()
+    {
+        _discovery = null;
+        _discoveryResults = null;
+        _discoveryError = null;
+        _discovering = false;
+        _discoveryClock.Reset();
+    }
+
+    /// <summary>Redraws the waiting line once a second while a search runs, so the elapsed time counts up.</summary>
+    private async Task TickWhileDiscovering(Discovery discovery)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+
+        while (await timer.WaitForNextTickAsync() && _discovering && _discovery == discovery)
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private string Seconds => $"{_discoveryClock.Elapsed.TotalSeconds:0} s";
+
+    /// <summary>Runs a discovery search, or folds it away when it is the one already open.</summary>
+    private async Task Discover(Discovery discovery)
+    {
+        if (_discovery == discovery)
+        {
+            CloseDiscovery();
+            return;
+        }
+
+        CloseDiscovery();
+        _discovery = discovery;
+        _discovering = true;
+        _discoveryClock.Restart();
+        StateHasChanged();
+        _ = TickWhileDiscovering(discovery);
+
+        try
+        {
+            var result = await Search!(discovery.Query);
+
+            if (_discovery != discovery)
+            {
+                return;
+            }
+
+            _discoveryClock.Stop();
+
+            _discoveryResults = result.Bundle == null ? null : new DirectoryBundle(result.Bundle, discovery.Resource);
+            _discoveryError = result.Error ?? (result.Bundle == null ? "The directory returned no results." : null);
+
+            if (_discoveryResults != null)
+            {
+                _discovering = false;
+                StateHasChanged();
+                await ResolveMissingNames(_discoveryResults);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (_discovery == discovery)
+            {
+                _discoveryClock.Stop();
+                _discoveryError = ex.Message;
+            }
+        }
+        finally
+        {
+            if (_discovery == discovery)
+            {
+                _discovering = false;
+            }
+        }
+    }
+
+    private RenderFragment DiscoveryResults() => __builder =>
+    {
+        <div class="ml-4 mt-1 mb-2" data-testid="resource-discovery-results">
+            @if (_discovering)
+            {
+                <MudProgressLinear Indeterminate="true" Size="Size.Small" Color="Color.Primary" />
+                <MudText Typo="Typo.caption" Class="mud-text-secondary" data-testid="resource-discovery-waiting">
+                    Waiting for the directory · @Seconds
+                </MudText>
+                <MudLink OnClick="CloseDiscovery" Typo="Typo.caption" Class="ml-2" data-testid="resource-discovery-stop">Stop waiting</MudLink>
+            }
+            else if (_discoveryError != null)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Warning">@_discoveryError@SlowNote()</MudText>
+            }
+            else if (_discoveryResults is { } results)
+            {
+                @if (results.Matches.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">None found.@SlowNote()</MudText>
+                }
+                else
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        @FoundText(results)
+                    </MudText>
+                    @foreach (var match in results.Matches)
+                    {
+                        <div>
+                            <MudLink OnClick="@(() => OpenResult(results, match))" Typo="Typo.body2" data-testid="resource-discovery-result">@ResultName(results, match)</MudLink>
+                            @if (ResultDetail(results, match) is { } detail)
+                            {
+                                <MudText Typo="Typo.caption" Class="mud-text-secondary ml-2" Inline="true">@detail</MudText>
+                            }
+                        </div>
+                    }
+                }
+            }
+        </div>
+    };
+
+    private string FoundText(DirectoryBundle results) => (results.Total, results.NextUrl) switch
+    {
+        ({ } total, not null) => $"{total} found, showing the first {results.Matches.Count}",
+        ({ } total, null) => $"{total} found",
+        (null, not null) => $"The first {results.Matches.Count}; the directory has more",
+        _ => $"{results.Matches.Count} found"
+    } + SlowNote();
+
+    /// <summary>" The directory took 11 s to answer." for a slow answer, so a slow empty result isn't mistaken for a hang.</summary>
+    private string SlowNote() =>
+        _discoveryClock.Elapsed >= SlowAnswer ? $" The directory took {Seconds} to answer." : string.Empty;
+
+    /// <summary>
+    /// The organization on the far side of an affiliation, seen from the resource being viewed: the member when
+    /// this is the network or parent, the network or parent when this is the member.
+    /// </summary>
+    private string? OtherSide(OrganizationAffiliation affiliation) =>
+        affiliation.Organization?.Reference == $"{Current.TypeName}/{Current.Id}"
+            ? affiliation.ParticipatingOrganization?.Reference
+            : affiliation.Organization?.Reference;
+
+    /// <summary>The organization a result needs a name for: a plan's insurer, an affiliation's other side.</summary>
+    private string? DetailReference(Resource match) => match switch
+    {
+        InsurancePlan plan when plan.OwnedBy?.Display == null => plan.OwnedBy?.Reference,
+        OrganizationAffiliation affiliation => OtherSide(affiliation),
+        _ => null
+    };
+
+    private string? OrganizationName(DirectoryBundle results, string? reference) =>
+        reference == null
+            ? null
+            : (results.Resolve(reference) as Organization)?.Name ?? _resolvedNames.GetValueOrDefault(reference);
+
+    /// <summary>A result's name; an affiliation is named after the organization on its other side.</summary>
+    private string ResultName(DirectoryBundle results, Resource match) =>
+        match is OrganizationAffiliation affiliation && OrganizationName(results, OtherSide(affiliation)) is { } name
+            ? name
+            : results.DisplayName(match);
+
+    /// <summary>Reads the few organizations the results name but the directory left out of the Bundle.</summary>
+    private async Task ResolveMissingNames(DirectoryBundle results)
+    {
+        if (Resolve == null)
+        {
+            return;
+        }
+
+        var missing = results.Matches
+            .Select(DetailReference)
+            .OfType<string>()
+            .Where(reference => results.Resolve(reference) == null && !_resolvedNames.ContainsKey(reference))
+            .Distinct()
+            .Take(10)
+            .ToList();
+
+        foreach (var reference in missing)
+        {
+            try
+            {
+                if (await Resolve(reference) is Organization organization && organization.Name != null)
+                {
+                    _resolvedNames[reference] = organization.Name;
+                    StateHasChanged();
+                }
+            }
+            catch
+            {
+                // The reference stays as the detail; the result itself is still there to open.
+            }
+        }
+    }
+
+    /// <summary>The second thing worth knowing about a result: a plan's insurer, what kind of link an affiliation is.</summary>
+    private string? ResultDetail(DirectoryBundle results, Resource match) => match switch
+    {
+        InsurancePlan { OwnedBy.Display: { } ownerDisplay } => ownerDisplay,
+        InsurancePlan plan => OrganizationName(results, plan.OwnedBy?.Reference) ?? plan.OwnedBy?.Reference,
+        OrganizationAffiliation affiliation =>
+            affiliation.Code.Select(c => c.Text ?? c.Coding.FirstOrDefault()?.Display ?? c.Coding.FirstOrDefault()?.Code)
+                .FirstOrDefault(t => !string.IsNullOrEmpty(t))
+            ?? (OrganizationName(results, OtherSide(affiliation)) == null ? OtherSide(affiliation) : null),
+        _ => $"{match.TypeName}/{match.Id}"
+    };
 
     private async Task Follow(string reference)
     {
@@ -108,6 +420,7 @@
             return;
         }
 
+        CloseDiscovery();
         _trail.Add(target);
     }
 

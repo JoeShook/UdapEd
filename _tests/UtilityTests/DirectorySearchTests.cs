@@ -246,6 +246,193 @@ public class DirectorySearchTests
     }
 
     [Fact]
+    public void OffersChainedParametersThroughEachReference()
+    {
+        // The CMS NPD answers PractitionerRole?practitioner.family=chowdhury&practitioner.given=mustaquim.
+        var directory = new CapabilityStatement
+        {
+            Rest =
+            [
+                new CapabilityStatement.RestComponent
+                {
+                    Resource =
+                    [
+                        Resource("PractitionerRole", "practitioner", "organization", "network", "specialty"),
+                        Resource("Practitioner", "_id", "family", "given"),
+                        Resource("Organization", "name")
+                    ]
+                }
+            ]
+        };
+
+        var capabilities = DirectoryCapabilities.From(directory, "cms").MergedWith(new DirectoryCapabilities());
+
+        capabilities.ChainedParamsFor("PractitionerRole").ShouldBe(
+        [
+            "practitioner.family", "practitioner.given", "organization.name", "network.name"
+        ]);
+        capabilities.ChainTarget("PractitionerRole", "practitioner").ShouldBe("Practitioner");
+        capabilities.ChainTarget("PractitionerRole", "network").ShouldBe("Organization");
+        capabilities.ChainTarget("PractitionerRole", "specialty").ShouldBeNull();
+        capabilities.IsAdvertised("param", "PractitionerRole", "practitioner.family").ShouldBeTrue();
+        capabilities.IsAdvertised("param", "PractitionerRole", "practitioner.birthdate").ShouldBeFalse();
+
+        // A resource the directory doesn't serve is no chain target: Location isn't listed here.
+        capabilities.ChainTarget("PractitionerRole", "location").ShouldBeNull();
+    }
+
+    [Fact]
+    public void FindsTheReferenceOnEachLineOfTheJson()
+    {
+        // A CMS NPD network-only PractitionerRole, pretty-printed the way the FHIR tab shows it.
+        var role = new PractitionerRole
+        {
+            Id = "3bec6313",
+            Extension =
+            [
+                new Extension("http://hl7.org/fhir/us/ndh/StructureDefinition/base-ext-network-reference",
+                    new ResourceReference("Organization/6ca310ba-aff2-4584-91d4-5f0bdd9367fa"))
+            ],
+            Practitioner = new ResourceReference("Practitioner/1033223656"),
+            Location = [new ResourceReference("#loc1")]
+        };
+        var json = new Hl7.Fhir.Serialization.FhirJsonSerializer(
+            new Hl7.Fhir.Serialization.SerializerSettings { Pretty = true }).SerializeToString(role);
+
+        var references = FhirJsonReferences.ByLine(json);
+
+        references.Values.ShouldBe(
+            ["Organization/6ca310ba-aff2-4584-91d4-5f0bdd9367fa", "Practitioner/1033223656"], ignoreOrder: true);
+        var lines = json.Split('\n');
+        references.ShouldAllBe(r => lines[r.Key - 1].Contains(r.Value));
+        FhirJsonReferences.ByLine(null).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ExplainsANetworkAndOffersThePlansThatUseIt()
+    {
+        // The CMS NPD's "OR PPO": type as text only, no partOf. Its meaning is in what points at it.
+        var network = new Organization
+        {
+            Id = "6ca310ba",
+            Name = "OR PPO",
+            Type = [new CodeableConcept { Text = "ntwk" }]
+        };
+        var insurancePlan = Resource("InsurancePlan", "name", "owned-by", "network");
+        insurancePlan.SearchInclude = ["InsurancePlan:owned-by"];
+        var practitionerRole = Resource("PractitionerRole", "practitioner", "organization", "network", "new-patient-from-network");
+        practitionerRole.SearchInclude = ["PractitionerRole:practitioner", "PractitionerRole:organization"];
+        var directory = new CapabilityStatement
+        {
+            Rest =
+            [
+                new CapabilityStatement.RestComponent
+                {
+                    Resource =
+                    [
+                        Resource("Organization", "name", "partof"),
+                        insurancePlan,
+                        Resource("OrganizationAffiliation", "primary-organization", "participating-organization"),
+                        practitionerRole,
+                        Resource("Endpoint", "organization")
+                    ]
+                }
+            ]
+        };
+        var capabilities = DirectoryCapabilities.From(directory, "cms").MergedWith(new DirectoryCapabilities());
+
+        DirectoryGuide.OrganizationKind(network).ShouldBe("ntwk");
+        var explanation = DirectoryGuide.Explain(network)!;
+        explanation.KeyFact.ShouldBe("In NDH a network is an Organization of type ntwk.");
+        explanation.Text.ShouldContain("insurance network");
+        explanation.Text.ShouldContain("partOf");
+
+        var discoveries = DirectoryGuide.Discoveries(network, capabilities);
+
+        discoveries[0].Label.ShouldBe("Plans that use this network");
+        discoveries[0].Query.ShouldBe(
+            "InsurancePlan?network=Organization/6ca310ba&_include=InsurancePlan:owned-by&_count=50");
+        discoveries[1].Query.ShouldStartWith("OrganizationAffiliation?primary-organization=Organization/6ca310ba");
+        // A network has no endpoints, practitioners or sub-organizations of its own: those searches can't match.
+        discoveries.ShouldNotContain(d => d.Resource == "Endpoint");
+        discoveries.ShouldNotContain(d => d.Resource == "PractitionerRole" && d.Param == "organization");
+        discoveries.ShouldNotContain(d => d.Resource == "Organization" && d.Param == "partof");
+        discoveries.Select(d => $"{d.Resource}.{d.Param}").ShouldBe(
+        [
+            "InsurancePlan.network", "OrganizationAffiliation.primary-organization", "PractitionerRole.network",
+            "PractitionerRole.new-patient-from-network"
+        ]);
+        discoveries.ShouldAllBe(d => d.Advertised);
+        discoveries.Single(d => d.Param == "network" && d.Resource == "PractitionerRole").Query
+            .ShouldContain("_include=PractitionerRole:practitioner");
+        // CMS scans for this one: 8 s bare, 47 s with includes, for nothing. It goes bare.
+        discoveries.Single(d => d.Param == "new-patient-from-network").Query.ShouldBe(
+            "PractitionerRole?new-patient-from-network=Organization/6ca310ba&_count=50");
+    }
+
+    [Fact]
+    public void RecognisesANetworkOnlyRole()
+    {
+        var networkOnly = new PractitionerRole
+        {
+            Practitioner = new ResourceReference("Practitioner/1033223656"),
+            Extension =
+            [
+                new Extension("http://hl7.org/fhir/us/ndh/StructureDefinition/base-ext-network-reference",
+                    new ResourceReference("Organization/6ca310ba"))
+            ]
+        };
+        var practice = new PractitionerRole
+        {
+            Practitioner = new ResourceReference("Practitioner/1033223656"),
+            Organization = new ResourceReference("Organization/1073929782")
+        };
+
+        DirectoryGuide.IsNetworkOnlyRole(networkOnly).ShouldBeTrue();
+        DirectoryGuide.Explain(networkOnly)!.KeyFact!.ShouldStartWith("Network membership can sit on a role of its own");
+        DirectoryGuide.IsNetworkOnlyRole(practice).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void TakesAPastedQueryApartForTheControls()
+    {
+        const string query = "practitioner.family=Chowdhury&practitioner.address-state=OR&practitioner.given=mustaquim" +
+                             "&_include=PractitionerRole:network&_include=PractitionerRole:practitioner" +
+                             "&_include=PractitionerRole:organization&_include=PractitionerRole:location&_count=20" +
+                             "&name:exact=Mayo%20Clinic&subject:Patient.name=x";
+
+        var parts = DirectoryQuery.Decompose(query, suffix => suffix is "exact" or "contains" or "missing");
+
+        parts.Parameters.ShouldBe(
+        [
+            ("practitioner.family", null, "Chowdhury"),
+            ("practitioner.address-state", null, "OR"),
+            ("practitioner.given", null, "mustaquim"),
+            ("name", "exact", "Mayo Clinic"),
+            ("subject:Patient.name", null, "x")
+        ]);
+        parts.Includes.ShouldBe(
+        [
+            "PractitionerRole:network", "PractitionerRole:practitioner", "PractitionerRole:organization",
+            "PractitionerRole:location"
+        ]);
+        parts.RevIncludes.ShouldBeEmpty();
+        parts.Count.ShouldBe(20);
+
+        // What Build makes, Decompose reads back.
+        var rebuilt = DirectoryQuery.Build(parts.Parameters.Select(p => (p.Name, p.Modifier, (string?)p.Value)),
+            parts.Includes, parts.RevIncludes, parts.Count);
+        DirectoryQuery.Decompose(rebuilt, suffix => suffix is "exact").ShouldBeEquivalentTo(
+            DirectoryQuery.Decompose(query, suffix => suffix is "exact"));
+    }
+
+    private static CapabilityStatement.ResourceComponent Resource(string type, params string[] searchParams) => new()
+    {
+        Type = type,
+        SearchParam = searchParams.Select(p => new CapabilityStatement.SearchParamComponent { Name = p }).ToList()
+    };
+
+    [Fact]
     public void SummarizesASmartConfiguration()
     {
         SmartProbe.Publishes(null).ShouldBeFalse();

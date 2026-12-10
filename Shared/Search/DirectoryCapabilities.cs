@@ -37,11 +37,102 @@ public sealed class DirectoryCapabilities
     private readonly HashSet<string> _advertised = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Whether the directory itself advertises a search parameter ("param"), include ("include") or reverse
-    /// include ("revinclude"). True for everything when no directory CapabilityStatement was read.
+    /// Reference parameters the NDH IG adds to the base FHIR spec, with the resource each one points to.
     /// </summary>
-    public bool IsAdvertised(string kind, string? resource, string value) =>
-        Source == null || _advertised.Contains($"{kind}|{resource}|{value}");
+    private static readonly Dictionary<(string Resource, string Param), string> NdhReferenceTargets = new()
+    {
+        [("PractitionerRole", "network")] = "Organization",
+        [("PractitionerRole", "new-patient-from-network")] = "Organization",
+        [("HealthcareService", "network")] = "Organization",
+        [("HealthcareService", "new-patient-from-network")] = "Organization",
+        [("Location", "new-patient-from-network")] = "Organization",
+        [("InsurancePlan", "network")] = "Organization",
+    };
+
+    /// <summary>
+    /// Every search parameter, on any resource this directory serves, that can point at a resource of the given
+    /// type: the searches that answer "what refers to this?" (InsurancePlan?network=Organization/x).
+    /// </summary>
+    public IReadOnlyList<(string Resource, string Param)> ReferencesTo(string type) =>
+        Resources
+            .SelectMany(resource => SearchParamsFor(resource)
+                .Where(param => CanPointTo(resource, param, type))
+                .Select(param => (resource, param)))
+            .ToList();
+
+    private static bool CanPointTo(string resource, string param, string type) =>
+        NdhReferenceTargets.TryGetValue((resource, param), out var ndhTarget)
+            ? ndhTarget == type
+            : SpecReferenceTargets.Value[(resource, param)].Contains(type);
+
+    /// <summary>
+    /// Whether the directory itself advertises a search parameter ("param"), include ("include") or reverse
+    /// include ("revinclude"). True for everything when no directory CapabilityStatement was read. A chained
+    /// parameter such as <c>practitioner.family</c> counts when both of its halves are advertised.
+    /// </summary>
+    public bool IsAdvertised(string kind, string? resource, string value)
+    {
+        if (Source == null)
+        {
+            return true;
+        }
+
+        if (kind == "param" && value.IndexOf('.') is var dot and > 0
+            && ChainTarget(resource, value[..dot]) is { } target)
+        {
+            return _advertised.Contains($"param|{resource}|{value[..dot]}")
+                   && _advertised.Contains($"param|{target}|{value[(dot + 1)..]}");
+        }
+
+        return _advertised.Contains($"{kind}|{resource}|{value}");
+    }
+
+    /// <summary>
+    /// The resource a reference search parameter points to, from the FHIR spec or the NDH IG. Null when the
+    /// parameter isn't a reference, or when it can point to more than one resource this directory serves
+    /// (chaining those needs a type, as in <c>subject:Patient.name</c>).
+    /// </summary>
+    public string? ChainTarget(string? resource, string param)
+    {
+        if (resource == null)
+        {
+            return null;
+        }
+
+        if (NdhReferenceTargets.TryGetValue((resource, param), out var ndhTarget))
+        {
+            return ndhTarget;
+        }
+
+        var targets = SpecReferenceTargets.Value[(resource, param)]
+            .Where(t => Resources.Contains(t))
+            .ToList();
+
+        return targets.Count == 1 ? targets[0] : null;
+    }
+
+    /// <summary>The FHIR spec's reference search parameters and the resources each one can point to.</summary>
+    private static readonly Lazy<ILookup<(string Resource, string Param), string>> SpecReferenceTargets = new(() =>
+        ModelInfo.SearchParameters
+            .Where(sp => sp.Type == SearchParamType.Reference && sp.Resource != null && sp.Code != null)
+            .SelectMany(sp => (sp.Target ?? []).Select(t => (Key: (sp.Resource!, sp.Code!),
+                Target: ModelInfo.ResourceTypeToFhirTypeName(t))))
+            .Where(x => x.Target != null)
+            .Distinct()
+            .ToLookup(x => x.Key, x => x.Target!));
+
+    /// <summary>
+    /// Chained parameters for a resource, such as <c>practitioner.family</c> on PractitionerRole: each reference
+    /// parameter offered on it, joined to each parameter offered on the resource it points to.
+    /// </summary>
+    public IReadOnlyList<string> ChainedParamsFor(string? resource) =>
+        SearchParamsFor(resource)
+            .Select(param => (Param: param, Target: ChainTarget(resource, param)))
+            .Where(p => p.Target != null)
+            .SelectMany(p => SearchParamsFor(p.Target)
+                .Where(targetParam => !targetParam.StartsWith('_'))
+                .Select(targetParam => $"{p.Param}.{targetParam}"))
+            .ToList();
 
     public IReadOnlyList<string> SearchParamsFor(string? resource) => Lookup(SearchParams, resource);
     public IReadOnlyList<string> IncludesFor(string? resource) => Lookup(Includes, resource);

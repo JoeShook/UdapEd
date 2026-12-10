@@ -1,5 +1,6 @@
 @* Thank you, Gino Canessa.  This component build to host the Monaco editor came from the Fhir-Candle project. *@
 
+@using UdapEd.Shared.Search
 @inject IJSRuntime JS
 @implements IDisposable
 
@@ -7,7 +8,8 @@
     <StandaloneCodeEditor @ref="_editor"
         Id="resource-editor"
         ConstructionOptions="ResourceConstructorOptions"
-        OnDidInit="EditorOnDidInit"/>
+        OnDidInit="EditorOnDidInit"
+        OnMouseDown="EditorMouseDown"/>
 </MonacoGate>
 
 @code {
@@ -64,9 +66,19 @@
             }
 
             _editorContent = value;
-            _editor?.SetValue(value);
+            _ = ShowContent();
         }
     }
+
+    /// <summary>
+    /// When set, each line holding a FHIR reference gets an icon in the margin; clicking it passes the reference
+    /// (e.g. Organization/123) here to open.
+    /// </summary>
+    [Parameter]
+    public EventCallback<string> OnOpenReference { get; set; }
+
+    private IReadOnlyDictionary<int, string> _referenceLines = new Dictionary<int, string>();
+    private string[] _referenceDecorations = [];
 
     /// <summary>The editor.</summary>
     private StandaloneCodeEditor? _editor = null;
@@ -79,7 +91,7 @@
         return new StandaloneEditorConstructionOptions
         {
             Language = _language,
-            GlyphMargin = false,
+            GlyphMargin = OnOpenReference.HasDelegate,
             Value = _editorContent,
             ShowFoldingControls = "always",
             AutoDetectHighContrast = false,
@@ -101,7 +113,50 @@
         }
 
         await UpdateTheme();
+        await ShowContent();
+    }
+
+    /// <summary>Puts the content in the editor and marks the lines that hold a reference.</summary>
+    private async Task ShowContent()
+    {
+        if (_editor == null)
+        {
+            return;
+        }
+
         await _editor.SetValue(_editorContent ?? string.Empty);
+
+        if (!OnOpenReference.HasDelegate)
+        {
+            return;
+        }
+
+        _referenceLines = FhirJsonReferences.ByLine(_editorContent);
+
+        var decorations = _referenceLines
+            .Select(line => new ModelDeltaDecoration
+            {
+                Range = new BlazorMonaco.Range(line.Key, 1, line.Key, 1),
+                Options = new ModelDecorationOptions
+                {
+                    IsWholeLine = true,
+                    GlyphMarginClassName = "udaped-reference-glyph",
+                    GlyphMarginHoverMessage = [new MarkdownString { Value = $"Open `{line.Value}`" }]
+                }
+            })
+            .ToArray();
+
+        _referenceDecorations = await _editor.DeltaDecorations(_referenceDecorations, decorations);
+    }
+
+    /// <summary>A click on a reference line's margin icon opens that reference.</summary>
+    private async Task EditorMouseDown(EditorMouseEvent mouseEvent)
+    {
+        if (mouseEvent.Target is { Type: MouseTargetType.GUTTER_GLYPH_MARGIN, Position: { } position }
+            && _referenceLines.TryGetValue(position.LineNumber, out var reference))
+        {
+            await OnOpenReference.InvokeAsync(reference);
+        }
     }
 
     /// <summary>Updates the theme.</summary>

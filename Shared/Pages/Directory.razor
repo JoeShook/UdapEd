@@ -211,8 +211,9 @@
                             <MudCard Elevation="0">
                                 <MudCardContent>
                                     <MudText Typo="Typo.h6">@($"GET {_fhirSearch.BaseUrl}/{_fhirSearch.ResourceName}")</MudText>
-                                    <MudTextField T="string" Sizing="InputSizing.Auto" @bind-Value="_searchString" Immediate="true"
-                                                  HelperText="Edit the query, or paste one: name=x, Organization?name=x or a full search URL"
+                                    <MudTextField T="string" Sizing="InputSizing.Auto" @bind-Value="_searchString" @bind-Value:after="QueryEdited"
+                                                  Immediate="true" DebounceInterval="300"
+                                                  HelperText="Edit the query, or paste one: name=x, Organization?name=x or a full search URL. The controls above follow it."
                                                   class="@ValidStyle" data-testid="directory-get-query" />
                                 </MudCardContent>
                                 <MudCardActions>
@@ -614,7 +615,7 @@
                                     </MudTreeView>
                                 </MudTabPanel>
                                 <MudTabPanel Text="FHIR">
-                                    <FhirEditor Language="json" EditorContent="@_fhirResults.RawFhir" />
+                                    <FhirEditor Language="json" EditorContent="@_fhirResults.RawFhir" OnOpenReference="OpenResource" />
                                 </MudTabPanel>
                             </MudTabs>
                         }
