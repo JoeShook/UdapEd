@@ -167,7 +167,31 @@ public class DirectorySearchTests
         var directory = new DirectoryBundle(bundle, "PractitionerRole");
 
         directory.RelatedTo(directory.Matches.Single()).Select(r => (r.Relation, r.Resource.Id))
-            .ShouldBe([("network-reference", "Network1")]);
+            .ShouldBe([("network", "Network1")]);
+        directory.NetworksNotIncluded(directory.Matches.Single()).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ListsTheNetworksTheDirectoryDidNotInclude()
+    {
+        // The CMS NPD ignores _include=PractitionerRole:network: the role names OR PPO, the Bundle doesn't carry it.
+        var bundle = new Bundle { Type = Bundle.BundleType.Searchset };
+        var role = new PractitionerRole { Id = "role1", Practitioner = new ResourceReference("Practitioner/p1") };
+        role.Extension.Add(new Extension("http://hl7.org/fhir/us/ndh/StructureDefinition/base-ext-network-reference",
+            new ResourceReference("Organization/orppo")));
+        var newPatients = new Extension { Url = "http://hl7.org/fhir/us/ndh/StructureDefinition/base-ext-newpatients" };
+        newPatients.Extension.Add(new Extension("acceptingPatients", new CodeableConcept { Text = "yes" }));
+        newPatients.Extension.Add(new Extension("fromNetwork", new ResourceReference("Organization/orppo")));
+        role.Extension.Add(newPatients);
+        bundle.Entry.Add(Match(role));
+
+        var directory = new DirectoryBundle(bundle, "PractitionerRole");
+
+        directory.NetworksNotIncluded(directory.Matches.Single()).ShouldBe(
+        [
+            (DirectoryBundle.NetworkLabel, "Organization/orppo"),
+            (DirectoryBundle.NewPatientsLabel, "Organization/orppo")
+        ]);
     }
 
     [Fact]

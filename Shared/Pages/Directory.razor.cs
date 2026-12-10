@@ -734,7 +734,7 @@ public partial class Directory
         }
 
         StateHasChanged();
-        await AugmentHandler();
+        await T.Task.WhenAll(ResolveNetworkNames(), AugmentHandler());
     }
 
     private async T.Task SearchHandler(FhirResultModel<Bundle> result)
@@ -824,12 +824,96 @@ public partial class Directory
                 type: RelatedType, isLoading: false, detail: relation));
         }
 
+        // Networks the directory left out of the Bundle: shown by reference now, named by ResolveNetworkNames.
+        var networkOnly = match is PractitionerRole role && DirectoryGuide.IsNetworkOnlyRole(role);
+
+        foreach (var (relation, reference) in bundle.NetworksNotIncluded(match))
+        {
+            var item = new TreeItemData(reference, reference, reference, type: RelatedType, isLoading: true, detail: relation);
+            children.Add(item);
+
+            if (networkOnly && relation == DirectoryBundle.NetworkLabel)
+            {
+                _fhirResults.NetworkOnlyRoles.Add((node.Value!, reference));
+            }
+        }
+
         if (children.Count > 0)
         {
             node.Children = children;
         }
 
         return node;
+    }
+
+    /// <summary>The most networks read by name after one search; a page of roles usually names only a few.</summary>
+    private const int MaxNetworkNames = 20;
+
+    /// <summary>
+    /// Names the network rows: the CMS NPD ignores _include=PractitionerRole:network, so each network the page
+    /// names is read once. A role that records only network membership is then titled with its network.
+    /// </summary>
+    private async T.Task ResolveNetworkNames()
+    {
+        var results = _fhirResults;
+        var rows = Flatten(results.TreeViewStore)
+            .Select(item => item.Value)
+            .OfType<FhirHierarchyEntry>()
+            .Where(entry => entry is { Type: RelatedType, IsLoading: true })
+            .GroupBy(entry => entry.ResourceReference)
+            .ToList();
+
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        using var throttle = new SemaphoreSlim(MaxConcurrentProbes);
+
+        await T.Task.WhenAll(rows.Take(MaxNetworkNames).Select(async group =>
+        {
+            await throttle.WaitAsync();
+            try
+            {
+                if (await ResolveReference(group.Key) is Organization { Name: { Length: > 0 } name })
+                {
+                    names[group.Key] = name;
+                }
+            }
+            catch
+            {
+                // A network that can't be read keeps its reference as its name.
+            }
+            finally
+            {
+                throttle.Release();
+            }
+        }));
+
+        if (!ReferenceEquals(results, _fhirResults))
+        {
+            return;
+        }
+
+        foreach (var group in rows)
+        {
+            foreach (var entry in group)
+            {
+                entry.Name = names.GetValueOrDefault(group.Key, group.Key);
+                entry.IsLoading = false;
+            }
+        }
+
+        foreach (var (role, network) in results.NetworkOnlyRoles)
+        {
+            if (names.TryGetValue(network, out var name))
+            {
+                role.Name = $"{role.Name} · in network {name}";
+            }
+        }
+
+        StateHasChanged();
     }
 
     /// <summary>Opens a result in the resource viewer, which follows further references the same way.</summary>
@@ -1197,6 +1281,8 @@ public partial class Directory
         public VersionCheck? VersionCheck { get; set; }
         /// <summary>The type these results are for; a search by _id from the READ tab may differ from the page's Resource.</summary>
         public string? ResourceName { get; set; }
+        /// <summary>Roles that record only network membership, with their network: titled with its name once read.</summary>
+        public List<(FhirHierarchyEntry Role, string Network)> NetworkOnlyRoles { get; } = [];
         /// <summary>What a strict FHIR JSON parse found wrong with the read's body.</summary>
         public List<string>? JsonIssues { get; set; }
         public string? RawFhir { get; set; }

@@ -512,9 +512,18 @@
                                                             case RelatedType:
                                                                 <MudIcon Icon="@Icons.Material.Outlined.Link" Size="Size.Small" />
                                                                 <MudText Typo="Typo.body2">@presenter.Detail:</MudText>
-                                                                <MudLink Typo="Typo.body2" OnClick="@(() => OpenResource(presenter.ResourceReference))"
-                                                                         title="Open this resource">@presenter.Name</MudLink>
-                                                                <MudText Typo="Typo.caption" Class="mud-text-secondary">@presenter.ResourceReference</MudText>
+                                                                @if (presenter.IsLoading)
+                                                                {
+                                                                    <MudProgressCircular Size="Size.Small" Indeterminate="true" Style="width: 14px; height: 14px;" />
+                                                                    <MudLink Typo="Typo.body2" OnClick="@(() => OpenResource(presenter.ResourceReference))"
+                                                                             title="Not in these results: reading its name from the directory">@presenter.ResourceReference</MudLink>
+                                                                }
+                                                                else
+                                                                {
+                                                                    <MudLink Typo="Typo.body2" OnClick="@(() => OpenResource(presenter.ResourceReference))"
+                                                                             title="Open this resource" data-testid="directory-related">@presenter.Name</MudLink>
+                                                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@presenter.ResourceReference</MudText>
+                                                                }
                                                                 break;
 
                                                             case UnresolvedType:
