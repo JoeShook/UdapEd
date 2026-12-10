@@ -358,7 +358,7 @@ public class FhirBaseController<T> : ControllerBase
     {
         try
         {
-            using var httpClient = DirectoryHttpClient();
+            using var httpClient = DirectoryHttpClient(fullSearch);
             var fhirClient = new FhirClient(fullSearch, httpClient, new FhirClientSettings() { PreferredFormat = ResourceFormat.Json });
 
             var bundle = await fhirClient.GetAsync(fullSearch);
@@ -524,14 +524,18 @@ public class FhirBaseController<T> : ControllerBase
     /// they skip the session's FhirClientWithUrlProvider and its access token. This pipeline still asks for
     /// compression and records the wire sizes, the outgoing request and the elapsed time for the page.
     /// </summary>
-    private HttpClient DirectoryHttpClient()
+    /// <param name="exactUrl">The URL the page sent: put back as written if Firely re-encodes it (see <see cref="ExactRequestUrlHandler"/>).</param>
+    private HttpClient DirectoryHttpClient(string? exactUrl = null)
     {
         var services = HttpContext.RequestServices;
         var accessor = services.GetRequiredService<IHttpContextAccessor>();
 
-        return new HttpClient(new CustomDecompressionHandler(services.GetRequiredService<IFhirClientOptionsProvider>(), accessor)
+        return new HttpClient(new ExactRequestUrlHandler(exactUrl)
         {
-            InnerHandler = new RequestCaptureHandler(accessor) { InnerHandler = OutboundTls.Pipeline(new HttpClientHandler()) }
+            InnerHandler = new CustomDecompressionHandler(services.GetRequiredService<IFhirClientOptionsProvider>(), accessor)
+            {
+                InnerHandler = new RequestCaptureHandler(accessor) { InnerHandler = OutboundTls.Pipeline(new HttpClientHandler()) }
+            }
         });
     }
 

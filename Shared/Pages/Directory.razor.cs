@@ -676,14 +676,16 @@ public partial class Directory
 
         try
         {
-            var result = await FhirService.Get(url);
+            // The search path, not the generic GET: the GET re-encodes the query, and the CMS NPD refuses
+            // organization%3Amissing where it accepts organization:missing.
+            var result = await FhirService.SearchGet(url);
 
-            if (result.Result is Bundle bundle)
+            if (result.Result is { } bundle)
             {
                 return new DiscoveryResult(bundle, null);
             }
 
-            var outcome = result.Result as OperationOutcome ?? result.OperationOutcome;
+            var outcome = result.OperationOutcome;
             var diagnostics = outcome?.Issue.Select(i => i.Diagnostics ?? i.Details?.Text).FirstOrDefault(d => d != null);
 
             return new DiscoveryResult(null,

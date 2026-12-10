@@ -17,7 +17,8 @@ namespace UdapEd.Shared.Search;
 /// <param name="Label">What the search finds, in plain words.</param>
 /// <param name="Query">The relative query, e.g. InsurancePlan?network=Organization/123&amp;_count=50.</param>
 /// <param name="Advertised">Whether the directory's CapabilityStatement lists the parameter.</param>
-public sealed record Discovery(string Resource, string Param, string Label, string Query, bool Advertised);
+/// <param name="Note">Why the query isn't the plain reverse search, when the directory made it necessary.</param>
+public sealed record Discovery(string Resource, string Param, string Label, string Query, bool Advertised, string? Note = null);
 
 /// <summary>An explanation of a directory resource: the key fact to remember (if any) and the rest of the text.</summary>
 public sealed record Explanation(string? KeyFact, string Text);
@@ -145,14 +146,33 @@ public static class DirectoryGuide
 
         return capabilities.ReferencesTo(resource.TypeName)
             .Where(r => !onlyRelevant || priority.Contains($"{r.Resource}.{r.Param}"))
-            .Select(r => new Discovery(r.Resource, r.Param, Label(r.Resource, r.Param),
-                Query(r.Resource, r.Param, self, capabilities),
-                capabilities.IsAdvertised("param", r.Resource, r.Param)))
+            // A search the directory refuses on its own is offered only when a second parameter keeps its meaning.
+            .Where(r => !capabilities.NeedsCoSelective(r.Resource, r.Param) || Narrowings.ContainsKey((r.Resource, r.Param)))
+            .Select(r => capabilities.NeedsCoSelective(r.Resource, r.Param)
+                ? new Discovery(r.Resource, r.Param, Narrowings[(r.Resource, r.Param)].Label,
+                    Query(r.Resource, r.Param, self, capabilities, Narrowings[(r.Resource, r.Param)].Parameter),
+                    capabilities.IsAdvertised("param", r.Resource, r.Param), Narrowings[(r.Resource, r.Param)].Note)
+                : new Discovery(r.Resource, r.Param, Label(r.Resource, r.Param),
+                    Query(r.Resource, r.Param, self, capabilities),
+                    capabilities.IsAdvertised("param", r.Resource, r.Param)))
             .OrderByDescending(d => d.Advertised)
             .ThenBy(d => priority.IndexOf($"{d.Resource}.{d.Param}") is var i and >= 0 ? i : int.MaxValue)
             .ThenBy(d => d.Label, StringComparer.Ordinal)
             .ToList();
     }
+
+    /// <summary>
+    /// The second parameter that keeps a refused search meaningful. Roles that record only network membership have
+    /// no organization, so <c>organization:missing=true</c> asks for exactly the practitioners a network lists. The
+    /// CMS NPD accepts it as the co-selective parameter (about 10 s; location.address-state and
+    /// practitioner.family are refused as too broad). Other refused searches have no such narrowing and aren't offered.
+    /// </summary>
+    private static readonly Dictionary<(string Resource, string Param), (string Parameter, string Label, string Note)> Narrowings = new()
+    {
+        [("PractitionerRole", "network")] = ("organization:missing=true", "Practitioners in this network",
+            "This directory won't search by network on its own. organization:missing=true asks for the roles that " +
+            "record only network membership, which is how a network lists its practitioners.")
+    };
 
     private static readonly Dictionary<(string Resource, string Param), string> Labels = new()
     {
@@ -202,14 +222,19 @@ public static class DirectoryGuide
     /// </summary>
     private static readonly HashSet<string> SlowParams = ["new-patient-from-network"];
 
-    private static string Query(string resource, string param, string self, DirectoryCapabilities capabilities)
+    private static string Query(string resource, string param, string self, DirectoryCapabilities capabilities,
+        string? narrowing = null)
     {
-        var includes = (SlowParams.Contains(param) ? [] : ResultIncludes.GetValueOrDefault(resource) ?? [])
+        // A narrowed search goes bare: the CMS NPD ignores _include=PractitionerRole:practitioner on it, yet takes
+        // 24 s with it against 9 s without. The viewer reads the few practitioner names itself.
+        var includes = (SlowParams.Contains(param) || narrowing != null ? [] : ResultIncludes.GetValueOrDefault(resource) ?? [])
             .Where(include => capabilities.IncludesFor(resource).Contains(include)
                               && capabilities.IsAdvertised("include", resource, include))
             .Select(include => $"&_include={include}");
 
-        return $"{resource}?{param}={self}{string.Concat(includes)}&_count=50";
+        var narrowed = narrowing == null ? string.Empty : $"&{narrowing}";
+
+        return $"{resource}?{param}={self}{narrowed}{string.Concat(includes)}&_count=50";
     }
 
     /// <summary>

@@ -65,12 +65,21 @@
                                              Color="@(discovery.Advertised ? Color.Primary : Color.Default)"
                                              title="@discovery.Query" data-testid="resource-discovery">@discovery.Label</MudLink>
                                     <MudText Typo="Typo.caption" Class="mud-text-secondary ml-2" Inline="true">
-                                        @discovery.Query.Split('&')[0]@(discovery.Advertised ? null : " · not in this directory's CapabilityStatement")
+                                        @ShownQuery(discovery.Query)@(discovery.Advertised ? null : " · not in this directory's CapabilityStatement")
                                     </MudText>
                                     @if (_discovery == discovery)
                                     {
                                         @DiscoveryResults()
                                     }
+                                </div>
+                            }
+                            @if (_discovery is { } refused && !discoveries.Contains(refused))
+                            {
+                                @* A search the directory just refused: no longer offered, but its answer stays in view. *@
+                                <div class="mb-1">
+                                    <MudText Typo="Typo.body2" Inline="true">@refused.Label</MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary ml-2" Inline="true">@ShownQuery(refused.Query)</MudText>
+                                    @DiscoveryResults()
                                 </div>
                             }
                             @if (discoveries.Count > TopDiscoveries)
@@ -246,6 +255,26 @@
 
             _discoveryClock.Stop();
 
+            // The directory refuses this search on its own. Remember that for this directory; if a second parameter
+            // keeps the search meaningful, run that instead, otherwise say it won't be offered again.
+            if (DirectoryCapabilities.IsCoSelectiveRefusal(result.Error) && Capabilities != null
+                && !Capabilities.NeedsCoSelective(discovery.Resource, discovery.Param))
+            {
+                Capabilities.MarkNeedsCoSelective(discovery.Resource, discovery.Param);
+
+                if (DirectoryGuide.Discoveries(Current, Capabilities)
+                        .FirstOrDefault(d => d.Resource == discovery.Resource && d.Param == discovery.Param) is { } narrowed)
+                {
+                    _discovering = false;
+                    await Discover(narrowed);
+                    return;
+                }
+
+                _discoveryError = $"{result.Error} This directory won't run this search without another parameter, " +
+                                  "so it isn't offered again.";
+                return;
+            }
+
             _discoveryResults = result.Bundle == null ? null : new DirectoryBundle(result.Bundle, discovery.Resource);
             _discoveryError = result.Error ?? (result.Bundle == null ? "The directory returned no results." : null);
 
@@ -273,9 +302,19 @@
         }
     }
 
+    /// <summary>The query without its includes and page size: what it searches for.</summary>
+    private static string ShownQuery(string query) =>
+        string.Join('&', query.Split('&').Where(part => !part.StartsWith("_include=", StringComparison.Ordinal)
+                                                        && !part.StartsWith("_revinclude=", StringComparison.Ordinal)
+                                                        && !part.StartsWith("_count=", StringComparison.Ordinal)));
+
     private RenderFragment DiscoveryResults() => __builder =>
     {
         <div class="ml-4 mt-1 mb-2" data-testid="resource-discovery-results">
+            @if (_discovery?.Note is { } note)
+            {
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block" data-testid="resource-discovery-note">@note</MudText>
+            }
             @if (_discovering)
             {
                 <MudProgressLinear Indeterminate="true" Size="Size.Small" Color="Color.Primary" />
@@ -335,11 +374,15 @@
             ? affiliation.ParticipatingOrganization?.Reference
             : affiliation.Organization?.Reference;
 
-    /// <summary>The organization a result needs a name for: a plan's insurer, an affiliation's other side.</summary>
+    /// <summary>
+    /// What a result needs a name for: a plan's insurer, an affiliation's other side, a role's practitioner (the
+    /// CMS NPD ignores _include=PractitionerRole:practitioner on the network search).
+    /// </summary>
     private string? DetailReference(Resource match) => match switch
     {
         InsurancePlan plan when plan.OwnedBy?.Display == null => plan.OwnedBy?.Reference,
         OrganizationAffiliation affiliation => OtherSide(affiliation),
+        PractitionerRole role when role.Practitioner?.Display == null => role.Practitioner?.Reference,
         _ => null
     };
 
@@ -348,11 +391,17 @@
             ? null
             : (results.Resolve(reference) as Organization)?.Name ?? _resolvedNames.GetValueOrDefault(reference);
 
-    /// <summary>A result's name; an affiliation is named after the organization on its other side.</summary>
-    private string ResultName(DirectoryBundle results, Resource match) =>
-        match is OrganizationAffiliation affiliation && OrganizationName(results, OtherSide(affiliation)) is { } name
-            ? name
-            : results.DisplayName(match);
+    /// <summary>
+    /// A result's name; an affiliation is named after the organization on its other side, a role whose practitioner
+    /// the directory left out after the practitioner read separately.
+    /// </summary>
+    private string ResultName(DirectoryBundle results, Resource match) => match switch
+    {
+        OrganizationAffiliation affiliation when OrganizationName(results, OtherSide(affiliation)) is { } name => name,
+        PractitionerRole { Practitioner.Reference: { } practitioner } when results.Resolve(practitioner) == null
+            && _resolvedNames.GetValueOrDefault(practitioner) is { } name => name,
+        _ => results.DisplayName(match)
+    };
 
     /// <summary>Reads the few organizations the results name but the directory left out of the Bundle.</summary>
     private async Task ResolveMissingNames(DirectoryBundle results)
@@ -367,16 +416,18 @@
             .OfType<string>()
             .Where(reference => results.Resolve(reference) == null && !_resolvedNames.ContainsKey(reference))
             .Distinct()
-            .Take(10)
+            .Take(20)
             .ToList();
 
         foreach (var reference in missing)
         {
             try
             {
-                if (await Resolve(reference) is Organization organization && organization.Name != null)
+                if (await Resolve(reference) is { } resource and (Organization or Practitioner)
+                    && new DirectoryBundle(new Bundle(), null).DisplayName(resource) is var name
+                    && name != DirectoryBundle.Reference(resource))
                 {
-                    _resolvedNames[reference] = organization.Name;
+                    _resolvedNames[reference] = name;
                     StateHasChanged();
                 }
             }
