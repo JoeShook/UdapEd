@@ -36,4 +36,5 @@ RUN dotnet publish "Server/UdapEd.Server.csproj" -p:TargetFramework=net10.0 ${TA
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
+ENV GCPDeploy=true
 ENTRYPOINT ["dotnet", "UdapEd.Server.dll"]
