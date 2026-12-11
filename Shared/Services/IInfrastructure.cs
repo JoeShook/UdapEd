@@ -17,6 +17,12 @@ public interface IInfrastructure
     Task<string> GetMyIp();
 
     /// <summary>
+    /// True when this is the hosted (deployed) UdapEd, where menus for local-only tools (SMART launch,
+    /// CDS Hooks, mTLS client) are hidden. Local runs and the MAUI app show everything.
+    /// </summary>
+    Task<bool> IsHostedDeployment() => Task.FromResult(false);
+
+    /// <summary>
     /// Package up a zip file containing an RSA and ECSD type certificates for use in the Fhirlabs community.
     /// </summary>
     /// <param name="subjAltNames"></param>

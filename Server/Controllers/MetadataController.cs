@@ -310,6 +310,16 @@ public class MetadataController : Controller
         return Ok(Environment.GetEnvironmentVariable("MyIp"));
     }
 
+    /// <summary>
+    /// True on the hosted deployment (the container images set <c>GCPDeploy=true</c>); the client then hides
+    /// the menus for local-only tools.
+    /// </summary>
+    [HttpGet("HostedDeployment")]
+    public IActionResult HostedDeployment()
+    {
+        return Ok(string.Equals(Environment.GetEnvironmentVariable("GCPDeploy"), "true", StringComparison.OrdinalIgnoreCase));
+    }
+
     [HttpPut("SetClientHeaders")]
     public IActionResult SetClientHeaders([FromBody] Dictionary<string, string> headers)
     {

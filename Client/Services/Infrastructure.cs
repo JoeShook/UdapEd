@@ -39,6 +39,19 @@ public class Infrastructure : IInfrastructure
        return string.Empty;
     }
 
+    public async Task<bool> IsHostedDeployment()
+    {
+        try
+        {
+            return await _httpClient.GetFromJsonAsync<bool>("Metadata/HostedDeployment");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed IsHostedDeployment");
+            return false;
+        }
+    }
+
     public async Task<byte[]> BuildMyTestCertificatePackage(List<string> subjAltNames)
     {
         var queryString = string.Join("&", subjAltNames.Select(name => $"subjAltNames={Uri.EscapeDataString(name)}"));

@@ -11,20 +11,24 @@
             <MudNavLink Href="udapTieredOAuth" Icon="@Icons.Material.Filled.PermIdentity" IconColor="Color.Inherit" Class="@BlinkMe("tiered")" >Tiered OAuth</MudNavLink>
         </MudNavGroup>
         
-        <MudNavGroup Title="SMART" Expanded="true">
-            <MudNavLink Href="/smart/launch?iss=https://launch.smarthealthit.org/v/r4/fhir&launch=WzAsIiIsIiIsIkFVVE8iLDAsMCwwLCIiLCIiLCIiLCIiLCJhdXRoX2ludmFsaWRfY2xpZW50X2lkIiwiIiwiIiwyLDFd">launch</MudNavLink>
-        </MudNavGroup>
-        
-        <MudNavGroup Title="CdsHooks" Expanded="true">
-            <MudNavLink Href="/cdshooks/main-view?PatientView">Patient View</MudNavLink>
-            @* <MudNavLink Href="/cdshooks/main-view?RxView">Rx View</MudNavLink> *@
-            @* <MudNavLink Href="/cdshooks/main-view?RxSign">Rx Sign</MudNavLink> *@
-            @* <MudNavLink Href="/cdshooks/main-view?PamaImaging">PAMA Imaging</MudNavLink> *@
-        </MudNavGroup>
+        @* Local-only tools: hidden on the hosted deployment, shown when running locally and in the MAUI app. *@
+        @if (_showLocalOnlyTools)
+        {
+            <MudNavGroup Title="SMART" Expanded="true">
+                <MudNavLink Href="/smart/launch?iss=https://launch.smarthealthit.org/v/r4/fhir&launch=WzAsIiIsIiIsIkFVVE8iLDAsMCwwLCIiLCIiLCIiLCIiLCJhdXRoX2ludmFsaWRfY2xpZW50X2lkIiwiIiwiIiwyLDFd">launch</MudNavLink>
+            </MudNavGroup>
 
-        <MudNavGroup Title="mTLS" Expanded="true">
-            <MudNavLink Href="/mTlsClient">x509 Client</MudNavLink>
-        </MudNavGroup>
+            <MudNavGroup Title="CdsHooks" Expanded="true">
+                <MudNavLink Href="/cdshooks/main-view?PatientView">Patient View</MudNavLink>
+                @* <MudNavLink Href="/cdshooks/main-view?RxView">Rx View</MudNavLink> *@
+                @* <MudNavLink Href="/cdshooks/main-view?RxSign">Rx Sign</MudNavLink> *@
+                @* <MudNavLink Href="/cdshooks/main-view?PamaImaging">PAMA Imaging</MudNavLink> *@
+            </MudNavGroup>
+
+            <MudNavGroup Title="mTLS" Expanded="true">
+                <MudNavLink Href="/mTlsClient">x509 Client</MudNavLink>
+            </MudNavGroup>
+        }
 
         <MudDivider Class="my-2" />
         <MudNavGroup Title="Patient" Expanded="true">
@@ -55,10 +59,15 @@
 @code
 {
     [Inject] AppSharedState AppSharedState { get; set; } = null!;
+    [Inject] IInfrastructure Infrastructure { get; set; } = null!;
 
-    protected override void OnInitialized()
+    // Hidden until the host answers, so the hosted deployment never flashes these menus.
+    private bool _showLocalOnlyTools;
+
+    protected override async Task OnInitializedAsync()
     {
         AppSharedState.OnChange += AppSharedStateChanged;
+        _showLocalOnlyTools = !await Infrastructure.IsHostedDeployment();
     }
 
     private string BlinkMe(string sourceLink)
