@@ -233,7 +233,7 @@ public class ConformanceTests
     public void EverySpecKeyUsedInTheAppIsInTheCatalog()
     {
         var shared = Path.Combine(RepoRoot(), "Shared");
-        var keyPattern = new Regex("\"((?:ssraa|udap-dcr|udap-authn|udap-metadata|udap-to):[0-9.]+)\"");
+        var keyPattern = new Regex("\"((?:ssraa|udap-dcr|udap-authn|udap-metadata|udap-to|tefca-ff):[0-9.]+)\"");
         var notesPattern = new Regex("Keys=\"([^\"]+)\"");
 
         var used = new HashSet<string>();
