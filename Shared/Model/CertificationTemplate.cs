@@ -8,6 +8,7 @@
 #endregion
 
 using System.Text.Json;
+using Udap.Tefca.Model;
 
 namespace UdapEd.Shared.Model;
 
@@ -16,7 +17,49 @@ public record CertificationTemplate(
     string CertificationName,
     string CertificationDescription,
     List<string> CertificationUris,
-    Dictionary<string, JsonElement>? AdditionalClaims = null);
+    Dictionary<string, JsonElement>? AdditionalClaims = null)
+{
+    public const string ExchangePurposesClaim = "exchange_purposes";
+
+    /// <summary>
+    /// The additional claims for a client identified by <paramref name="subjectAltName"/>. When the template
+    /// carries <c>exchange_purposes</c> and the SAN ends in an exchange purpose (<c>…#T-TRTMNT</c>), the
+    /// certification declares that purpose: a TEFCA Basic App Certification must match the client's SAN.
+    /// Otherwise the template's claims are returned unchanged.
+    /// </summary>
+    public Dictionary<string, JsonElement>? AdditionalClaimsFor(string? subjectAltName)
+    {
+        var code = ExchangePurposeFromSan(subjectAltName);
+
+        if (AdditionalClaims == null || code == null || !AdditionalClaims.ContainsKey(ExchangePurposesClaim))
+        {
+            return AdditionalClaims;
+        }
+
+        return new Dictionary<string, JsonElement>(AdditionalClaims)
+        {
+            [ExchangePurposesClaim] = JsonSerializer.SerializeToElement(
+                new[] { $"urn:oid:{TefcaConstants.ExchangePurposeCodes.Oid}#{code}" })
+        };
+    }
+
+    /// <summary>
+    /// The exchange purpose code after the last <c>#</c> of a SAN URI, or null when there is none.
+    /// </summary>
+    public static string? ExchangePurposeFromSan(string? subjectAltName)
+    {
+        if (string.IsNullOrEmpty(subjectAltName))
+        {
+            return null;
+        }
+
+        var hashIndex = subjectAltName.LastIndexOf('#');
+
+        return hashIndex < 0 || hashIndex == subjectAltName.Length - 1
+            ? null
+            : subjectAltName.Substring(hashIndex + 1);
+    }
+}
 
 public static class CertificationTemplates
 {

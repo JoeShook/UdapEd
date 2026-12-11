@@ -183,8 +183,8 @@ public static class RegistrationConformance
             response.Has("software_statement"), "software_statement is missing") with { Highlight = IgText.UdapDcr.Statement });
 
         var echoed = JwtOnlyClaims.Where(response.Has).ToList();
-        checks.Add(ConformanceCheck.Of("ssraa:3.2.3", "JWT claims (iss, sub, aud, exp, iat, jti) are not echoed in the response",
-            echoed.Count == 0, $"Present: {string.Join(", ", echoed)}", CheckOutcome.Warning) with { Highlight = IgText.RegistrationResponse.Echo });
+        checks.Add(ConformanceCheck.Of("ssraa:3.2.3", "JWT claims (iss, sub, aud, exp, iat, jti) SHOULD NOT be echoed in the response",
+            echoed.Count == 0, $"The server echoed: {string.Join(", ", echoed)}", CheckOutcome.Warning) with { Highlight = IgText.RegistrationResponse.Echo });
 
         var empty = response
             .Where(p => p.Key != "grant_types" && (p.Value == null

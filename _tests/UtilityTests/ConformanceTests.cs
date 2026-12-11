@@ -161,7 +161,9 @@ public class ConformanceTests
         var checks = RegistrationConformance.EvaluateRegistrationResponse(201, response);
 
         checks.ShouldContain(c => c.Requirement.Contains("201") && c.Outcome == CheckOutcome.Pass);
-        Find(checks, "not echoed").Outcome.ShouldBe(CheckOutcome.Warning);
+        var echoed = Find(checks, "SHOULD NOT be echoed");
+        echoed.Outcome.ShouldBe(CheckOutcome.Warning);
+        echoed.Detail.ShouldBe("The server echoed: iss");
         Find(checks, "null or empty").Detail!.ShouldContain("client_name");
         Failed(checks, "software statement as submitted");
     }

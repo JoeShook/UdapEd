@@ -753,7 +753,7 @@ public partial class UdapRegistration : IAsyncDisposable
                 .WithTokenEndpointAuthMethod("private_key_jwt");
                                                                     
             builder.Document.Expiration = EpochTime.GetIntDate(DateTime.Now.AddYears(1)); //todo set expiration in UI
-            builder.WithAdditionalClaims(_selectedCertificationTemplate.AdditionalClaims);
+            builder.WithAdditionalClaims(_selectedCertificationTemplate.AdditionalClaimsFor(SubjectAltName));
 
             var request = builder.Build();
 
