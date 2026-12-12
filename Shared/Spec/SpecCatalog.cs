@@ -83,7 +83,14 @@ public static class SpecCatalog
         "udap-to", "UDAP Tiered OAuth", "UDAP Tiered OAuth for User Authentication", "STU 1",
         "Summarized from UDAP.org. See the specification for the normative text.", QuotesVerbatim: false);
 
+    public static readonly SpecSource TefcaFhirSop = new(
+        "tefca-ff", "TEFCA FHIR SOP", "SOP: Facilitated FHIR Implementation", "2.0",
+        "Summarized from the RCE's published SOP. See the SOP for the normative text.", QuotesVerbatim: false);
+
     private const string SsraaBase = "https://hl7.org/fhir/us/udap-security/STU2/";
+
+    private const string TefcaFhirSopUrl =
+        "https://rce.sequoiaproject.org/wp-content/uploads/2026/02/SOP-Facilitated-FHIR-Implementation-2.0-Draft-508.pdf";
 
     private static readonly SpecSection[] All =
     [
@@ -190,6 +197,14 @@ public static class SpecCatalog
         new("udap-to:4", UdapTieredOAuth, "4", "IdP authenticates the user",
             Udap("udap-user-auth-stu1", "4. IdP interaction with the user"),
             "The IdP authenticates the user with OpenID Connect and returns a code; the data holder redeems it with its own UDAP authentication token, validates the ID token, and maps the user before asking for consent."),
+
+        // ---- TEFCA Facilitated FHIR SOP (summaries; see QuotesVerbatim) ----
+        new("tefca-ff:6.1", TefcaFhirSop, "6.1", "x5c and the issuing intermediate",
+            TefcaFhirSopUrl,
+            "In a TEFCA community the x5c header of a software statement or client assertion carries the client certificate followed by the intermediate certificate that issued it. A server builds the chain from those certificates and rejects a JWT whose x5c lacks the issuing intermediate."),
+        new("tefca-ff:6.11", TefcaFhirSop, "6.11", "Registration requirements",
+            TefcaFhirSopUrl + "#page=14",
+            "A TEFCA registration carries a TEFCA Basic App Certification whose exchange_purposes holds exactly one exchange purpose, the one in the client certificate's SAN URI (Registration #6). A request for user-level scopes is answered with invalid_scope rather than converted to other scopes (Registration #10)."),
     ];
 
     private static readonly Dictionary<string, SpecSection> ByKey = All.ToDictionary(s => s.Key, StringComparer.Ordinal);

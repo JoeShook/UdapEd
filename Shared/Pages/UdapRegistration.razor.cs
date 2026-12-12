@@ -57,10 +57,14 @@ public partial class UdapRegistration : IAsyncDisposable
             }
 
             var registrationEndpoint = AppState.MetadataVerificationModel?.UdapServerMetaData?.RegistrationEndpoint;
-            var key = $"{statement}|{registrationEndpoint}";
+            var certifications = AppState.UdapRegistrationRequest?.Certifications;
+            var community = AppState.Community;
+            var key = $"{statement}|{registrationEndpoint}|{community}|{string.Join(",", certifications ?? [])}";
             if (key != _statementChecksFor)
             {
                 _statementChecks = RegistrationConformance.EvaluateSoftwareStatement(statement, registrationEndpoint);
+                _statementChecks.AddRange(TefcaConformance.EvaluateRegistration(community, statement, certifications,
+                    AppState.MetadataVerificationModel?.UdapServerMetaData?.UdapCertificationsRequired));
                 _statementChecksFor = key;
             }
 
