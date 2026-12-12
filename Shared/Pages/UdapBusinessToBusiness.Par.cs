@@ -491,6 +491,7 @@ public partial class UdapBusinessToBusiness
                     "The browser is sent to the authorization endpoint with the reference only. Nothing about the request itself is exposed.")
                 {
                     Via = FlowLane.Browser,
+                    ViaLabel = "redirect",
                     Carries =
                     [
                         new FlowItem("client_id"),
@@ -506,6 +507,7 @@ public partial class UdapBusinessToBusiness
                     "The browser is sent to the authorization endpoint with every parameter in the URL. Nothing here is signed, and the client is not authenticated yet.")
                 {
                     Via = FlowLane.Browser,
+                    ViaLabel = "redirect",
                     Carries = requestParameters.Select(p => new FlowItem(p)).ToList(),
                     Status = authorizeStatus,
                     Step = "Step 5"
@@ -522,6 +524,8 @@ public partial class UdapBusinessToBusiness
                 "The server sends the browser back to the client with an authorization code.")
             {
                 Via = FlowLane.Browser,
+                ViaLabel = "302 to redirect_uri",
+                Label = "GET redirect_uri",
                 Carries = [new FlowItem("code"), new FlowItem("state")],
                 Status = callbackError != null ? FlowStatus.Error : hasCode ? FlowStatus.Done : FlowStatus.Pending,
                 Result = callbackError

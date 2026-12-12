@@ -645,6 +645,38 @@ textarea.pre {
     border-right: 1px solid var(--udaped-rule);
 }
 
+/* Collapsed, the drawer stays as a rail of icons: no header, group titles, link text or footer. */
+.udaped-drawer.mud-drawer-mini.mud-drawer--closed .mud-drawer-header,
+.udaped-drawer.mud-drawer-mini.mud-drawer--closed .udaped-drawer-footer,
+.udaped-drawer.mud-drawer-mini.mud-drawer--closed .mud-nav-group > .mud-nav-link,
+.udaped-drawer.mud-drawer-mini.mud-drawer--closed .mud-nav-link-text {
+    display: none;
+}
+
+.udaped-drawer.mud-drawer-mini.mud-drawer--closed .mud-nav-link {
+    padding: 10px 16px;
+    justify-content: center;
+}
+
+.udaped-drawer.mud-drawer-mini.mud-drawer--closed .mud-nav-link .mud-nav-link-icon {
+    margin: 0;
+}
+
+.udaped-drawer.mud-drawer-mini.mud-drawer--closed .mud-drawer-content {
+    overflow-x: hidden;
+}
+
+/* On a phone the rail costs too much width: closed means gone, as before. */
+@media (max-width: 599.98px) {
+    .udaped-drawer.mud-drawer.mud-drawer-mini.mud-drawer--closed {
+        display: none;
+    }
+
+    .udaped-drawer.mud-drawer-mini.mud-drawer--closed ~ .mud-main-content {
+        margin-left: 0 !important;
+    }
+}
+
 /* Discovery: the community scenarios. The row being queried is marked; community URIs stay on one line. */
 /* The list sits beside the anchor card; scroll rather than push the Base URL field far down. */
 .udaped-scenario-list {
@@ -783,6 +815,32 @@ textarea.pre {
     position: absolute;
     height: 0;
     border-top: 2px solid var(--flow-color);
+}
+
+/* The words on an arrow sit just above its line. */
+.udaped-flow-arrow-label {
+    position: absolute;
+    bottom: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100% - 20px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--udaped-font-mono);
+    font-size: 0.7rem;
+    line-height: 1.2;
+    color: var(--mud-palette-text-primary);
+}
+
+/* Two arrows, each with words above it, need more room than one. */
+.udaped-flow-track.is-two {
+    min-height: 84px;
+}
+
+.udaped-flow-bar {
+    cursor: pointer;
+    user-select: none;
 }
 
 .udaped-flow-leg.is-back { --flow-color: var(--flow-back); }

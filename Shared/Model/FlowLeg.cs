@@ -54,6 +54,12 @@ public sealed record FlowLeg(FlowLane From, FlowLane To, FlowChannel Channel, st
     /// <summary>A lane the message passes through on its way, e.g. the browser for a redirect.</summary>
     public FlowLane? Via { get; init; }
 
+    /// <summary>The words on the arrow. Defaults to <see cref="Title"/>. With <see cref="Via"/> it names the second arrow.</summary>
+    public string? Label { get; init; }
+
+    /// <summary>With <see cref="Via"/>: the words on the first arrow, to the lane passed through.</summary>
+    public string? ViaLabel { get; init; }
+
     public IReadOnlyList<FlowItem> Carries { get; init; } = [];
 
     public FlowStatus Status { get; init; }
