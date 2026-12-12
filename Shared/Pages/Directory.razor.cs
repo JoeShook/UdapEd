@@ -767,7 +767,8 @@ public partial class Directory
 
         if (result.OperationOutcome != null)
         {
-            // A directory that ignores a parameter answers 200 with a warning and no matches (the CMS NPD does).
+            // A directory that ignores a parameter answers 200 with a warning, with or without matches. The CMS NPD
+            // ignores an unsupported _include (Practitioner:*) and still returns what the rest of the search found.
             _outComeSeverity = result.OperationOutcome.Issue.All(i =>
                 i.Severity is OperationOutcome.IssueSeverity.Warning or OperationOutcome.IssueSeverity.Information)
                 ? Severity.Warning
@@ -780,8 +781,19 @@ public partial class Directory
                 _outComeMessage += "An _include or _revinclude names a resource and a search parameter, "
                                    + "e.g. PractitionerRole:practitioner, or every reference with PractitionerRole:*.";
             }
+            else if (result.OperationOutcome.Issue.Any(i => i.Diagnostics?.Contains("SearchParameter * ", StringComparison.Ordinal) == true))
+            {
+                _outComeMessage += "This directory doesn't accept the * wildcard in _include or _revinclude: "
+                                   + "name each one, e.g. PractitionerRole:organization. The directory's "
+                                   + "CapabilityStatement lists the ones it supports.";
+            }
 
-            return;
+            // Show the warning above the matches rather than in place of them.
+            if (result.Result is not { } partial
+                || new DirectoryBundle(partial, _fhirSearch.ResourceName).Matches.Count == 0)
+            {
+                return;
+            }
         }
 
         if (result.Result == null)

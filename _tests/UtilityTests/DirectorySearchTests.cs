@@ -208,6 +208,43 @@ public class DirectorySearchTests
     }
 
     [Fact]
+    public void KeepsTheMatchesWhenTheDirectoryWarnsAboutAnIgnoredInclude()
+    {
+        // The CMS NPD's answer to Practitioner?family=Barlow&given=Robert&_include=Practitioner:*
+        // &_revinclude=PractitionerRole:practitioner: the match, its roles, and a warning entry.
+        var bundle = new Bundle { Type = Bundle.BundleType.Searchset };
+        bundle.Entry.Add(Match(new Practitioner
+        {
+            Id = "p1", Name = [new HumanName { Family = "BARLOW", Given = ["ROBERT"] }],
+            Identifier = [new Identifier(DirectoryBundle.NpiSystem, "1902842081")]
+        }));
+        bundle.Entry.Add(Include(new PractitionerRole { Id = "r1", Practitioner = new ResourceReference("Practitioner/p1") }));
+        bundle.Entry.Add(Include(new PractitionerRole { Id = "r2", Practitioner = new ResourceReference("Practitioner/p1") }));
+        bundle.Entry.Add(new Bundle.EntryComponent
+        {
+            Resource = new OperationOutcome
+            {
+                Issue =
+                [
+                    new OperationOutcome.IssueComponent
+                    {
+                        Severity = OperationOutcome.IssueSeverity.Warning,
+                        Code = OperationOutcome.IssueType.Processing,
+                        Diagnostics = "SearchParameter * is not supported by the resource type Practitioner."
+                    }
+                ]
+            },
+            Search = new Bundle.SearchComponent { Mode = Bundle.SearchEntryMode.Outcome }
+        });
+
+        var directory = new DirectoryBundle(bundle, "Practitioner");
+
+        directory.Matches.Select(m => m.Id).ShouldBe(["p1"]);
+        directory.EntryCount.ShouldBe(4);
+        DirectoryBundle.Npis(directory.Matches[0]).ShouldBe(["1902842081"]);
+    }
+
+    [Fact]
     public void PrefersTheDirectoryCapabilitiesAndKeepsTheIgExtras()
     {
         var directory = new CapabilityStatement
