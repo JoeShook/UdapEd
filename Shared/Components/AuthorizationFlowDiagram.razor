@@ -4,19 +4,28 @@
 @*
     The authorization code flow as a sequence diagram: who sends what to whom, and whether it goes straight from the
     client to the server (back channel) or through the user's browser (front channel). Legs light up as the page's
-    steps complete.
+    steps complete. It starts collapsed: the title bar opens it.
 *@
 <MudPaper Class="udaped-flow pa-4 mb-2" Elevation="2" data-testid="@TestId">
-    <div class="d-flex align-center flex-wrap mb-1">
+    <div class="udaped-flow-bar d-flex align-center flex-wrap" role="button" tabindex="0"
+         aria-expanded="@(_expanded ? "true" : "false")" data-testid="@ToggleTestId"
+         @onclick="Toggle" @onkeydown="OnKeyDown">
         <MudIcon Icon="@Icons.Material.Filled.AltRoute" Class="mr-2" Color="Color.Primary" />
         <MudText Typo="Typo.h6" Class="mr-4">@Title</MudText>
-        <span class="udaped-flow-legend">
-            <span class="udaped-flow-key is-back"></span> back channel: client to server, signed
-        </span>
-        <span class="udaped-flow-legend">
-            <span class="udaped-flow-key is-front"></span> front channel: through the browser, not signed
-        </span>
+        @if (_expanded)
+        {
+            <span class="udaped-flow-legend">
+                <span class="udaped-flow-key is-back"></span> back channel: client to server, signed
+            </span>
+            <span class="udaped-flow-legend">
+                <span class="udaped-flow-key is-front"></span> front channel: through the browser, not signed
+            </span>
+        }
+        <MudSpacer />
+        <MudIcon Icon="@(_expanded ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" />
     </div>
+    <MudCollapse Expanded="_expanded">
+    <div class="mt-1"></div>
     @if (!string.IsNullOrEmpty(Summary))
     {
         <MudText Typo="Typo.body2" Class="mb-3">@Summary</MudText>
@@ -61,12 +70,21 @@
             <div class="udaped-flow-track @(leg.Via != null ? "is-two" : null)">
                 @if (leg.Via is { } via)
                 {
-                    <div class="@ArrowClass(leg.From, via)" style="@ArrowStyle(leg.From, via, 34)"></div>
-                    <div class="@ArrowClass(via, leg.To)" style="@ArrowStyle(via, leg.To, 66)"></div>
+                    <div class="@ArrowClass(leg.From, via)" style="@ArrowStyle(leg.From, via, 34)">
+                        @if (!string.IsNullOrEmpty(leg.ViaLabel))
+                        {
+                            <span class="udaped-flow-arrow-label">@leg.ViaLabel</span>
+                        }
+                    </div>
+                    <div class="@ArrowClass(via, leg.To)" style="@ArrowStyle(via, leg.To, 72)">
+                        <span class="udaped-flow-arrow-label">@(leg.Label ?? leg.Title)</span>
+                    </div>
                 }
                 else
                 {
-                    <div class="@ArrowClass(leg.From, leg.To, leg.Channel == FlowChannel.User)" style="@ArrowStyle(leg.From, leg.To, 50)"></div>
+                    <div class="@ArrowClass(leg.From, leg.To, leg.Channel == FlowChannel.User)" style="@ArrowStyle(leg.From, leg.To, 55)">
+                        <span class="udaped-flow-arrow-label">@(leg.Label ?? leg.Title)</span>
+                    </div>
                 }
             </div>
             <div class="udaped-flow-text">
@@ -109,6 +127,7 @@
         <MudIcon Icon="@Icons.Material.Filled.Lock" Class="udaped-flow-item-icon" /> sent directly to the server or inside a signed JWT.
         <MudIcon Icon="@Icons.Material.Outlined.Visibility" Class="udaped-flow-item-icon ml-2" /> visible in the browser's address bar and history, and open to change there.
     </MudText>
+    </MudCollapse>
 </MudPaper>
 
 @code {
@@ -119,6 +138,25 @@
     [Parameter, EditorRequired] public IReadOnlyList<FlowLeg> Legs { get; set; } = [];
 
     [Parameter] public string? TestId { get; set; }
+
+    /// <summary>Whether the diagram starts open. It starts collapsed, so the page's steps stay in view.</summary>
+    [Parameter] public bool InitiallyExpanded { get; set; }
+
+    private bool _expanded;
+
+    private string? ToggleTestId => TestId == null ? null : $"{TestId}-toggle";
+
+    protected override void OnInitialized() => _expanded = InitiallyExpanded;
+
+    private void Toggle() => _expanded = !_expanded;
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key is "Enter" or " ")
+        {
+            Toggle();
+        }
+    }
 
     // Lane centers, as a percentage of the track's width.
     private static double Center(FlowLane lane) => 100.0 / 6 + (int)lane * (100.0 / 3);

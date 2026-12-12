@@ -1,0 +1,185 @@
+@using UdapEd.Shared.Pages
+@* The PAR step of an authorization code page: build the pushed request, push it, and show both sides. *@
+<MudExpansionPanel @bind-Expanded="Host._stepParExpanded" data-testid="@($"{Host.TestPrefix}-step-par")">
+    <TitleContent>
+        <div class="d-flex align-center">
+            <MudIcon Icon="@Icons.Material.Filled.Publish" Class="mr-2" Color="Color.Primary"/>
+            <MudText Typo="Typo.h6">@(Host.ParStepNumber). Push the Authorization Request (PAR)</MudText>
+        </div>
+    </TitleContent>
+    <ChildContent>
+        <MudCardActions>
+            <MudGrid Justify="Justify.FlexStart">
+                <MudItem md="3" sm="6" xs="12">
+                    <MudStack Spacing="2">
+                        <MudButton Color="Color.Primary"
+                                   ButtonType="ButtonType.Button"
+                                   Variant="Variant.Filled"
+                                   Disabled="@Host._parBusy"
+                                   OnClick="Host.BuildParRequest"
+                                   data-testid="@($"{Host.TestPrefix}-par-build")">Build Pushed Request</MudButton>
+                        <MudButton Color="Color.Primary"
+                                   ButtonType="ButtonType.Button"
+                                   Variant="Variant.Filled"
+                                   Disabled="@(Host._parBusy || Host.Par.Request == null)"
+                                   OnClick="Host.PushParRequest"
+                                   data-testid="@($"{Host.TestPrefix}-par-push")">Push to the Server</MudButton>
+                    </MudStack>
+                </MudItem>
+                <MudItem md="3" sm="6" xs="12">
+                    <MudSelect @bind-Value="Host.SigningAlgorithm"
+                               Label="Select Signing Algorithm"
+                               T="string"
+                               Clearable="true"
+                               AdornmentIcon="@Icons.Material.Outlined.ArrowDropDown"
+                               AdornmentColor="Color.Primary"
+                               Variant="Variant.Outlined">
+                        @if (Host.AppState.UdapClientCertificateInfo?.PublicKeyAlgorithm == "RS")
+                        {
+                            <MudSelectItem Value="UdapConstants.SupportedAlgorithm.RS256">@UdapConstants.SupportedAlgorithm.RS256</MudSelectItem>
+                            <MudSelectItem Value="UdapConstants.SupportedAlgorithm.RS384">@UdapConstants.SupportedAlgorithm.RS384</MudSelectItem>
+                        }
+                        @if (Host.AppState.UdapClientCertificateInfo?.PublicKeyAlgorithm == "ES")
+                        {
+                            <MudSelectItem Value="UdapConstants.SupportedAlgorithm.ES256">@UdapConstants.SupportedAlgorithm.ES256</MudSelectItem>
+                            <MudSelectItem Value="UdapConstants.SupportedAlgorithm.ES384">@UdapConstants.SupportedAlgorithm.ES384</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem md="6" xs="12">
+                    <MudTextField T="string" Label="aud of the client assertion" Variant="Variant.Outlined"
+                                  Value="@Host.ParAudience" ValueChanged="Host.SetParAudience" Class="pre"
+                                  data-testid="@($"{Host.TestPrefix}-par-audience")"
+                                  HelperText="A server accepts its PAR endpoint, its token endpoint or its base URL. Changing it clears the built request." />
+                    <MudStack Row="true" Spacing="1" Class="mt-1" Wrap="Wrap.Wrap">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => Host.SetParAudience(Host.ParEndpoint))">PAR endpoint</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => Host.SetParAudience(Host.TokenEndpoint))">Token endpoint</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => Host.SetParAudience(ParConformance.GuessBaseUrl(Host.ParEndpoint)))">Base URL (derived)</MudButton>
+                    </MudStack>
+                </MudItem>
+            </MudGrid>
+        </MudCardActions>
+        <MudCardContent>
+            @if (Host._parError != null)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2" data-testid="@($"{Host.TestPrefix}-par-error")">@Host._parError</MudAlert>
+            }
+            @if (Host.UsesExtensionObjects)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mb-2" data-testid="@($"{Host.TestPrefix}-par-extensions")">
+                    @if (Host.SelectedExtensionNames.Count == 0)
+                    {
+                        <span>No Authorization Extension Objects are selected in step 2, so the client assertion will carry none.</span>
+                    }
+                    else
+                    {
+                        <span>
+                            Authorization Extension Objects selected in step 2 are signed into this request's client assertion:
+                            <b>@string.Join(", ", Host.SelectedExtensionNames)</b>. The server checks them now, before the user logs in.
+                        </span>
+                    }
+                </MudAlert>
+        }
+            <SplitPanes StorageKey="@($"{Host.TestPrefix}-par-1")">
+                <Left>
+                    <MudPaper Class="udap-input" Elevation="3">
+                        <MudText Align="Align.Right" Color="Color.Tertiary">Pushed Authorization Request</MudText>
+                        <MudText Align="Align.Right" Color="Color.Tertiary">Client to server, not through the browser</MudText>
+                        @if (Host.Par.Request != null)
+                        {
+                            <pre data-testid="@($"{Host.TestPrefix}-par-request")">@Host.ParRequestHead</pre>
+                            @foreach (var (text, isAssertion) in Host.ParBodyParts)
+                            {
+                                <pre class="@(isAssertion ? "udaped-highlight" : null)"
+                                     style="padding-left: 10px; white-space: pre-wrap; word-break: break-all;">@text</pre>
+                            }
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Build the request to see what is posted.</MudText>
+                        }
+                    </MudPaper>
+                </Left>
+                <Right>
+                    <MudPaper Class="udap-analyzed" Elevation="3">
+                        <MudText Align="Align.Right" Color="Color.Tertiary">Decoded</MudText>
+                        <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pa-6" KeepPanelsAlive="true">
+                            <MudTabPanel>
+                                <TabContent>
+                                    <span class="udaped-highlight" style="padding:2px 8px; border-radius:4px;">Client Assertion</span>
+                                </TabContent>
+                                <ChildContent>
+                                    <SignedJwtViewer Title="<b>Decoded client_assertion::</b>"
+                                                     SignedSoftwareStatement="@Host.Par.Request?.ClientAssertion"/>
+                                </ChildContent>
+                            </MudTabPanel>
+                            <MudTabPanel Text="Certificates">
+                                <CertificatePKIViewer JwtHeaderWithx5c="@Host.ParJwtHeader" EndCertificate="true" />
+                            </MudTabPanel>
+                            <MudTabPanel Text="Conformance">
+                                <ConformancePanel Checks="@Host.ParRequestChecks" TestId="@($"{Host.TestPrefix}-par-request-conformance")"
+                                                  EmptyText="Build the request to check it." />
+                            </MudTabPanel>
+                        </MudTabs>
+                    </MudPaper>
+                    <SpecNote Title="Pushed authorization request" Keys="rfc9126:1, rfc9126:2, rfc9126:2.1, rfc9126:5, ssraa:5.2.1">
+                        <pre>The same parameters as the authorize request in step @(Host.BuildStepNumber), posted straight to the server's pushed_authorization_request_endpoint.</pre>
+                        <pre>The client authenticates exactly as it does at the token endpoint: a signed client_assertion and udap=1. Its extensions claim is where hl7-b2b and the other Authorization Extension Objects go.</pre>
+                        <pre>The UDAP profile of PAR is still a draft. This step follows its "PAR without JAR" form.</pre>
+                    </SpecNote>
+                </Right>
+            </SplitPanes>
+            <SplitPanes StorageKey="@($"{Host.TestPrefix}-par-2")">
+                <Left>
+                    <MudPaper Class="udap-input" Elevation="3">
+                        <MudText Align="Align.Right" Color="Color.Tertiary">Pushed Authorization Response</MudText>
+                        @if (Host._parBusy && Host.Par.Request != null)
+                        {
+                            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+                        }
+                        @if (Host.Par.Result != null)
+                        {
+                            @if (Host.Par.Result.IsError)
+                            {
+                                <MudAlert Severity="Severity.Error" Dense="true" Class="my-2" data-testid="@($"{Host.TestPrefix}-par-response-error")">
+                                    @(Host.Par.Result.Failure ?? $"{Host.Par.Result.StatusCode} {Host.Par.Result.Error}: {Host.Par.Result.ErrorDescription}")
+                                </MudAlert>
+                            }
+                            else
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined" Icon="@Icons.Material.Outlined.CheckCircle">request_uri received</MudChip>
+                                <pre class="udaped-highlight-alt" style="white-space: pre-wrap; word-break: break-all;" data-testid="@($"{Host.TestPrefix}-par-request-uri")">@Host.Par.Result.RequestUri</pre>
+                                <RequestUriCountdown ReceivedAtUtc="@Host.Par.Result.ReceivedAtUtc"
+                                                     ExpiresIn="@Host.Par.Result.ExpiresIn"
+                                                     UsedAtUtc="@Host.Par.SentToAuthorizeAtUtc"
+                                                     OnExpired="Host.OnParExpired"
+                                                     TestId="@($"{Host.TestPrefix}-par-countdown")" />
+                            }
+                            <pre style="white-space: pre-wrap; word-break: break-all;" data-testid="@($"{Host.TestPrefix}-par-response")">@Host.ParResponseText</pre>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Secondary">Push the request to see the server's answer.</MudText>
+                        }
+                    </MudPaper>
+                </Left>
+                <Right>
+                    <MudPaper Class="udap-analyzed" Elevation="3">
+                        <MudText Align="Align.Right" Color="Color.Tertiary">Conformance</MudText>
+                        <ConformancePanel Checks="@Host.ParResponseChecks" TestId="@($"{Host.TestPrefix}-par-response-conformance")"
+                                          EmptyText="Push the request to check the response." />
+                    </MudPaper>
+                    <SpecNote Title="Pushed authorization response" Keys="rfc9126:2.2, rfc9126:2.3, rfc9126:7.1">
+                        <pre>201 Created with a request_uri and its lifetime in seconds. The reference works once, and only for the client that pushed it.</pre>
+                        <pre>A refusal looks like a token endpoint error. A client assertion can be used once: push again with the same one and the server answers with an error, so build a new request first.</pre>
+                    </SpecNote>
+                </Right>
+            </SplitPanes>
+        </MudCardContent>
+    </ChildContent>
+</MudExpansionPanel>
+
+@code {
+    /// <summary>The page this step belongs to. It owns the state; this component only draws it.</summary>
+    [Parameter, EditorRequired] public AuthorizationCodePage Host { get; set; } = null!;
+}

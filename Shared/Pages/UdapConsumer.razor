@@ -1,4 +1,5 @@
 @page "/udapConsumer"
+@inherits AuthorizationCodePage
 @using System.Collections.Immutable
 @using UdapEd.Shared.Components
 
@@ -46,7 +47,11 @@
               </MudCard>
       </MudCard>
 
-      <AuthorizeVerbSelector @bind-Method="AuthorizeMethod" />
+      <AuthorizeVerbSelector @bind-Method="AuthorizeMethod"
+                             ShowPar="true" Par="@Par.Enabled" ParChanged="OnParChanged" ParEndpoint="@ParEndpoint" />
+
+      <AuthorizationFlowDiagram Legs="@FlowLegs" Summary="@FlowSummary" TestId="consumer-flow"
+                                Title="@(UsePar ? "How the request travels with PAR" : "How the request travels")" />
 
       @* Step 2: Build Authorization Code Request *@
       <MudExpansionPanel @bind-Expanded="_step2Expanded">
@@ -78,6 +83,12 @@
                       <Left>
                           <MudPaper Class="udap-input" Elevation="3">
                               <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 1)</MudText>
+                              @if (UsePar)
+                              {
+                                  <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mb-2">
+                                      With PAR these parameters are not sent to the authorize endpoint. Step 3 posts them to the server; the browser then carries only client_id and a request_uri.
+                                  </MudAlert>
+                              }
                               @if (AppState.AuthorizationCodeRequest != null)
                               {
                                   @if (AuthorizeMethod == AuthorizeHttpMethod.Post)
@@ -119,12 +130,18 @@
           </ChildContent>
       </MudExpansionPanel>
 
+      @* Step 3 (PAR only): Push the Authorization Request *@
+      @if (UsePar)
+      {
+          <PushedAuthorizationStep Host="this" />
+      }
+
       @* Step 3: View Intermediate Redirect *@
       <MudExpansionPanel @bind-Expanded="_step3Expanded">
           <TitleContent>
               <div class="d-flex align-center">
                   <MudIcon Icon="@Icons.Material.Filled.Shortcut" Class="mr-2" Color="Color.Primary"/>
-                  <MudText Typo="Typo.h6">3. View Intermediate Redirect</MudText>
+                  <MudText Typo="Typo.h6">@(Step(3)). View Intermediate Redirect</MudText>
               </div>
           </TitleContent>
           <ChildContent>
@@ -137,7 +154,7 @@
                   <MudChip T="string" Color="Color.Info" Size="Size.Small" Class="mt-3 ml-4">@AuthorizeVerb</MudChip>
               </MudCardActions>
               <MudCardContent>
-                  <AuthorizeRequestDisplay Link="@AuthCodeRequestLink" Method="AuthorizeMethod" />
+                  <PushedAuthorizeLink Host="this" />
                   <SplitPanes StorageKey="consumer-2">
                       <Left>
                           <MudPaper Class="udap-input" Elevation="3">
@@ -183,7 +200,7 @@
           <TitleContent>
               <div class="d-flex align-center">
                   <MudIcon Icon="@Icons.Material.Filled.Login" Class="mr-2" Color="Color.Primary"/>
-                  <MudText Typo="Typo.h6">4. Run Authorize Code Request</MudText>
+                  <MudText Typo="Typo.h6">@(Step(4)). Run Authorize Code Request</MudText>
               </div>
           </TitleContent>
           <ChildContent>
@@ -232,7 +249,7 @@
           <TitleContent>
               <div class="d-flex align-center">
                   <MudIcon Icon="@Icons.Material.Filled.Token" Class="mr-2" Color="Color.Primary"/>
-                  <MudText Typo="Typo.h6">5. Build Access Token Request</MudText>
+                  <MudText Typo="Typo.h6">@(Step(5)). Build Access Token Request</MudText>
               </div>
           </TitleContent>
           <ChildContent>
@@ -338,7 +355,7 @@
           <TitleContent>
               <div class="d-flex align-center">
                   <MudIcon Icon="@Icons.Material.Filled.Key" Class="mr-2" Color="Color.Primary"/>
-                  <MudText Typo="Typo.h6">6. Get Access Token</MudText>
+                  <MudText Typo="Typo.h6">@(Step(6)). Get Access Token</MudText>
               </div>
           </TitleContent>
           <ChildContent>
