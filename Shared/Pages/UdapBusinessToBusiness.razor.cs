@@ -47,7 +47,7 @@ public partial class UdapBusinessToBusiness
     private bool _step6Expanded;
     private bool _stepTokenExpanded;
 
-    private string _stepTokenLabel => AppState.Oauth2Flow == Oauth2FlowEnum.client_credentials ? "4" : "7";
+    private string _stepTokenLabel => AppState.Oauth2Flow == Oauth2FlowEnum.client_credentials ? "4" : Step(7).ToString();
 
 
     [Inject] IExternalWebAuthenticator? ExternalWebAuthenticator { get; set; }
@@ -191,6 +191,7 @@ public partial class UdapBusinessToBusiness
     {
         AccessToken = string.Empty;
         await AppState.SetPropertyAsync(this, nameof(AppState.AccessTokens), null, true, false);
+        await ResetPar();
         AuthorizationCodeRequest = new AuthorizationCodeRequest
         {
             RedirectUri = "Loading..."
@@ -244,7 +245,9 @@ public partial class UdapBusinessToBusiness
             }
         }
 
-        AuthCodeRequestLink = sb.ToString();
+        // With PAR the browser carries only client_id and the request_uri; the full link is kept to show what it replaces.
+        _classicAuthorizeLink = sb.ToString();
+        AuthCodeRequestLink = UsePar ? ParAuthorizeLink() : _classicAuthorizeLink;
         StateHasChanged();
     }
 
@@ -257,15 +260,30 @@ public partial class UdapBusinessToBusiness
         await AppState.SetPropertyAsync(this, nameof(AppState.AuthorizationCodeRequest), AuthorizationCodeRequest, true, false);
         var url = new RequestUrl(AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint!);
 
-        var accessCodeRequestUrl = url.AppendParams(
-            AppState.AuthorizationCodeRequest?.ClientId,
-            AppState.AuthorizationCodeRequest?.ResponseType,
-            AppState.AuthorizationCodeRequest?.State,
-            AppState.AuthorizationCodeRequest?.Scope,
-            AppState.AuthorizationCodeRequest?.RedirectUri,
-            AppState.AuthorizationCodeRequest?.Aud,
-            AppState.Pkce?.CodeChallenge,
-            AppState.Pkce?.CodeChallengeMethod);
+        if (UsePar && Par.Result is not { IsError: false })
+        {
+            AppState.SetProperty(this, nameof(AppState.AccessCodeRequestResult), new AccessCodeRequestResult
+            {
+                IsError = true,
+                Message = "Push the authorization request first: there is no request_uri to send yet."
+            });
+            LoginRedirectLinkText = "Login Redirect";
+            return;
+        }
+
+        var accessCodeRequestUrl = UsePar
+            ? url.AppendParams(
+                AppState.AuthorizationCodeRequest?.ClientId,
+                $"{PushedAuthorizationWire.RequestUriParameter}={Par.Result?.RequestUri}")
+            : url.AppendParams(
+                AppState.AuthorizationCodeRequest?.ClientId,
+                AppState.AuthorizationCodeRequest?.ResponseType,
+                AppState.AuthorizationCodeRequest?.State,
+                AppState.AuthorizationCodeRequest?.Scope,
+                AppState.AuthorizationCodeRequest?.RedirectUri,
+                AppState.AuthorizationCodeRequest?.Aud,
+                AppState.Pkce?.CodeChallenge,
+                AppState.Pkce?.CodeChallengeMethod);
 
         //
         // Builds an anchor href link the user clicks to initiate a user login page at the authorization server
@@ -324,6 +342,7 @@ public partial class UdapBusinessToBusiness
                 _callBackHandled = true;
                 _step2Expanded = false;
                 _step3Expanded = false;
+                _stepParExpanded = false;
                 _step4Expanded = false;
                 _step5Expanded = true;
                 _step6Expanded = true;
@@ -584,6 +603,13 @@ public partial class UdapBusinessToBusiness
     private async Task LaunchAuthorize()
     {
         BuildAuthorizeLink();
+
+        if (string.IsNullOrWhiteSpace(AuthCodeRequestLink))
+        {
+            return;
+        }
+
+        await MarkParSent();
 
         if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst() || OperatingSystem.IsWindows())
         {

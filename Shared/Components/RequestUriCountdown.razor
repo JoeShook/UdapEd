@@ -1,0 +1,114 @@
+@implements IDisposable
+
+@*
+    The life of a request_uri: counting down while it can still be used, then expired, or used once it has been
+    sent to the authorization endpoint.
+*@
+<div class="udaped-countdown is-@State" data-testid="@TestId" data-countdown-state="@State">
+    <div class="d-flex align-center flex-wrap" style="gap: 8px;">
+        <MudIcon Icon="@StateIcon" Color="@StateColor" Size="Size.Small" />
+        <MudText Typo="Typo.body2"><b>@Headline</b></MudText>
+        <MudText Typo="Typo.caption" Color="Color.Secondary">@Detail</MudText>
+    </div>
+    @if (Lifetime > 0)
+    {
+        <MudProgressLinear Value="@Percent" Color="@StateColor" Rounded="true" Size="Size.Small" Class="mt-1" />
+    }
+</div>
+
+@code {
+    /// <summary>When the server answered.</summary>
+    [Parameter] public DateTime? ReceivedAtUtc { get; set; }
+
+    /// <summary>The response's expires_in.</summary>
+    [Parameter] public int? ExpiresIn { get; set; }
+
+    /// <summary>When the request_uri was sent to the authorization endpoint, if it was.</summary>
+    [Parameter] public DateTime? UsedAtUtc { get; set; }
+
+    [Parameter] public string? TestId { get; set; }
+
+    /// <summary>Raised once when the countdown reaches zero, so the page can update what depends on it.</summary>
+    [Parameter] public EventCallback OnExpired { get; set; }
+
+    private Timer? _timer;
+
+    private int Lifetime => ExpiresIn is > 0 ? ExpiresIn.Value : 0;
+
+    private double SecondsLeft => ReceivedAtUtc == null || Lifetime == 0
+        ? 0
+        : Math.Max(0, (ReceivedAtUtc.Value.AddSeconds(Lifetime) - DateTime.UtcNow).TotalSeconds);
+
+    private bool Used => UsedAtUtc != null;
+
+    private string State => Used ? "used" : SecondsLeft > 0 ? "live" : "expired";
+
+    private double Percent => Used || Lifetime == 0 ? 0 : SecondsLeft / Lifetime * 100;
+
+    private string Headline => State switch
+    {
+        "used" => "Used",
+        "live" => $"{Math.Ceiling(SecondsLeft):0} s left",
+        _ => "Expired"
+    };
+
+    private string Detail => State switch
+    {
+        "used" => $"Sent to the authorization endpoint {Age(UsedAtUtc)}. A request_uri works once; push again to start over.",
+        "live" => $"of the {Lifetime} seconds the server gave it (expires_in). Send the browser to the authorization endpoint before it runs out.",
+        _ => Lifetime == 0
+            ? "The response had no usable expires_in."
+            : $"The server gave it {Lifetime} seconds. Push the request again for a new request_uri."
+    };
+
+    private string StateIcon => State switch
+    {
+        "used" => Icons.Material.Filled.TaskAlt,
+        "live" => Icons.Material.Filled.Timer,
+        _ => Icons.Material.Filled.TimerOff
+    };
+
+    private Color StateColor => State switch
+    {
+        "used" => Color.Default,
+        "live" => SecondsLeft <= 15 ? Color.Warning : Color.Success,
+        _ => Color.Error
+    };
+
+    private static string Age(DateTime? utc)
+    {
+        if (utc == null)
+        {
+            return string.Empty;
+        }
+
+        var seconds = (DateTime.UtcNow - utc.Value).TotalSeconds;
+
+        return seconds < 90 ? $"{Math.Max(0, seconds):0} s ago" : $"at {utc.Value.ToLocalTime():HH:mm:ss}";
+    }
+
+    protected override void OnParametersSet()
+    {
+        // Tick only while there is something to count.
+        if (State == "live")
+        {
+            _timer ??= new Timer(_ => InvokeAsync(Tick), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
+        }
+    }
+
+    private async Task Tick()
+    {
+        if (State != "live")
+        {
+            _timer?.Dispose();
+            _timer = null;
+            StateHasChanged();
+            await OnExpired.InvokeAsync();
+            return;
+        }
+
+        StateHasChanged();
+    }
+
+    public void Dispose() => _timer?.Dispose();
+}

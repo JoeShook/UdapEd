@@ -29,4 +29,15 @@ public interface IAccessService
     Task<TokenResponseModel?> RequestAccessTokenForClientCredentials(UdapClientCredentialsTokenRequestModel request);
     Task<TokenResponseModel?> RequestAccessTokenForAuthorizationCode(UdapAuthorizationCodeTokenRequestModel request);
     Task<bool> DeleteAccessToken();
+
+    /// <summary>
+    /// Builds a Pushed Authorization Request (RFC 9126): the authorization request parameters plus a signed
+    /// client assertion carrying the Authorization Extension Objects.
+    /// </summary>
+    Task<PushedAuthorizationRequestModel?> BuildPushedAuthorizationRequest(
+        PushedAuthorizationBuildModel model,
+        string signingAlgorithm);
+
+    /// <summary>Posts the request to the PAR endpoint and returns the server's answer.</summary>
+    Task<PushedAuthorizationResult?> PushAuthorizationRequest(PushedAuthorizationRequestModel request);
 }

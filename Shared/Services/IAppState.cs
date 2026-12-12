@@ -46,6 +46,8 @@ public interface IAppState
 
     LoginCallBackResult? LoginCallBackResult { get;  }
 
+    PushedAuthorizationState? PushedAuthorization { get; }
+
     SmartSession? SmartSession { get; }
 
     TokenResponseModel? AccessTokens { get;  }

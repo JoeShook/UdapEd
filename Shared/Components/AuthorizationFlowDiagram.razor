@@ -1,0 +1,136 @@
+@using System.Globalization
+@using UdapEd.Shared.Model
+
+@*
+    The authorization code flow as a sequence diagram: who sends what to whom, and whether it goes straight from the
+    client to the server (back channel) or through the user's browser (front channel). Legs light up as the page's
+    steps complete.
+*@
+<MudPaper Class="udaped-flow pa-4 mb-2" Elevation="2" data-testid="@TestId">
+    <div class="d-flex align-center flex-wrap mb-1">
+        <MudIcon Icon="@Icons.Material.Filled.AltRoute" Class="mr-2" Color="Color.Primary" />
+        <MudText Typo="Typo.h6" Class="mr-4">@Title</MudText>
+        <span class="udaped-flow-legend">
+            <span class="udaped-flow-key is-back"></span> back channel: client to server, signed
+        </span>
+        <span class="udaped-flow-legend">
+            <span class="udaped-flow-key is-front"></span> front channel: through the browser, not signed
+        </span>
+    </div>
+    @if (!string.IsNullOrEmpty(Summary))
+    {
+        <MudText Typo="Typo.body2" Class="mb-3">@Summary</MudText>
+    }
+
+    <div class="udaped-flow-row udaped-flow-head">
+        <div class="udaped-flow-num"></div>
+        <div class="udaped-flow-track">
+            <div class="udaped-flow-lane" style="left:16.667%">
+                <MudIcon Icon="@Icons.Material.Outlined.Public" Size="Size.Small" /> Browser
+            </div>
+            <div class="udaped-flow-lane" style="left:50%">
+                <MudIcon Icon="@Icons.Material.Outlined.Terminal" Size="Size.Small" /> Client app
+            </div>
+            <div class="udaped-flow-lane" style="left:83.333%">
+                <MudIcon Icon="@Icons.Material.Outlined.Shield" Size="Size.Small" /> Authorization server
+            </div>
+        </div>
+        <div class="udaped-flow-text"></div>
+    </div>
+
+    @for (var i = 0; i < Legs.Count; i++)
+    {
+        var leg = Legs[i];
+        var number = i + 1;
+        <div class="udaped-flow-row udaped-flow-leg is-@leg.Status.ToString().ToLowerInvariant() is-@leg.Channel.ToString().ToLowerInvariant()"
+             data-flow-leg="@number" data-flow-status="@leg.Status.ToString().ToLowerInvariant()">
+            <div class="udaped-flow-num">
+                @switch (leg.Status)
+                {
+                    case FlowStatus.Done:
+                        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
+                        break;
+                    case FlowStatus.Error:
+                        <MudIcon Icon="@Icons.Material.Filled.Error" Color="Color.Error" Size="Size.Small" />
+                        break;
+                    default:
+                        <span class="udaped-flow-badge">@number</span>
+                        break;
+                }
+            </div>
+            <div class="udaped-flow-track @(leg.Via != null ? "is-two" : null)">
+                @if (leg.Via is { } via)
+                {
+                    <div class="@ArrowClass(leg.From, via)" style="@ArrowStyle(leg.From, via, 34)"></div>
+                    <div class="@ArrowClass(via, leg.To)" style="@ArrowStyle(via, leg.To, 66)"></div>
+                }
+                else
+                {
+                    <div class="@ArrowClass(leg.From, leg.To, leg.Channel == FlowChannel.User)" style="@ArrowStyle(leg.From, leg.To, 50)"></div>
+                }
+            </div>
+            <div class="udaped-flow-text">
+                <div class="udaped-flow-title">
+                    <span>@leg.Title</span>
+                    @if (!string.IsNullOrEmpty(leg.Step))
+                    {
+                        <span class="udaped-flow-step">@leg.Step</span>
+                    }
+                </div>
+                <div class="udaped-flow-desc">@leg.Text</div>
+                @if (leg.Carries.Count > 0)
+                {
+                    <div class="udaped-flow-carries">
+                        @foreach (var item in leg.Carries)
+                        {
+                            <span class="udaped-flow-item @(item.Protected ? "is-protected" : "is-exposed")" title="@item.Hint">
+                                @if (item.Protected)
+                                {
+                                    <MudIcon Icon="@Icons.Material.Filled.Lock" Class="udaped-flow-item-icon" />
+                                }
+                                else
+                                {
+                                    <MudIcon Icon="@Icons.Material.Outlined.Visibility" Class="udaped-flow-item-icon" />
+                                }
+                                @item.Name
+                            </span>
+                        }
+                    </div>
+                }
+                @if (!string.IsNullOrEmpty(leg.Result))
+                {
+                    <div class="udaped-flow-result">@leg.Result</div>
+                }
+            </div>
+        </div>
+    }
+
+    <MudText Typo="Typo.caption" Class="d-block mt-2" Color="Color.Secondary">
+        <MudIcon Icon="@Icons.Material.Filled.Lock" Class="udaped-flow-item-icon" /> sent directly to the server or inside a signed JWT.
+        <MudIcon Icon="@Icons.Material.Outlined.Visibility" Class="udaped-flow-item-icon ml-2" /> visible in the browser's address bar and history, and open to change there.
+    </MudText>
+</MudPaper>
+
+@code {
+    [Parameter] public string Title { get; set; } = "How the request travels";
+
+    [Parameter] public string? Summary { get; set; }
+
+    [Parameter, EditorRequired] public IReadOnlyList<FlowLeg> Legs { get; set; } = [];
+
+    [Parameter] public string? TestId { get; set; }
+
+    // Lane centers, as a percentage of the track's width.
+    private static double Center(FlowLane lane) => 100.0 / 6 + (int)lane * (100.0 / 3);
+
+    private static string ArrowClass(FlowLane from, FlowLane to, bool both = false) =>
+        $"udaped-flow-arrow {(both ? "to-both" : (int)to > (int)from ? "to-right" : "to-left")}";
+
+    private static string ArrowStyle(FlowLane from, FlowLane to, int topPercent)
+    {
+        var left = Math.Min(Center(from), Center(to));
+        var width = Math.Abs(Center(from) - Center(to));
+
+        return string.Create(CultureInfo.InvariantCulture, $"left:{left:0.###}%;width:{width:0.###}%;top:{topPercent}%");
+    }
+}
