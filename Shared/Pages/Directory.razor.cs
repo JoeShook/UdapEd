@@ -609,8 +609,8 @@ public partial class Directory
             {
                 _fhirResults.ReadResource = resource;
                 _fhirResults.VersionCheck = DirectoryRead.CheckVersion(result.ResponseInfo, resource);
-                _fhirResults.RawFhir = await new FhirJsonSerializer(new SerializerSettings { Pretty = true })
-                    .SerializeToStringAsync(resource);
+                _fhirResults.RawFhir = new FhirJsonSerializer()
+                    .SerializeToString(resource, pretty: true);
             }
             else if ((result.Result as OperationOutcome ?? result.OperationOutcome) is { } outcome)
             {
@@ -801,8 +801,8 @@ public partial class Directory
             return;
         }
 
-        _fhirResults.RawFhir = await new FhirJsonSerializer(new SerializerSettings { Pretty = true })
-            .SerializeToStringAsync(result.Result);
+        _fhirResults.RawFhir = new FhirJsonSerializer()
+            .SerializeToString(result.Result, pretty: true);
         var bundle = new DirectoryBundle(result.Result, _fhirResults.ResourceName ?? _fhirSearch.ResourceName);
         _fhirResults.Bundle = bundle;
 

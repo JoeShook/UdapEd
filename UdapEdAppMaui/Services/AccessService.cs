@@ -12,9 +12,13 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
+using Udap.Client;
 using Udap.Client.Extensions;
 using Udap.Client.Messages;
+using Udap.Common.Certificates;
+using Udap.Common.Models;
 using Udap.Model.Access;
+using Udap.Util.Extensions;
 using UdapEd.Shared;
 using UdapEd.Shared.Extensions;
 using UdapEd.Shared.Mappers;
@@ -26,11 +30,13 @@ namespace UdapEdAppMaui.Services;
 internal class AccessService : IAccessService
 {
     readonly HttpClient _httpClient;
+    private readonly IUdapClient _udapClient;
     private readonly ILogger<AccessService> _logger;
 
-    public AccessService(HttpClient httpClient, ILogger<AccessService> logger)
+    public AccessService(HttpClient httpClient, IUdapClient udapClient, ILogger<AccessService> logger)
     {
         _httpClient = httpClient;
+        _udapClient = udapClient;
         _logger = logger;
     }
 
@@ -341,33 +347,45 @@ internal class AccessService : IAccessService
 
         var x5cCerts = await X5cStore.GetX5cCertificates(clientCert, UdapEdConstants.UDAP_INTERMEDIATE_CERTIFICATES);
 
-        // The Authentication Token is the one a client sends to the token endpoint; only its aud differs.
-        var assertionBuilder = AccessTokenRequestForClientCredentialsBuilder.Create(
-            model.ClientId,
-            string.IsNullOrEmpty(model.Audience) ? model.Endpoint : model.Audience,
-            x5cCerts);
-
         try
         {
-            foreach (var extension in PushedAuthorizationWire.ParseExtensions(model.Extensions))
-            {
-                assertionBuilder.WithExtension(extension.Key, (object)extension.Value);
-            }
+            return PushedAuthorizationWire.Build(model, x5cCerts, signingAlgorithm);
         }
         catch (JsonException ex)
         {
             _logger.LogWarning(ex, "An Authorization Extension Object is not valid JSON.");
             return null;
         }
-
-        var clientAssertion = assertionBuilder.Build(signingAlgorithm).ClientAssertion?.Value;
-
-        return string.IsNullOrEmpty(clientAssertion) ? null : PushedAuthorizationWire.Assemble(model, clientAssertion);
     }
 
-    public async Task<PushedAuthorizationResult?> PushAuthorizationRequest(PushedAuthorizationRequestModel request)
+    public async Task<PushedAuthorizationResult?> PushAuthorizationRequest(
+        PushedAuthorizationRequestModel request,
+        string? metadataUrl,
+        string? community)
     {
-        return await PushedAuthorizationWire.SendAsync(_httpClient, request);
+        var anchorString = await SecureStorage.Default.GetAsync(UdapEdConstants.UDAP_ANCHOR_CERTIFICATE);
+
+        if (anchorString == null)
+        {
+            return new PushedAuthorizationResult
+            {
+                ReceivedAtUtc = DateTime.UtcNow,
+                Failure = "Not sent: no trust anchor is loaded, so the server's metadata cannot be validated."
+            };
+        }
+
+        var anchorCert = X509Certificate2.CreateFromPem(Convert.FromBase64String(anchorString).ToPemFormat());
+        var trustAnchorStore = new TrustAnchorMemoryStore
+        {
+            AnchorCertificates = new HashSet<Anchor> { new Anchor(anchorCert) }
+        };
+
+        return await PushedAuthorizationWire.ValidateAndSendAsync(
+            _udapClient,
+            trustAnchorStore,
+            string.IsNullOrEmpty(metadataUrl) ? await SecureStorage.Default.GetAsync(UdapEdConstants.BASE_URL) : metadataUrl,
+            string.IsNullOrEmpty(community) ? null : community,
+            request);
     }
 
     public Task<bool> DeleteAccessToken()

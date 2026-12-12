@@ -131,10 +131,13 @@ public class AccessService : IAccessService
         return await result.Content.ReadFromJsonAsync(UdapJsonContext.UdapDefault.PushedAuthorizationRequestModel);
     }
 
-    public async Task<PushedAuthorizationResult?> PushAuthorizationRequest(PushedAuthorizationRequestModel request)
+    public async Task<PushedAuthorizationResult?> PushAuthorizationRequest(
+        PushedAuthorizationRequestModel request,
+        string? metadataUrl,
+        string? community)
     {
         var result = await _httpClient.PostAsJsonAsync(
-            "Access/PushAuthorizationRequest",
+            $"Access/PushAuthorizationRequest?metadataUrl={Uri.EscapeDataString(metadataUrl ?? string.Empty)}&community={Uri.EscapeDataString(community ?? string.Empty)}",
             request,
             UdapJsonContext.UdapDefault.PushedAuthorizationRequestModel);
 

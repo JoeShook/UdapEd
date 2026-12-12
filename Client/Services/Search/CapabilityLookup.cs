@@ -83,7 +83,7 @@ public class CapabilityLookup : ICapabilityLookup
             }
 
             var definitions = Items(resource, "searchParam")
-                .Select(p => new ModelInfo.SearchParamDefinition
+                .Select(p => new SearchParamDefinition
                 {
                     Resource = type,
                     Code = Text(p, "name"),

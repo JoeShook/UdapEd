@@ -10,11 +10,10 @@ public static class FhirResourceUtility
     /// </summary>
     public static OperationOutcome? ExtractOperationOutcome(string json)
     {
-        var parser = new FhirJsonParser();
         try
         {
             // Try direct OperationOutcome
-            var outcome = parser.Parse<OperationOutcome>(json);
+            var outcome = FhirJson.Parse<OperationOutcome>(json);
             if (outcome != null)
                 return outcome;
         }
@@ -22,7 +21,7 @@ public static class FhirResourceUtility
         try
         {
             // Try as Bundle
-            var bundle = parser.Parse<Bundle>(json);
+            var bundle = FhirJson.Parse<Bundle>(json);
             var oo = bundle.Entry?.Select(e => e.Resource as OperationOutcome).FirstOrDefault(o => o != null);
             return oo;
         }

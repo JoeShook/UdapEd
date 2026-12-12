@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using UdapEd.Shared.Services.Fhir;
 using Hl7.Fhir.Model;
 using Hl7.Fhir.Serialization;
 using Microsoft.AspNetCore.Components;
@@ -41,16 +42,16 @@ public class CapabilityLookup : ICapabilityLookup
         await using var stream = await FileSystem.OpenAppPackageFileAsync(UdapEdConstants.NationalDirectory.CapabilityStatementPackagePath);
         using var reader = new StreamReader(stream);
         var capabilityStatementJson = await reader.ReadToEndAsync();
-        var capabilityStatement = await new FhirJsonParser().ParseAsync<CapabilityStatement>(capabilityStatementJson);
+        var capabilityStatement = FhirJson.Parse<CapabilityStatement>(capabilityStatementJson);
 
 
         foreach (var resourceComponent in capabilityStatement.Rest.SelectMany(restComponent => restComponent.Resource))
         {
-            var spDefinition = new List<ModelInfo.SearchParamDefinition>();
+            var spDefinition = new List<SearchParamDefinition>();
             foreach (var searchParam in resourceComponent.SearchParam)
             {
                 //_testOutputHelper.WriteLine($"\t\t{searchParam.Name} :: {searchParam.Type}");
-                spDefinition.Add(new ModelInfo.SearchParamDefinition() { Resource = resourceComponent.Type, Code = searchParam.Name, Type = searchParam.Type.GetValueOrDefault(), Url = searchParam.Definition, Description = searchParam.Documentation});
+                spDefinition.Add(new SearchParamDefinition() { Resource = resourceComponent.Type, Code = searchParam.Name, Type = searchParam.Type.GetValueOrDefault(), Url = searchParam.Definition, Description = searchParam.Documentation});
 
             }
             

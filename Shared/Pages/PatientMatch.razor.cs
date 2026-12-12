@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using UdapEd.Shared.Services.Fhir;
 using Ganss.Xss;
 using Hl7.Fhir.Model;
 using Hl7.Fhir.Serialization;
@@ -196,7 +197,7 @@ public partial class PatientMatch
     {
         try
         {
-            new FhirJsonParser().Parse<Parameters>(_parametersJson);
+            FhirJson.Parse<Parameters>(_parametersJson);
             ValidPatientResourceStyle = ValidStyle;
         }
         catch
@@ -745,7 +746,7 @@ public partial class PatientMatch
 
         try
         {
-            var parameters = new FhirJsonParser().Parse<Parameters>(_parametersJson);
+            var parameters = FhirJson.Parse<Parameters>(_parametersJson);
 
 
 

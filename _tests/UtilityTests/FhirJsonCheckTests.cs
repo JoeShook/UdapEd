@@ -43,16 +43,14 @@ public class FhirJsonCheckTests
         var issues = FhirJsonCheck.Issues(OperationAsObject);
 
         issues.ShouldNotBeEmpty();
-        issues.ShouldContain(i => i.Contains("Expected start of array") && i.Contains("rest[0].resource[0].operation"));
+        issues.ShouldContain(i => i.Contains("Expected property to be a collection") && i.Contains("rest[0].resource[0].operation"));
     }
 
     [Fact]
     public void Operation_As_An_Object_Still_Parses_Leniently_For_The_Pickers()
     {
         // The page's pickers come from the forgiving parse; the strict check must not be what decides them.
-        var statement = new Hl7.Fhir.Serialization.FhirJsonParser(
-                new Hl7.Fhir.Serialization.ParserSettings { PermissiveParsing = true })
-            .Parse<CapabilityStatement>(OperationAsObject);
+        var statement = UdapEd.Shared.Services.Fhir.FhirJson.Parse<CapabilityStatement>(OperationAsObject);
 
         statement.Rest[0].Resource.Single().Type.ShouldBe("Endpoint");
     }

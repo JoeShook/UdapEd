@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using UdapEd.Shared.Services.Fhir;
 using System.Net.Http.Json;
 using Hl7.Fhir.Model;
 using Hl7.Fhir.Serialization;
@@ -80,7 +81,7 @@ public class DiscoveryService : IDiscoveryService
         {
             //var response = await _httpClient.GetStringAsync($"Metadata/metadata?metadataUrl={url}");
             var response = await _httpClient.GetStringAsync(url);
-            var statement = new FhirJsonParser().Parse<CapabilityStatement>(response);
+            var statement = FhirJson.Parse<CapabilityStatement>(response);
             
             return statement;
         }

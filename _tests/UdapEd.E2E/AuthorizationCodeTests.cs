@@ -19,7 +19,18 @@ namespace UdapEd.E2E;
 public class AuthorizationCodeTests(BrowserFixture browser, ITestOutputHelper output) : IClassFixture<BrowserFixture>
 {
     [E2EFact]
-    public async Task Register_Sign_In_And_Get_Access_Token()
+    public Task Register_Sign_In_And_Get_Access_Token() =>
+        RunAsync(nameof(Register_Sign_In_And_Get_Access_Token), pushed: false);
+
+    /// <summary>
+    /// The same flow with a Pushed Authorization Request (RFC 9126): the authorization request goes to the
+    /// server's PAR endpoint first, and the browser carries only client_id and request_uri.
+    /// </summary>
+    [E2EFact]
+    public Task Register_Push_Sign_In_And_Get_Access_Token() =>
+        RunAsync(nameof(Register_Push_Sign_In_And_Get_Access_Token), pushed: true);
+
+    private async Task RunAsync(string testName, bool pushed)
     {
         var certificate = await E2ECertificate.EnsureAsync(output.WriteLine);
         var page = await browser.NewPageAsync();
@@ -42,8 +53,36 @@ public class AuthorizationCodeTests(BrowserFixture browser, ITestOutputHelper ou
             await ui.ExpandAsync("b2b-step-code-request");
             // SSRAA 2.0 requires PKCE (S256); the authorization server rejects an authorize request without it.
             await ui.CheckAsync(ui.Either(ui.CheckBoxOf("b2b-code-pkce"), ui.CheckBoxLabeled("Enable PKCE")));
+            if (pushed)
+            {
+                // Only available when the server's signed metadata has a PAR endpoint.
+                // The switch sits above the step panels, and once the page has scrolled it can lie under the app bar,
+                // where a forced click lands on the bar instead. Clicking it in the DOM does not depend on position.
+                var parSwitch = ui.CheckBoxOf("authorize-par-switch");
+                await Assertions.Expect(parSwitch).ToBeEnabledAsync();
+                await parSwitch.EvaluateAsync("e => e.click()");
+                await Assertions.Expect(parSwitch).ToBeCheckedAsync();
+            }
             await ui.Hook("b2b-code-build-authorize",
                 page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Build Access Code Request" })).ClickAsync();
+
+            if (pushed)
+            {
+                // The pushed request carries the authorization request just built, so wait until it is shown.
+                // Its parameters are field values, not text, so look at the fields.
+                await page.WaitForFunctionAsync(
+                    "() => [...document.querySelectorAll(\"[data-testid='b2b-step-code-request'] input, [data-testid='b2b-step-code-request'] textarea\")]" +
+                    ".some(e => (e.value || '').includes('response_type=code'))",
+                    null,
+                    new PageWaitForFunctionOptions { Timeout = 60_000 });
+                await ui.ExpandAsync("b2b-step-par");
+                await ui.ByTestId("b2b-par-build").First.ClickAsync();
+                // The client assertion is signed by a server round trip.
+                await ui.WaitForTextAsync("b2b-par-request", "POST ");
+                await ui.ByTestId("b2b-par-push").First.ClickAsync();
+                var requestUri = await ui.WaitForTextAsync("b2b-par-request-uri", "urn:ietf:params:oauth:request_uri:");
+                output.WriteLine($"Pushed the authorization request; the server answered with {requestUri.Trim()}");
+            }
 
             var launchPanel = ui.Hook("b2b-step-code-launch", ui.PanelTitled("5. Run Authorize Code Request"));
             await ui.ExpandAsync(launchPanel);
@@ -79,11 +118,13 @@ public class AuthorizationCodeTests(BrowserFixture browser, ITestOutputHelper ou
 
             var token = await ui.GetAccessTokenAsync();
             Assert.Contains("access_token", token);
-            output.WriteLine("Received an access token for the authorization_code registration");
+            output.WriteLine(pushed
+                ? "Received an access token after a pushed authorization request"
+                : "Received an access token for the authorization_code registration");
         }
         catch
         {
-            await BrowserFixture.SaveTraceAsync(page, nameof(Register_Sign_In_And_Get_Access_Token));
+            await BrowserFixture.SaveTraceAsync(page, testName);
             throw;
         }
     }

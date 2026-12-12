@@ -476,7 +476,7 @@
     }
 
     private static string Json(Resource resource) =>
-        new FhirJsonSerializer(new SerializerSettings { Pretty = true }).SerializeToString(resource);
+        new FhirJsonSerializer().SerializeToString(resource, pretty: true);
 
     private static string ShortUrl(string? url) =>
         url == null ? string.Empty : url.TrimEnd('/').Split('/').LastOrDefault() ?? url;
@@ -488,7 +488,7 @@
     /// <summary>The children of an element, grouped by name so repeats sit together.</summary>
     private RenderFragment Elements(Base node, bool topLevel = false) => __builder =>
     {
-        var groups = node.NamedChildren
+        var groups = node.NamedChildren()
             .Where(c => !topLevel || !SkippedTopLevel.Contains(c.ElementName))
             .GroupBy(Label)
             .ToList();

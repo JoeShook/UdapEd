@@ -7,6 +7,13 @@
 // */
 #endregion
 
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSubstitute;
+using Udap.Client;
+using Udap.Client.Configuration;
+using Udap.Common.Certificates;
+using Udap.Model;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -114,7 +121,7 @@ public class ParConformanceTests
         var handler = new StubHandler(HttpStatusCode.Created, $$"""{"request_uri":"{{RequestUri}}","expires_in":60}""");
         var request = PushedAuthorizationWire.Assemble(BuildModel(), "assertion");
 
-        var result = await PushedAuthorizationWire.SendAsync(new HttpClient(handler), request);
+        var result = await PushedAuthorizationWire.SendAsync(UdapClientFor(handler), request);
 
         result.IsError.ShouldBeFalse();
         result.StatusCode.ShouldBe(201);
@@ -137,7 +144,7 @@ public class ParConformanceTests
         var handler = new StubHandler(HttpStatusCode.BadRequest, """{"error":"invalid_request","error_description":"Missing state"}""");
         var request = PushedAuthorizationWire.Assemble(BuildModel(), "assertion");
 
-        var result = await PushedAuthorizationWire.SendAsync(new HttpClient(handler), request);
+        var result = await PushedAuthorizationWire.SendAsync(UdapClientFor(handler), request);
 
         result.IsError.ShouldBeTrue();
         result.StatusCode.ShouldBe(400);
@@ -151,10 +158,59 @@ public class ParConformanceTests
     {
         var request = PushedAuthorizationWire.Assemble(BuildModel(), "assertion");
 
-        var result = await PushedAuthorizationWire.SendAsync(new HttpClient(new ThrowingHandler()), request);
+        var result = await PushedAuthorizationWire.SendAsync(UdapClientFor(new ThrowingHandler()), request);
 
         result.IsError.ShouldBeTrue();
         result.Failure.ShouldBe("connection refused");
+    }
+
+    [Fact]
+    public async Task Send_GoesNowhereButTheSignedEndpoint()
+    {
+        var handler = new StubHandler(HttpStatusCode.Created, $$"""{"request_uri":"{{RequestUri}}","expires_in":60}""");
+        var request = PushedAuthorizationWire.Assemble(BuildModel(), "assertion");
+
+        var result = await PushedAuthorizationWire.SendAsync(
+            UdapClientFor(handler, signedEndpoint: "https://as.example.org/connect/other-par"), request);
+
+        result.IsError.ShouldBeTrue();
+        result.Failure.ShouldNotBeNull().ShouldContain("signed_metadata");
+        result.StatusCode.ShouldBe(0);
+        handler.Method.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Send_NeedsValidatedMetadata()
+    {
+        var handler = new StubHandler(HttpStatusCode.Created, "{}");
+        var request = PushedAuthorizationWire.Assemble(BuildModel(), "assertion");
+
+        var result = await PushedAuthorizationWire.SendAsync(UdapClientFor(handler, signedEndpoint: null), request);
+
+        result.IsError.ShouldBeTrue();
+        result.Failure.ShouldNotBeNull().ShouldContain("ValidateResource");
+        handler.Method.ShouldBeNull();
+    }
+
+    [Fact]
+    public void ToRequest_MapsTheFormOntoTheLibraryRequest()
+    {
+        var model = BuildModel();
+        model.Parameters.Add(new("aud", "https://fhir.example.org/r4"));
+
+        var request = PushedAuthorizationWire.ToRequest(PushedAuthorizationWire.Assemble(model, "assertion"));
+
+        request.Address.ShouldBe(ParEndpoint);
+        request.ClientId.ShouldBe(ClientId);
+        request.ClientAssertion.Value.ShouldBe("assertion");
+        request.ClientAssertion.Type.ShouldBe("urn:ietf:params:oauth:client-assertion-type:jwt-bearer");
+        request.ResponseType.ShouldBe("code");
+        request.State.ShouldBe("abc123");
+        request.Scope.ShouldBe("system/*.read udap");
+        request.RedirectUri.ShouldBe("https://client.example.org/callback");
+        request.CodeChallenge.ShouldBe("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
+        request.CodeChallengeMethod.ShouldBe("S256");
+        request.Parameters.Select(p => p.Key).ShouldBe(["aud", "udap"]);
     }
 
     // ---------- request checks ----------
@@ -423,6 +479,30 @@ public class ParConformanceTests
     }
 
     private static string Encode(JsonObject json) => Base64UrlEncoder.Encode(Encoding.UTF8.GetBytes(json.ToJsonString()));
+
+    /// <summary>
+    /// A UdapClient that already holds validated metadata, as it does after ValidateResource: the PAR endpoint in
+    /// it is the one the server signed. Null leaves the client without metadata.
+    /// </summary>
+    private static UdapClient UdapClientFor(HttpMessageHandler handler, string? signedEndpoint = ParEndpoint)
+    {
+        var validator = new UdapClientDiscoveryValidator(
+            new TrustChainValidator(new ChainProblemStatus(), false, NullLogger<TrustChainValidator>.Instance),
+            NullLogger<UdapClientDiscoveryValidator>.Instance,
+            null);
+
+        var options = Substitute.For<IOptionsMonitor<UdapClientOptions>>();
+        options.CurrentValue.Returns(new UdapClientOptions());
+
+        var client = new UdapClient(new HttpClient(handler), validator, options, NullLogger<UdapClient>.Instance);
+
+        if (signedEndpoint != null)
+        {
+            client.UdapServerMetadata = new UdapMetadata { PushedAuthorizationRequestEndpoint = signedEndpoint };
+        }
+
+        return client;
+    }
 
     private sealed class StubHandler(HttpStatusCode status, string body) : HttpMessageHandler
     {

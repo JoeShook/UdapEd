@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using UdapEd.Shared.Services.Fhir;
 using Hl7.Fhir.Model;
 using Hl7.Fhir.Serialization;
 using Microsoft.AspNetCore.Components;
@@ -77,7 +78,7 @@ public partial class TefcaIasForm : ComponentBase
                 }
                 else
                 {
-                    var person = new FhirJsonParser().Parse<RelatedPerson>(_hl7B2BModel.UserInformation.Value.ToString());
+                    var person = FhirJson.Parse<RelatedPerson>(_hl7B2BModel.UserInformation.Value.ToString());
                     _isOneself = false;
                     SetRelatedPersonPresentation(person);
                 }
@@ -92,7 +93,7 @@ public partial class TefcaIasForm : ComponentBase
         {
             try
             {
-                var patient = new FhirJsonParser().Parse<Patient>(_hl7B2BModel?.PatientInformation.ToString());
+                var patient = FhirJson.Parse<Patient>(_hl7B2BModel?.PatientInformation.ToString());
                 SetPatientPresentation(patient);
             }
             catch (Exception e)

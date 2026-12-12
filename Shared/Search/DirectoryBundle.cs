@@ -206,7 +206,7 @@ public sealed class DirectoryBundle
     /// </summary>
     private static IEnumerable<(string Path, string Reference)> References(Base node, string? path = null)
     {
-        foreach (var child in node.NamedChildren)
+        foreach (var child in node.NamedChildren())
         {
             var label = child.Value is Extension extension
                 ? ExtensionLabel(extension.Url) ?? child.ElementName

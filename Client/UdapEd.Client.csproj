@@ -18,8 +18,8 @@
     <ProjectReference Include="..\Shared\UdapEd.Shared.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Udap.CdsHooks.Model" Version="0.9.30" />
-    <PackageReference Include="Udap.Common" Version="0.9.30" />
+    <PackageReference Include="Udap.CdsHooks.Model" Version="0.9.35" />
+    <PackageReference Include="Udap.Common" Version="0.9.35" />
   </ItemGroup>
   <!--
     The default (partial) trim mode only trims assemblies marked trimmable, so these shipped whole to the browser.

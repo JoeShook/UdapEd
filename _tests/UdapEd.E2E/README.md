@@ -8,6 +8,7 @@ Playwright tests that drive the UdapEd UI through real UDAP flows against the de
 | `ClientCredentialsTests.Register_And_Get_Access_Token` | discovery → DCR for `client_credentials` → token request |
 | `TieredOAuthTests.Register_Sign_In_At_IdP_And_Get_Access_Token` | discovery → DCR for `authorization_code` with Tiered OAuth (`udap` + `openid`) → authorize naming `idp=https://idp1.securedcontrols.net` with PKCE → authorization server hands off to idp1 → sign in and allow consent at idp1, then at the authorization server → code exchange; the identity token must show `idp: TieredOAuth` and `amr: external` |
 | `AuthorizationCodeTests.Register_Sign_In_And_Get_Access_Token` | discovery → DCR for `authorization_code` (user scopes, B2B redirect) → authorize with PKCE → sign in with a test account and allow consent → code exchange |
+| `AuthorizationCodeTests.Register_Push_Sign_In_And_Get_Access_Token` | the same flow with a Pushed Authorization Request (RFC 9126): the authorization request is pushed to the PAR endpoint in the server's signed metadata, the browser carries only `client_id` and `request_uri` |
 
 The tests are skipped unless `UDAPED_URL` is set, so `dotnet test UdapEd.sln` never touches the live servers by accident.
 

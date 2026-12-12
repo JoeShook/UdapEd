@@ -7,18 +7,25 @@
 // */
 #endregion
 
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Duende.IdentityModel;
+using Duende.IdentityModel.Client;
+using Udap.Client;
+using Udap.Common.Certificates;
 using Udap.Model;
+using Udap.Model.Access;
 using UdapEd.Shared.Model;
 
 namespace UdapEd.Shared.Services;
 
 /// <summary>
-/// The wire side of a Pushed Authorization Request (RFC 9126): assembling the form body and posting it.
-/// Signing the client assertion needs the private key, so that part lives where the key is (the server
-/// controller, or the device in the MAUI app).
+/// The wire side of a Pushed Authorization Request (RFC 9126), on top of the Udap libraries: the client
+/// assertion is signed by <see cref="PushedAuthorizationRequestBuilder"/> and the request is sent by
+/// <see cref="IUdapClient.PushAuthorizationRequest"/>, which only posts to the endpoint the server signed.
+/// Signing needs the private key, so <see cref="Build"/> runs where the key is (the server controller, or the
+/// device in the MAUI app).
 /// </summary>
 public static class PushedAuthorizationWire
 {
@@ -55,6 +62,92 @@ public static class PushedAuthorizationWire
         };
     }
 
+    /// <summary>
+    /// Signs the client assertion with the library's <see cref="PushedAuthorizationRequestBuilder"/> and returns
+    /// the request for display and sending. Throws <see cref="JsonException"/> when an Authorization Extension
+    /// Object is not valid JSON.
+    /// </summary>
+    public static PushedAuthorizationRequestModel? Build(
+        PushedAuthorizationBuildModel model,
+        List<X509Certificate2> certificates,
+        string? signingAlgorithm)
+    {
+        var builder = PushedAuthorizationRequestBuilder.Create(model.ClientId, model.Endpoint, certificates);
+
+        if (!string.IsNullOrEmpty(model.Audience))
+        {
+            builder.WithAudience(model.Audience);
+        }
+
+        foreach (var extension in ParseExtensions(model.Extensions))
+        {
+            builder.WithExtension<object>(extension.Key, extension.Value);
+        }
+
+        var clientAssertion = builder.Build(signingAlgorithm).ClientAssertion?.Value;
+
+        return string.IsNullOrEmpty(clientAssertion) ? null : Assemble(model, clientAssertion);
+    }
+
+    /// <summary>
+    /// The request as the library sends it: the well-known authorization parameters in their own properties,
+    /// anything else (aud, idp, udap) as extra parameters, and the signed client assertion.
+    /// </summary>
+    public static PushedAuthorizationRequest ToRequest(PushedAuthorizationRequestModel model)
+    {
+        var request = new PushedAuthorizationRequest
+        {
+            Address = model.Endpoint,
+            ClientId = model.ClientId,
+            ClientCredentialStyle = ClientCredentialStyle.PostBody,
+            ClientAssertion = new ClientAssertion
+            {
+                Type = OidcConstants.ClientAssertionTypes.JwtBearer,
+                Value = model.ClientAssertion
+            },
+            // Set from the form below; the library requires one.
+            ResponseType = string.Empty
+        };
+
+        foreach (var (name, value) in model.Form)
+        {
+            switch (name)
+            {
+                // Client authentication: the library writes these from ClientId and ClientAssertion.
+                case OidcConstants.AuthorizeRequest.ClientId:
+                case OidcConstants.TokenRequest.ClientAssertionType:
+                case OidcConstants.TokenRequest.ClientAssertion:
+                    break;
+                case OidcConstants.AuthorizeRequest.ResponseType:
+                    request.ResponseType = value;
+                    break;
+                case OidcConstants.AuthorizeRequest.Scope:
+                    request.Scope = value;
+                    break;
+                case OidcConstants.AuthorizeRequest.RedirectUri:
+                    request.RedirectUri = value;
+                    break;
+                case OidcConstants.AuthorizeRequest.State:
+                    request.State = value;
+                    break;
+                case OidcConstants.AuthorizeRequest.Nonce:
+                    request.Nonce = value;
+                    break;
+                case OidcConstants.AuthorizeRequest.CodeChallenge:
+                    request.CodeChallenge = value;
+                    break;
+                case OidcConstants.AuthorizeRequest.CodeChallengeMethod:
+                    request.CodeChallengeMethod = value;
+                    break;
+                default:
+                    request.Parameters.Add(name, value);
+                    break;
+            }
+        }
+
+        return request;
+    }
+
     /// <summary>Authorization Extension Objects as JSON values, ready for a builder's WithExtension.</summary>
     public static Dictionary<string, JsonElement> ParseExtensions(Dictionary<string, string>? extensions)
     {
@@ -74,9 +167,59 @@ public static class PushedAuthorizationWire
         return parsed;
     }
 
-    /// <summary>Posts the request and reads the answer. Never throws for an HTTP or transport failure.</summary>
+    /// <summary>
+    /// Validates the server's UDAP metadata, then sends the request. The metadata is validated again here
+    /// because that is what tells the client which PAR endpoint the server signed; a request addressed anywhere
+    /// else is not sent. Never throws for an HTTP or transport failure.
+    /// </summary>
+    public static async Task<PushedAuthorizationResult> ValidateAndSendAsync(
+        IUdapClient udapClient,
+        ITrustAnchorStore? trustAnchorStore,
+        string? metadataUrl,
+        string? community,
+        PushedAuthorizationRequestModel request,
+        CancellationToken token = default)
+    {
+        if (string.IsNullOrEmpty(metadataUrl))
+        {
+            return new PushedAuthorizationResult
+            {
+                ReceivedAtUtc = DateTime.UtcNow,
+                Failure = "Not sent: load the server's UDAP metadata first."
+            };
+        }
+
+        try
+        {
+            var discovery = await udapClient.ValidateResource(metadataUrl, trustAnchorStore, community, cancellationToken: token);
+
+            if (discovery.IsError || udapClient.UdapServerMetadata == null)
+            {
+                return new PushedAuthorizationResult
+                {
+                    ReceivedAtUtc = DateTime.UtcNow,
+                    Failure = $"Not sent: the UDAP metadata at {metadataUrl} did not validate. {discovery.Error}".TrimEnd()
+                };
+            }
+        }
+        catch (Exception ex)
+        {
+            return new PushedAuthorizationResult
+            {
+                ReceivedAtUtc = DateTime.UtcNow,
+                Failure = $"Not sent: the UDAP metadata at {metadataUrl} could not be validated. {ex.Message}"
+            };
+        }
+
+        return await SendAsync(udapClient, request, token);
+    }
+
+    /// <summary>
+    /// Sends the request through <see cref="IUdapClient.PushAuthorizationRequest"/> and reads the answer. The
+    /// client must already hold validated metadata. Never throws for an HTTP or transport failure.
+    /// </summary>
     public static async Task<PushedAuthorizationResult> SendAsync(
-        HttpClient httpClient,
+        IUdapClient udapClient,
         PushedAuthorizationRequestModel request,
         CancellationToken token = default)
     {
@@ -90,17 +233,21 @@ public static class PushedAuthorizationWire
 
         try
         {
-            using var message = new HttpRequestMessage(HttpMethod.Post, request.Endpoint);
-            message.Content = new FormUrlEncodedContent(request.Form);
-            message.Headers.Accept.ParseAdd("application/json");
-
-            using var response = await httpClient.SendAsync(message, token);
+            var response = await udapClient.PushAuthorizationRequest(ToRequest(request), token);
 
             result.ReceivedAtUtc = DateTime.UtcNow;
-            result.StatusCode = (int)response.StatusCode;
-            result.ReasonPhrase = response.ReasonPhrase;
-            result.Headers = FormatHeaders(response);
-            result.Raw = await response.Content.ReadAsStringAsync(token);
+
+            if (response.HttpResponse == null)
+            {
+                // Refused by the client (not the signed endpoint), or the connection failed.
+                result.Failure = response.Exception?.Message ?? response.Error ?? "The request was not sent.";
+                return result;
+            }
+
+            result.StatusCode = (int)response.HttpStatusCode;
+            result.ReasonPhrase = response.HttpResponse.ReasonPhrase;
+            result.Headers = FormatHeaders(response.HttpResponse);
+            result.Raw = response.Raw;
 
             ReadBody(result);
         }

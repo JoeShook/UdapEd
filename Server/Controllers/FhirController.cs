@@ -101,7 +101,7 @@ public class FhirBaseController<T> : ControllerBase
                 return Ok(bundleJson);
             }
             // existing bundle... paging
-            var links = new FhirJsonParser().Parse<Bundle>(model.Bundle);
+            var links = FhirJson.Parse<Bundle>(model.Bundle);
             var nextBundle = await _fhirClient.ContinueAsync(links, model.PageDirection);
             CopyCustomHeadersToResponse();
             return Ok(await new FhirJsonSerializer().SerializeToStringAsync(nextBundle));
@@ -187,7 +187,7 @@ public class FhirBaseController<T> : ControllerBase
         try
         {
             _fhirClient.Settings.PreferredFormat = ResourceFormat.Json;
-            var parametersResource = await new FhirJsonParser().ParseAsync<Parameters>(parametersJson);
+            var parametersResource = FhirJson.Parse<Parameters>(parametersJson);
             var bundle = await _fhirClient.TypeOperationAsync<Patient>(operation, parametersResource);
             var bundleJson = await new FhirJsonSerializer().SerializeToStringAsync(bundle);
             CopyCustomHeadersToResponse();
