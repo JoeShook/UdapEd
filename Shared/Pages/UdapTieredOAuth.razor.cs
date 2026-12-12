@@ -28,8 +28,9 @@ namespace UdapEd.Shared.Pages;
 
 public partial class UdapTieredOAuth
 {
-    [CascadingParameter]
-    public CascadingAppState AppState { get; set; } = null!;
+    protected internal override string TestPrefix => "tiered";
+    protected internal override int ParStepNumber => 3;
+    protected internal override IEnumerable<string?> ExtraAuthorizeParameters => [AppState.AuthorizationCodeRequest?.IdPBaseUrl];
 
     private ErrorBoundary? ErrorBoundary { get; set; }
 
@@ -42,9 +43,6 @@ public partial class UdapTieredOAuth
 
     [Inject] IExternalWebAuthenticator? ExternalWebAuthenticator { get; set; }
 
-    [Inject] IAccessService AccessService { get; set; } = null!;
-    [Inject] IInfrastructure Infrastructure { get; set; } = null!;
-    [Inject] NavigationManager NavManager { get; set; } = null!;
 
     [Inject] private IJSRuntime JsRuntime { get; set; } = null!;
 
@@ -74,7 +72,7 @@ public partial class UdapTieredOAuth
 
     private string? _signingAlgorithm;
 
-    public string SigningAlgorithm
+    public override string SigningAlgorithm
     {
         get
         {
@@ -180,6 +178,7 @@ public partial class UdapTieredOAuth
 
         AccessToken = string.Empty;
         await AppState.SetPropertyAsync(this, nameof(AppState.AccessTokens), null, true, false);
+        await ResetPar();
         AuthorizationCodeRequest = new AuthorizationCodeRequest
         {
             RedirectUri = "Loading..."
@@ -215,13 +214,7 @@ public partial class UdapTieredOAuth
         BuildAuthorizeLink();
     }
 
-        private string AuthCodeRequestLink { get; set; } = string.Empty;
-
-    private AuthorizeHttpMethod AuthorizeMethod { get; set; } = AuthorizeHttpMethod.Get;
-
-    private string AuthorizeVerb => AuthorizeMethod.ToString().ToUpperInvariant();
-    
-    private void BuildAuthorizeLink()
+    protected internal override void BuildAuthorizeLink()
     {
         var sb = new StringBuilder();
         sb.Append(@AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint);
@@ -241,8 +234,7 @@ public partial class UdapTieredOAuth
             }
         }
 
-        AuthCodeRequestLink = sb.ToString();
-        StateHasChanged();
+        SetAuthorizeLink(sb.ToString());
     }
 
     private async Task GetAccessCode()
@@ -254,7 +246,18 @@ public partial class UdapTieredOAuth
         AppState.SetProperty(this, nameof(AppState.AuthorizationCodeRequest), AuthorizationCodeRequest, true, false);
         var url = new RequestUrl(AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint!);
 
-        var accessCodeRequestUrl = url.AppendParams(
+        if (ParNotPushed)
+        {
+            AppState.SetProperty(this, nameof(AppState.AccessCodeRequestResult), new AccessCodeRequestResult
+            {
+                IsError = true,
+                Message = "Push the authorization request first: there is no request_uri to send yet."
+            });
+            LoginRedirectLinkText = "Login Redirect";
+            return;
+        }
+
+        var accessCodeRequestUrl = UsePar ? url.AppendParams(ParAuthorizeParameters) : url.AppendParams(
             AppState.AuthorizationCodeRequest?.ClientId,
             AppState.AuthorizationCodeRequest?.ResponseType,
             AppState.AuthorizationCodeRequest?.State,
@@ -320,6 +323,7 @@ public partial class UdapTieredOAuth
             {
                 _callBackHandled = true;
                 _step2Expanded = false;
+                _stepParExpanded = false;
                 _step3Expanded = false;
                 _step4Expanded = true;
                 _step5Expanded = true;
@@ -492,6 +496,13 @@ public partial class UdapTieredOAuth
     private async Task LaunchAuthorize()
     {
         BuildAuthorizeLink();
+
+        if (string.IsNullOrWhiteSpace(AuthCodeRequestLink))
+        {
+            return;
+        }
+
+        await MarkParSent();
 
         if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst() || OperatingSystem.IsWindows())
         {

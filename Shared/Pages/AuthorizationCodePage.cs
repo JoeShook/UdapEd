@@ -7,7 +7,12 @@
 // */
 #endregion
 
+using System.IdentityModel.Tokens.Jwt;
 using System.Text;
+using Microsoft.AspNetCore.Components;
+using Microsoft.IdentityModel.Tokens;
+using Udap.Client.Messages;
+using UdapEd.Shared.Components;
 using Microsoft.AspNetCore.WebUtilities;
 using UdapEd.Shared.Conformance;
 using UdapEd.Shared.Model;
@@ -16,25 +21,89 @@ using UdapEd.Shared.Services;
 namespace UdapEd.Shared.Pages;
 
 /// <summary>
-/// Pushed Authorization Requests (RFC 9126) in the authorization code flow: the request is posted to the server
-/// first, signed like a token request, and the browser then carries only client_id and a request_uri.
+/// What the pages that run the authorization code flow share: Pushed Authorization Requests (RFC 9126), where the
+/// request is posted to the server first, signed like a token request, and the browser then carries only client_id
+/// and a request_uri; and the diagram of how the request travels.
 /// </summary>
-public partial class UdapBusinessToBusiness
+public abstract class AuthorizationCodePage : ComponentBase
 {
+    [CascadingParameter]
+    public CascadingAppState AppState { get; set; } = null!;
+
+    [Inject] protected internal IAccessService AccessService { get; set; } = null!;
+    [Inject] protected internal IInfrastructure Infrastructure { get; set; } = null!;
+    [Inject] protected internal NavigationManager NavManager { get; set; } = null!;
+
+    public abstract string SigningAlgorithm { get; set; }
+
+    /// <summary>Prefix of the page's data-testid values: b2b, consumer, tiered.</summary>
+    protected internal abstract string TestPrefix { get; }
+
+    /// <summary>The number the PAR step takes when it is shown. Later steps move down by one.</summary>
+    protected internal abstract int ParStepNumber { get; }
+
+    /// <summary>False while the page is showing another flow, such as client credentials.</summary>
+    protected internal virtual bool IsAuthorizationCodeFlow => true;
+
+    /// <summary>True on a page that signs Authorization Extension Objects into the client assertion.</summary>
+    protected internal virtual bool UsesExtensionObjects => false;
+
+    /// <summary>Authorize parameters beyond the common ones, as name=value. Tiered OAuth adds idp.</summary>
+    protected internal virtual IEnumerable<string?> ExtraAuthorizeParameters => [];
+
+    /// <summary>Builds the authorize link from the page's fields and hands it to <see cref="SetAuthorizeLink"/>.</summary>
+    protected internal abstract void BuildAuthorizeLink();
+
+    protected internal string AuthCodeRequestLink { get; set; } = string.Empty;
+
+    protected internal AuthorizeHttpMethod AuthorizeMethod { get; set; } = AuthorizeHttpMethod.Get;
+
+    protected internal string AuthorizeVerb => AuthorizeMethod.ToString().ToUpperInvariant();
+
+    /// <summary>
+    /// With PAR the browser carries only client_id and the request_uri; the full link is kept to show what it replaces.
+    /// </summary>
+    protected internal void SetAuthorizeLink(string classicLink)
+    {
+        _classicAuthorizeLink = classicLink;
+        AuthCodeRequestLink = UsePar ? ParAuthorizeLink() : _classicAuthorizeLink;
+        StateHasChanged();
+    }
+
+    protected internal bool RequiresTefcaCertification()
+    {
+        var required = AppState.MetadataVerificationModel?.UdapServerMetaData?.UdapCertificationsRequired;
+        return required != null && required.Contains("https://rce.sequoiaproject.org/udap/profiles/basic-app-certification");
+    }
+
+    private static string JwtHeader(string? token)
+    {
+        if (string.IsNullOrEmpty(token))
+        {
+            return string.Empty;
+        }
+
+        return JsonExtensions.FormatJson(Base64UrlEncoder.Decode(new JwtSecurityToken(token).EncodedHeader));
+    }
+
+    private IEnumerable<string> ExtraParameterNames => ExtraAuthorizeParameters
+        .Where(p => p != null && p.IndexOf('=') > 0)
+        .Select(p => p![..p.IndexOf('=')].Trim());
+
     private static readonly PushedAuthorizationState NoPar = new();
 
-    private bool _stepParExpanded;
-    private bool _parBusy;
-    private string? _parError;
-    private string _classicAuthorizeLink = string.Empty;
+    protected internal bool _stepParExpanded;
+    protected internal bool _parBusy;
+    protected internal string? _parError;
+    protected internal string _classicAuthorizeLink = string.Empty;
 
-    private PushedAuthorizationState Par => AppState.PushedAuthorization ?? NoPar;
+    protected internal PushedAuthorizationState Par => AppState.PushedAuthorization ?? NoPar;
 
     private string? _parEndpointSource;
     private string? _parEndpoint;
 
     /// <summary>The server's PAR endpoint, taken only from its signed metadata.</summary>
-    private string? ParEndpoint
+    protected internal string? ParEndpoint
     {
         get
         {
@@ -50,25 +119,30 @@ public partial class UdapBusinessToBusiness
         }
     }
 
-    private bool UsePar =>
-        AppState.Oauth2Flow == Oauth2FlowEnum.authorization_code && Par.Enabled && !string.IsNullOrEmpty(ParEndpoint);
+    protected internal bool UsePar =>
+        IsAuthorizationCodeFlow && Par.Enabled && !string.IsNullOrEmpty(ParEndpoint);
 
-    /// <summary>Step numbers shift by one after step 3 when the PAR step is shown.</summary>
-    private int Step(int number) => UsePar && number >= 4 ? number + 1 : number;
+    /// <summary>Step numbers from the PAR step on shift by one when it is shown.</summary>
+    protected internal int Step(int number) => UsePar && number >= ParStepNumber ? number + 1 : number;
 
-    private string? TokenEndpoint => AppState.MetadataVerificationModel?.UdapServerMetaData?.TokenEndpoint;
+    /// <summary>The step that builds the authorization request, just before the PAR step.</summary>
+    protected internal int BuildStepNumber => ParStepNumber - 1;
 
-    private string? AuthorizeEndpoint => AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint;
+    protected internal string? TokenEndpoint => AppState.MetadataVerificationModel?.UdapServerMetaData?.TokenEndpoint;
 
-    private string ParAudience => string.IsNullOrEmpty(Par.Audience) ? ParEndpoint ?? string.Empty : Par.Audience;
+    protected internal string? AuthorizeEndpoint => AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint;
 
-    private List<string> SelectedExtensionNames =>
-        AppState.AuthorizationExtObjects.Where(a => a.Value.UseInAuth).Select(a => a.Key).ToList();
+    protected internal string ParAudience => string.IsNullOrEmpty(Par.Audience) ? ParEndpoint ?? string.Empty : Par.Audience;
 
-    private Task SavePar(PushedAuthorizationState state) =>
+    protected internal List<string> SelectedExtensionNames =>
+        UsesExtensionObjects
+            ? AppState.AuthorizationExtObjects.Where(a => a.Value.UseInAuth).Select(a => a.Key).ToList()
+            : [];
+
+    protected internal Task SavePar(PushedAuthorizationState state) =>
         AppState.SetPropertyAsync(this, nameof(AppState.PushedAuthorization), state, true, false);
 
-    private async Task OnParChanged(bool enabled)
+    protected internal async Task OnParChanged(bool enabled)
     {
         _parError = null;
         await SavePar(new PushedAuthorizationState { Enabled = enabled, Audience = Par.Audience });
@@ -77,7 +151,7 @@ public partial class UdapBusinessToBusiness
     }
 
     /// <summary>A new authorization request makes any earlier pushed request stale.</summary>
-    private async Task ResetPar()
+    protected internal async Task ResetPar()
     {
         _parError = null;
 
@@ -87,7 +161,7 @@ public partial class UdapBusinessToBusiness
         }
     }
 
-    private async Task SetParAudience(string? audience)
+    protected internal async Task SetParAudience(string? audience)
     {
         _parError = null;
         await SavePar(new PushedAuthorizationState
@@ -99,7 +173,7 @@ public partial class UdapBusinessToBusiness
     }
 
     /// <summary>The authorization request parameters from step 3, as name and value.</summary>
-    private List<KeyValuePair<string, string>> ParParameters()
+    protected internal List<KeyValuePair<string, string>> ParParameters()
     {
         var request = AppState.AuthorizationCodeRequest;
         var parameters = new List<KeyValuePair<string, string>>();
@@ -109,7 +183,7 @@ public partial class UdapBusinessToBusiness
             return parameters;
         }
 
-        string?[] pairs =
+        List<string?> pairs =
         [
             request.ResponseType,
             request.State,
@@ -118,7 +192,8 @@ public partial class UdapBusinessToBusiness
             request.RedirectUri,
             request.Aud,
             AppState.Pkce.EnablePkce ? AppState.Pkce.CodeChallenge : null,
-            AppState.Pkce.EnablePkce ? AppState.Pkce.CodeChallengeMethod : null
+            AppState.Pkce.EnablePkce ? AppState.Pkce.CodeChallengeMethod : null,
+            .. ExtraAuthorizeParameters
         ];
 
         foreach (var pair in pairs)
@@ -134,7 +209,7 @@ public partial class UdapBusinessToBusiness
         return parameters;
     }
 
-    private async Task BuildParRequest()
+    protected internal async Task BuildParRequest()
     {
         _parError = null;
 
@@ -142,7 +217,7 @@ public partial class UdapBusinessToBusiness
 
         if (AppState.AuthorizationCodeRequest == null || string.IsNullOrEmpty(clientId))
         {
-            _parError = "Build the authorization code request in step 3 first.";
+            _parError = $"Build the authorization code request in step {BuildStepNumber} first.";
             return;
         }
 
@@ -162,20 +237,20 @@ public partial class UdapBusinessToBusiness
 
         try
         {
-            // Save edits made to the step 3 fields, as the other steps do.
-            await AppState.SetPropertyAsync(this, nameof(AppState.AuthorizationCodeRequest), AuthorizationCodeRequest, true, false);
+            // Save edits made to the request fields, as the other steps do.
+            await AppState.SetPropertyAsync(this, nameof(AppState.AuthorizationCodeRequest), AppState.AuthorizationCodeRequest, true, false);
 
-            if (ServerRequiresTefcaCertification())
+            if (RequiresTefcaCertification())
             {
                 await Infrastructure.ResolveAiaIntermediates();
             }
 
             var parameters = ParParameters();
 
-            // Step 3 shows a placeholder for a moment while it builds; a request without response_type is not ready.
+            // The build step shows a placeholder for a moment while it builds; a request without response_type is not ready.
             if (parameters.All(p => p.Key != "response_type"))
             {
-                _parError = "Build the authorization code request in step 3 first.";
+                _parError = $"Build the authorization code request in step {BuildStepNumber} first.";
                 return;
             }
 
@@ -185,16 +260,20 @@ public partial class UdapBusinessToBusiness
                 Endpoint = ParEndpoint,
                 Audience = ParAudience,
                 Parameters = parameters,
-                Extensions = AppState.AuthorizationExtObjects
-                    .Where(a => a.Value.UseInAuth && !string.IsNullOrWhiteSpace(a.Value.Json))
-                    .ToDictionary(a => a.Key, a => a.Value.Json)
+                Extensions = UsesExtensionObjects
+                    ? AppState.AuthorizationExtObjects
+                        .Where(a => a.Value.UseInAuth && !string.IsNullOrWhiteSpace(a.Value.Json))
+                        .ToDictionary(a => a.Key, a => a.Value.Json)
+                    : []
             };
 
             var request = await AccessService.BuildPushedAuthorizationRequest(model, SigningAlgorithm);
 
             if (request == null)
             {
-                _parError = "Could not build the pushed authorization request. Check that the client certificate is loaded and the extension objects are valid JSON.";
+                _parError = UsesExtensionObjects
+                    ? "Could not build the pushed authorization request. Check that the client certificate is loaded and the extension objects are valid JSON."
+                    : "Could not build the pushed authorization request. Check that the client certificate is loaded.";
             }
 
             await SavePar(new PushedAuthorizationState { Enabled = true, Audience = Par.Audience, Request = request });
@@ -207,7 +286,7 @@ public partial class UdapBusinessToBusiness
         BuildAuthorizeLink();
     }
 
-    private async Task PushParRequest()
+    protected internal async Task PushParRequest()
     {
         if (Par.Request == null)
         {
@@ -241,7 +320,7 @@ public partial class UdapBusinessToBusiness
     }
 
     /// <summary>The authorization request after a push: client_id and the request_uri, nothing else.</summary>
-    private string ParAuthorizeLink()
+    protected internal string ParAuthorizeLink()
     {
         if (Par.Result is not { IsError: false, RequestUri: { Length: > 0 } requestUri } ||
             AppState.AuthorizationCodeRequest?.ClientId == null)
@@ -253,7 +332,7 @@ public partial class UdapBusinessToBusiness
     }
 
     /// <summary>The request_uri is single use: note when it went to the authorization endpoint.</summary>
-    private async Task MarkParSent()
+    protected internal async Task MarkParSent()
     {
         if (UsePar && Par.Result != null && Par.SentToAuthorizeAtUtc == null)
         {
@@ -268,11 +347,11 @@ public partial class UdapBusinessToBusiness
         }
     }
 
-    private void OnParExpired() => StateHasChanged();
+    protected internal void OnParExpired() => StateHasChanged();
 
     // ---------- display ----------
 
-    private string ParRequestHead
+    protected internal string ParRequestHead
     {
         get
         {
@@ -295,7 +374,7 @@ public partial class UdapBusinessToBusiness
     /// The form body in display blocks: runs of ordinary parameters, with client_assertion in a block of its own
     /// so it can be highlighted.
     /// </summary>
-    private IEnumerable<(string Text, bool IsAssertion)> ParBodyParts
+    protected internal IEnumerable<(string Text, bool IsAssertion)> ParBodyParts
     {
         get
         {
@@ -328,7 +407,7 @@ public partial class UdapBusinessToBusiness
         }
     }
 
-    private string ParResponseText
+    protected internal string ParResponseText
     {
         get
         {
@@ -366,12 +445,22 @@ public partial class UdapBusinessToBusiness
         }
     }
 
-    private string ParJwtHeader => GetJwtHeader(Par.Request?.ClientAssertion) ?? string.Empty;
+    protected internal string ParJwtHeader => JwtHeader(Par.Request?.ClientAssertion);
+
+    /// <summary>True when PAR is on and there is no request_uri to send to the authorization endpoint yet.</summary>
+    protected internal bool ParNotPushed => UsePar && Par.Result is not { IsError: false };
+
+    /// <summary>The two parameters the authorization endpoint gets after a push.</summary>
+    protected internal string?[] ParAuthorizeParameters =>
+    [
+        AppState.AuthorizationCodeRequest?.ClientId,
+        $"{PushedAuthorizationWire.RequestUriParameter}={Par.Result?.RequestUri}"
+    ];
 
     private PushedAuthorizationRequestModel? _checkedParRequest;
     private List<ConformanceCheck> _parRequestChecks = [];
 
-    private IReadOnlyList<ConformanceCheck> ParRequestChecks
+    protected internal IReadOnlyList<ConformanceCheck> ParRequestChecks
     {
         get
         {
@@ -388,7 +477,7 @@ public partial class UdapBusinessToBusiness
     private PushedAuthorizationResult? _checkedParResult;
     private List<ConformanceCheck> _parResponseChecks = [];
 
-    private IReadOnlyList<ConformanceCheck> ParResponseChecks
+    protected internal IReadOnlyList<ConformanceCheck> ParResponseChecks
     {
         get
         {
@@ -404,8 +493,8 @@ public partial class UdapBusinessToBusiness
 
     // ---------- flow diagram ----------
 
-    private string FlowSummary => UsePar
-        ? "With PAR the request reaches the server before the browser is involved. The server authenticates the client and checks the extension objects up front, so the browser only ever carries a reference to the request."
+    protected internal string FlowSummary => UsePar
+        ? $"With PAR the request reaches the server before the browser is involved. The server authenticates the client and checks {(UsesExtensionObjects ? "the extension objects" : "the request")} up front, so the browser only ever carries a reference to the request."
         : "Without PAR every request parameter rides in the browser's URL, where it can be read or changed. The server first learns who the client really is at the token request, after the user has logged in.";
 
     private static string PathOf(string? url, string fallback) =>
@@ -427,7 +516,7 @@ public partial class UdapBusinessToBusiness
             string.IsNullOrEmpty(error) ? null : error);
     }
 
-    private IReadOnlyList<FlowLeg> FlowLegs
+    protected internal IReadOnlyList<FlowLeg> FlowLegs
     {
         get
         {
@@ -441,7 +530,9 @@ public partial class UdapBusinessToBusiness
             {
                 requestParameters.Add("code_challenge");
             }
+            requestParameters.AddRange(ExtraParameterNames);
 
+            var launchStep = ParStepNumber + 1;
             var authorizeTitle = $"{AuthorizeVerb} {PathOf(AuthorizeEndpoint, "/authorize")}";
             var authorizeReady = UsePar ? Par.Result is { IsError: false } : requestBuilt;
             var authorizeStatus = callbackError != null ? FlowStatus.Error
@@ -469,7 +560,7 @@ public partial class UdapBusinessToBusiness
                 {
                     Carries = pushed,
                     Status = pushStatus,
-                    Step = $"Step {Step(3) + 1}"
+                    Step = $"Step {ParStepNumber}"
                 });
 
                 var refused = Par.Result is { IsError: true };
@@ -498,7 +589,7 @@ public partial class UdapBusinessToBusiness
                         new FlowItem("request_uri", false, "An opaque, one-time reference")
                     ],
                     Status = authorizeStatus,
-                    Step = $"Step {Step(5)}"
+                    Step = $"Step {Step(launchStep)}"
                 });
             }
             else
@@ -510,7 +601,7 @@ public partial class UdapBusinessToBusiness
                     ViaLabel = "redirect",
                     Carries = requestParameters.Select(p => new FlowItem(p)).ToList(),
                     Status = authorizeStatus,
-                    Step = "Step 5"
+                    Step = $"Step {launchStep}"
                 });
             }
 
@@ -552,12 +643,14 @@ public partial class UdapBusinessToBusiness
             legs.Add(new FlowLeg(FlowLane.Client, FlowLane.Server, FlowChannel.Back,
                 $"POST {PathOf(TokenEndpoint, "/token")}",
                 UsePar
-                    ? "The code, with a new client assertion. It carries no extension objects: the server already has them from the pushed request and rejects a repeat."
+                    ? UsesExtensionObjects
+                        ? "The code, with a new client assertion. It carries no extension objects: the server already has them from the pushed request and rejects a repeat."
+                        : "The code, with a new client assertion. The one signed for the pushed request cannot be used again."
                     : "The code, with the client's signed assertion. This is the first time the server authenticates the client.")
             {
                 Carries = tokenCarries,
                 Status = tokenStatus,
-                Step = $"Steps {Step(6)} and {Step(7)}"
+                Step = $"Steps {Step(launchStep + 1)} and {Step(launchStep + 2)}"
             });
 
             legs.Add(new FlowLeg(FlowLane.Server, FlowLane.Client, FlowChannel.Back,
