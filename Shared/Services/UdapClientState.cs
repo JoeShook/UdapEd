@@ -59,6 +59,8 @@ public class UdapClientState : IAppState
    
     public LoginCallBackResult? LoginCallBackResult { get; set; }
 
+    public PushedAuthorizationState? PushedAuthorization { get; set; }
+
     public SmartSession? SmartSession { get; set; }
 
     public void UpdateAccessTokens(ComponentBase source, TokenResponseModel? tokenResponseModel)

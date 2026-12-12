@@ -692,3 +692,266 @@ textarea.pre {
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z'/%3E%3C/svg%3E") center / 14px 14px no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z'/%3E%3C/svg%3E") center / 14px 14px no-repeat;
 }
+
+/* AuthorizationFlowDiagram: a sequence diagram of the authorization code flow. Each row is one message: a number
+   or status mark, a track with the three lanes and the arrow, and the words. */
+.udaped-flow {
+    --flow-back: var(--mud-palette-primary, #1F7A8C);
+    --flow-front: var(--mud-palette-warning, #B7791F);
+    --flow-user: var(--mud-palette-text-secondary, #5B6770);
+}
+
+.udaped-flow-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-right: 16px;
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.udaped-flow-key {
+    display: inline-block;
+    width: 28px;
+    border-top: 2px solid var(--flow-back);
+}
+
+.udaped-flow-key.is-front {
+    border-top: 2px dashed var(--flow-front);
+}
+
+.udaped-flow-row {
+    display: grid;
+    grid-template-columns: 28px minmax(220px, 5fr) minmax(0, 6fr);
+    column-gap: 12px;
+    align-items: stretch;
+}
+
+.udaped-flow-num {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.udaped-flow-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1px solid var(--udaped-rule);
+    font-size: 0.6875rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+/* The three lifelines are drawn as background lines, so they run unbroken from row to row. */
+.udaped-flow-track {
+    position: relative;
+    min-height: 56px;
+    background-image:
+        linear-gradient(var(--udaped-rule), var(--udaped-rule)),
+        linear-gradient(var(--udaped-rule), var(--udaped-rule)),
+        linear-gradient(var(--udaped-rule), var(--udaped-rule));
+    background-size: 1px 100%;
+    background-repeat: no-repeat;
+    background-position: 16.667% 0, 50% 0, 83.333% 0;
+}
+
+.udaped-flow-head .udaped-flow-track {
+    min-height: 34px;
+    background-image: none;
+}
+
+.udaped-flow-lane {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 4px 8px;
+    border: 1px solid var(--udaped-rule);
+    border-radius: 4px;
+    background: var(--mud-palette-surface);
+}
+
+.udaped-flow-arrow {
+    position: absolute;
+    height: 0;
+    border-top: 2px solid var(--flow-color);
+}
+
+.udaped-flow-leg.is-back { --flow-color: var(--flow-back); }
+.udaped-flow-leg.is-front { --flow-color: var(--flow-front); }
+.udaped-flow-leg.is-user { --flow-color: var(--flow-user); }
+
+.udaped-flow-leg.is-front .udaped-flow-arrow,
+.udaped-flow-leg.is-user .udaped-flow-arrow {
+    border-top-style: dashed;
+}
+
+/* Arrowheads. */
+.udaped-flow-arrow::after,
+.udaped-flow-arrow.to-both::before {
+    content: "";
+    position: absolute;
+    top: -6px;
+    border: 5px solid transparent;
+}
+
+.udaped-flow-arrow.to-right::after,
+.udaped-flow-arrow.to-both::after {
+    right: -1px;
+    border-right-width: 0;
+    border-left: 8px solid var(--flow-color);
+}
+
+.udaped-flow-arrow.to-left::after,
+.udaped-flow-arrow.to-both::before {
+    left: -1px;
+    border-left-width: 0;
+    border-right: 8px solid var(--flow-color);
+}
+
+.udaped-flow-text {
+    padding: 8px 0;
+    min-width: 0;
+    border-bottom: 1px solid var(--udaped-rule);
+}
+
+.udaped-flow-head .udaped-flow-text {
+    border-bottom: none;
+}
+
+.udaped-flow-title {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-family: var(--udaped-font-mono);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.udaped-flow-step {
+    font-family: var(--mud-typography-default-family);
+    font-size: 0.6875rem;
+    font-weight: 400;
+    color: var(--mud-palette-text-secondary);
+    border: 1px solid var(--udaped-rule);
+    border-radius: 10px;
+    padding: 0 8px;
+}
+
+.udaped-flow-desc {
+    font-size: 0.8125rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.udaped-flow-carries {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.udaped-flow-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-family: var(--udaped-font-mono);
+    font-size: 0.6875rem;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+}
+
+.udaped-flow-item.is-protected {
+    background: color-mix(in srgb, var(--flow-back) 14%, var(--mud-palette-surface, #FFFFFF));
+    border-color: color-mix(in srgb, var(--flow-back) 40%, transparent);
+}
+
+.udaped-flow-item.is-exposed {
+    background: color-mix(in srgb, var(--flow-front) 14%, var(--mud-palette-surface, #FFFFFF));
+    border-color: color-mix(in srgb, var(--flow-front) 45%, transparent);
+}
+
+.mud-icon-root.udaped-flow-item-icon {
+    font-size: 0.75rem;
+    vertical-align: middle;
+}
+
+.udaped-flow-result {
+    margin-top: 4px;
+    font-family: var(--udaped-font-mono);
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+}
+
+/* A leg that has not run yet is quiet; the next one to run is marked; a failed one is red. */
+.udaped-flow-leg.is-pending .udaped-flow-arrow,
+.udaped-flow-leg.is-pending .udaped-flow-text {
+    opacity: 0.5;
+}
+
+.udaped-flow-leg.is-ready .udaped-flow-text {
+    box-shadow: inset 3px 0 0 var(--udaped-accent);
+    padding-left: 10px;
+}
+
+.udaped-flow-leg.is-error { --flow-color: var(--mud-palette-error, #B3261E); }
+
+.udaped-flow-leg.is-error .udaped-flow-text {
+    box-shadow: inset 3px 0 0 var(--mud-palette-error, #B3261E);
+    padding-left: 10px;
+}
+
+@media (max-width: 720px) {
+    .udaped-flow-row {
+        grid-template-columns: 24px minmax(0, 1fr);
+    }
+
+    .udaped-flow-track {
+        display: none;
+    }
+}
+
+/* RequestUriCountdown and the PAR step's response. */
+.udaped-countdown {
+    padding: 8px 10px;
+    border: 1px solid var(--udaped-rule);
+    border-radius: 4px;
+    margin: 8px 0;
+}
+
+.udaped-countdown.is-live {
+    background: var(--udaped-tint-success);
+}
+
+.udaped-countdown.is-expired {
+    background: var(--udaped-tint-error);
+}
+
+.udaped-par-compare {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin: 8px 0;
+}
+
+.udaped-par-compare pre {
+    white-space: pre-wrap;
+    word-break: break-all;
+    margin: 0;
+}
+
+.udaped-par-compare .is-replaced pre {
+    opacity: 0.6;
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, var(--mud-palette-text-primary) 35%, transparent);
+}

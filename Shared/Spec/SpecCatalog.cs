@@ -87,7 +87,13 @@ public static class SpecCatalog
         "tefca-ff", "TEFCA FHIR SOP", "SOP: Facilitated FHIR Implementation", "2.0",
         "Summarized from the RCE's published SOP. See the SOP for the normative text.", QuotesVerbatim: false);
 
+    public static readonly SpecSource Rfc9126 = new(
+        "rfc9126", "RFC 9126", "OAuth 2.0 Pushed Authorization Requests", "September 2021",
+        "Summarized from IETF RFC 9126. See the RFC for the normative text.", QuotesVerbatim: false);
+
     private const string SsraaBase = "https://hl7.org/fhir/us/udap-security/STU2/";
+
+    private const string Rfc9126Base = "https://www.rfc-editor.org/rfc/rfc9126.html#section-";
 
     private const string TefcaFhirSopUrl =
         "https://rce.sequoiaproject.org/wp-content/uploads/2026/02/SOP-Facilitated-FHIR-Implementation-2.0-Draft-508.pdf";
@@ -198,6 +204,24 @@ public static class SpecCatalog
             Udap("udap-user-auth-stu1", "4. IdP interaction with the user"),
             "The IdP authenticates the user with OpenID Connect and returns a code; the data holder redeems it with its own UDAP authentication token, validates the ID token, and maps the user before asking for consent."),
 
+        // ---- RFC 9126 Pushed Authorization Requests (summaries) ----
+        Rfc9126_("1", "Why push the request",
+            "An ordinary authorization request travels through the browser as a URL: nothing authenticates the client, nothing protects the parameters from being read or changed, and long requests can outgrow a URL. With PAR the client posts the parameters straight to the authorization server, which answers with a request_uri. The browser then carries only client_id and that reference."),
+        Rfc9126_("2", "Pushed authorization request endpoint",
+            "The endpoint takes an HTTP POST with the authorization request parameters in an application/x-www-form-urlencoded body. It is not opened in the browser. The rules for client authentication at the token endpoint apply here too, and for a client that authenticates with a signed JWT the server accepts its issuer identifier, its token endpoint URL or its PAR endpoint URL as the audience."),
+        Rfc9126_("2.1", "Request",
+            "The client sends the parameters it would have sent to the authorization endpoint (response_type, redirect_uri, scope, state, code_challenge and so on) plus its client authentication. A request_uri parameter is not allowed here. The server authenticates the client and validates the request as it would at the authorization endpoint."),
+        Rfc9126_("2.2", "Successful response",
+            "The server answers 201 Created with JSON holding request_uri, a reference to the stored request that is meant to be used once, and expires_in, its lifetime in seconds as a positive integer. The reference is bound to the client that pushed it. The RFC suggests the form urn:ietf:params:oauth:request_uri:<reference> and a short lifetime, between 5 and 600 seconds."),
+        Rfc9126_("2.3", "Error response",
+            "Errors use the token endpoint's error format: a JSON body with error and optionally error_description, and a 4xx status. For example invalid_request for a bad parameter or a request_uri sent to this endpoint, and invalid_client for failed client authentication."),
+        Rfc9126_("4", "Authorization request",
+            "The client sends the browser to the authorization endpoint with only client_id and the request_uri it received. The server looks the pushed request up, rejects a reference that is expired, already used or pushed by a different client, and continues with the stored parameters."),
+        Rfc9126_("5", "Authorization server metadata",
+            "A server that supports PAR publishes pushed_authorization_request_endpoint in its metadata. It may also publish require_pushed_authorization_requests to say that it accepts authorization requests only through PAR."),
+        Rfc9126_("7.1", "Request URI guessing",
+            "The request_uri must be hard to guess: the reference is generated with enough randomness that an attacker cannot predict one."),
+
         // ---- TEFCA Facilitated FHIR SOP (summaries; see QuotesVerbatim) ----
         new("tefca-ff:6.1", TefcaFhirSop, "6.1", "x5c and the issuing intermediate",
             TefcaFhirSopUrl,
@@ -224,6 +248,9 @@ public static class SpecCatalog
     /// <summary>Percent-encodes text for a text fragment; '-', ',' and '&amp;' are syntax there, so they are encoded too.</summary>
     public static string TextFragment(string text) =>
         Uri.EscapeDataString(text).Replace("-", "%2D");
+
+    private static SpecSection Rfc9126_(string number, string title, string text) =>
+        new($"rfc9126:{number}", Rfc9126, number, title, Rfc9126Base + number, text);
 
     private static SpecSection Ssraa_(string number, string title, string page, string text, bool summary = false) =>
         new($"ssraa:{number}", Ssraa, number, title, SsraaBase + page, text, summary);

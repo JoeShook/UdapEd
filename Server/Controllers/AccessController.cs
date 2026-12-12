@@ -306,6 +306,70 @@ public class AccessController : Controller
         return Ok(tokenResponseModel);
     }
 
+    /// <summary>
+    /// Builds a Pushed Authorization Request (RFC 9126). The client authenticates as it does at the token
+    /// endpoint, and the Authorization Extension Objects ride in that client assertion.
+    /// </summary>
+    [HttpPost("BuildPushedAuthorizationRequest")]
+    public IActionResult BuildPushedAuthorizationRequest(
+        [FromBody] PushedAuthorizationBuildModel model,
+        [FromQuery] string alg)
+    {
+        var clientCertWithKey = HttpContext.Session.GetString(UdapEdConstants.UDAP_CLIENT_CERTIFICATE_WITH_KEY);
+
+        if (clientCertWithKey == null)
+        {
+            return BadRequest("Cannot find a certificate.  Reload the certificate.");
+        }
+
+        if (string.IsNullOrEmpty(model.Endpoint))
+        {
+            return BadRequest("Missing pushed authorization request endpoint.");
+        }
+
+        var certBytes = Convert.FromBase64String(clientCertWithKey);
+        var clientCert = X509CertificateLoader.LoadPkcs12(certBytes, "ILikePasswords", X509KeyStorageFlags.Exportable);
+
+        var x5cCerts = HttpContext.Session.GetX5cCertificates(clientCert, UdapEdConstants.UDAP_INTERMEDIATE_CERTIFICATES);
+
+        // The Authentication Token is the one a client sends to the token endpoint; only its aud differs.
+        var assertionBuilder = AccessTokenRequestForClientCredentialsBuilder.Create(
+            model.ClientId,
+            string.IsNullOrEmpty(model.Audience) ? model.Endpoint : model.Audience,
+            x5cCerts);
+
+        try
+        {
+            foreach (var extension in PushedAuthorizationWire.ParseExtensions(model.Extensions))
+            {
+                assertionBuilder.WithExtension(extension.Key, (object)extension.Value);
+            }
+        }
+        catch (JsonException ex)
+        {
+            return BadRequest($"An Authorization Extension Object is not valid JSON: {ex.Message}");
+        }
+
+        var clientAssertion = assertionBuilder.Build(alg).ClientAssertion?.Value;
+
+        if (string.IsNullOrEmpty(clientAssertion))
+        {
+            return BadRequest("Could not sign the client assertion.");
+        }
+
+        return Ok(PushedAuthorizationWire.Assemble(model, clientAssertion));
+    }
+
+    [HttpPost("PushAuthorizationRequest")]
+    public async Task<IActionResult> PushAuthorizationRequest(
+        [FromBody] PushedAuthorizationRequestModel request,
+        CancellationToken token)
+    {
+        using var httpClient = new HttpClient(OutboundTls.Pipeline(new HttpClientHandler { AllowAutoRedirect = false }));
+
+        return Ok(await PushedAuthorizationWire.SendAsync(httpClient, request, token));
+    }
+
     [HttpDelete]
     public async Task DeleteAccessToken()
     {

@@ -197,7 +197,11 @@
 
       @if (AppState.Oauth2Flow == Oauth2FlowEnum.authorization_code)
       {
-          <AuthorizeVerbSelector @bind-Method="AuthorizeMethod" />
+          <AuthorizeVerbSelector @bind-Method="AuthorizeMethod"
+                                 ShowPar="true" Par="@Par.Enabled" ParChanged="OnParChanged" ParEndpoint="@ParEndpoint" />
+
+          <AuthorizationFlowDiagram Legs="@FlowLegs" Summary="@FlowSummary" TestId="b2b-flow"
+                                    Title="@(UsePar ? "How the request travels with PAR" : "How the request travels")" />
 
           @* amamamamamamamamamamam Step 3a: Build Authorization Code Request amamamamamamamamamamam *@
           <MudExpansionPanel @bind-Expanded="_step3Expanded" data-testid="b2b-step-code-request">
@@ -231,9 +235,19 @@
                           <Left>
                               <MudPaper Class="udap-input" Elevation="3">
                                   <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 1)</MudText>
+                                  @if (UsePar)
+                                  {
+                                      <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mb-2">
+                                          With PAR these parameters are not sent to the authorize endpoint. Step 4 posts them to the server; the browser then carries only client_id and a request_uri.
+                                      </MudAlert>
+                                  }
                                   @if (AppState.AuthorizationCodeRequest != null)
                                   {
-                                      @if (AuthorizeMethod == AuthorizeHttpMethod.Post)
+                                      @if (UsePar)
+                                      {
+                                          <pre>Authorization request parameters</pre>
+                                      }
+                                      else if (AuthorizeMethod == AuthorizeHttpMethod.Post)
                                       {
                                           <pre>POST /authorize HTTP/1.1</pre>
                                           <pre>Host: @AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint</pre>
@@ -255,7 +269,7 @@
                                           <input Class="pre udap-indent-1" @bind-value="AppState.Pkce.CodeChallenge" @oninput="BuildAuthorizeLink" />
                                           <input Class="pre udap-indent-1" @bind-value="AppState.Pkce.CodeChallengeMethod" @oninput="BuildAuthorizeLink" />
                                       }
-                                      @if (AuthorizeMethod == AuthorizeHttpMethod.Get)
+                                      @if (!UsePar && AuthorizeMethod == AuthorizeHttpMethod.Get)
                                       {
                                           <pre>Host: @AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint</pre>
                                       }
@@ -272,12 +286,192 @@
               </ChildContent>
           </MudExpansionPanel>
 
+          @* amamamamamamamamamamam Step 4 (PAR only): Push the Authorization Request amamamamamamamamamamam *@
+          @if (UsePar)
+          {
+          <MudExpansionPanel @bind-Expanded="_stepParExpanded" data-testid="b2b-step-par">
+              <TitleContent>
+                  <div class="d-flex align-center">
+                      <MudIcon Icon="@Icons.Material.Filled.Publish" Class="mr-2" Color="Color.Primary"/>
+                      <MudText Typo="Typo.h6">4. Push the Authorization Request (PAR)</MudText>
+                  </div>
+              </TitleContent>
+              <ChildContent>
+                  <MudCardActions>
+                      <MudGrid Justify="Justify.FlexStart">
+                          <MudItem md="3" sm="6" xs="12">
+                              <MudStack Spacing="2">
+                                  <MudButton Color="Color.Primary"
+                                             ButtonType="ButtonType.Button"
+                                             Variant="Variant.Filled"
+                                             Disabled="@_parBusy"
+                                             OnClick="BuildParRequest"
+                                             data-testid="b2b-par-build">Build Pushed Request</MudButton>
+                                  <MudButton Color="Color.Primary"
+                                             ButtonType="ButtonType.Button"
+                                             Variant="Variant.Filled"
+                                             Disabled="@(_parBusy || Par.Request == null)"
+                                             OnClick="PushParRequest"
+                                             data-testid="b2b-par-push">Push to the Server</MudButton>
+                              </MudStack>
+                          </MudItem>
+                          <MudItem md="3" sm="6" xs="12">
+                              <MudSelect @bind-Value="SigningAlgorithm"
+                                         Label="Select Signing Algorithm"
+                                         T="string"
+                                         Clearable="true"
+                                         AdornmentIcon="@Icons.Material.Outlined.ArrowDropDown"
+                                         AdornmentColor="Color.Primary"
+                                         Variant="Variant.Outlined">
+                                  @if (AppState.UdapClientCertificateInfo?.PublicKeyAlgorithm == "RS")
+                                  {
+                                      <MudSelectItem Value="UdapConstants.SupportedAlgorithm.RS256">@UdapConstants.SupportedAlgorithm.RS256</MudSelectItem>
+                                      <MudSelectItem Value="UdapConstants.SupportedAlgorithm.RS384">@UdapConstants.SupportedAlgorithm.RS384</MudSelectItem>
+                                  }
+                                  @if (AppState.UdapClientCertificateInfo?.PublicKeyAlgorithm == "ES")
+                                  {
+                                      <MudSelectItem Value="UdapConstants.SupportedAlgorithm.ES256">@UdapConstants.SupportedAlgorithm.ES256</MudSelectItem>
+                                      <MudSelectItem Value="UdapConstants.SupportedAlgorithm.ES384">@UdapConstants.SupportedAlgorithm.ES384</MudSelectItem>
+                                  }
+                              </MudSelect>
+                          </MudItem>
+                          <MudItem md="6" xs="12">
+                              <MudTextField T="string" Label="aud of the client assertion" Variant="Variant.Outlined"
+                                            Value="@ParAudience" ValueChanged="SetParAudience" Class="pre"
+                                            data-testid="b2b-par-audience"
+                                            HelperText="A server accepts its PAR endpoint, its token endpoint or its base URL. Changing it clears the built request." />
+                              <MudStack Row="true" Spacing="1" Class="mt-1" Wrap="Wrap.Wrap">
+                                  <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => SetParAudience(ParEndpoint))">PAR endpoint</MudButton>
+                                  <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => SetParAudience(TokenEndpoint))">Token endpoint</MudButton>
+                                  <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => SetParAudience(ParConformance.GuessBaseUrl(ParEndpoint)))">Base URL (derived)</MudButton>
+                              </MudStack>
+                          </MudItem>
+                      </MudGrid>
+                  </MudCardActions>
+                  <MudCardContent>
+                      @if (_parError != null)
+                      {
+                          <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2" data-testid="b2b-par-error">@_parError</MudAlert>
+                      }
+                      <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mb-2" data-testid="b2b-par-extensions">
+                          @if (SelectedExtensionNames.Count == 0)
+                          {
+                              <span>No Authorization Extension Objects are selected in step 2, so the client assertion will carry none.</span>
+                          }
+                          else
+                          {
+                              <span>
+                                  Authorization Extension Objects selected in step 2 are signed into this request's client assertion:
+                                  <b>@string.Join(", ", SelectedExtensionNames)</b>. The server checks them now, before the user logs in.
+                              </span>
+                          }
+                      </MudAlert>
+                      <SplitPanes StorageKey="b2b-par-1">
+                          <Left>
+                              <MudPaper Class="udap-input" Elevation="3">
+                                  <MudText Align="Align.Right" Color="Color.Tertiary">Pushed Authorization Request</MudText>
+                                  <MudText Align="Align.Right" Color="Color.Tertiary">Client to server, not through the browser</MudText>
+                                  @if (Par.Request != null)
+                                  {
+                                      <pre data-testid="b2b-par-request">@ParRequestHead</pre>
+                                      @foreach (var (text, isAssertion) in ParBodyParts)
+                                      {
+                                          <pre class="@(isAssertion ? "udaped-highlight" : null)"
+                                               style="padding-left: 10px; white-space: pre-wrap; word-break: break-all;">@text</pre>
+                                      }
+                                  }
+                                  else
+                                  {
+                                      <MudText Typo="Typo.body2" Color="Color.Secondary">Build the request to see what is posted.</MudText>
+                                  }
+                              </MudPaper>
+                          </Left>
+                          <Right>
+                              <MudPaper Class="udap-analyzed" Elevation="3">
+                                  <MudText Align="Align.Right" Color="Color.Tertiary">Decoded</MudText>
+                                  <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pa-6" KeepPanelsAlive="true">
+                                      <MudTabPanel>
+                                          <TabContent>
+                                              <span class="udaped-highlight" style="padding:2px 8px; border-radius:4px;">Client Assertion</span>
+                                          </TabContent>
+                                          <ChildContent>
+                                              <SignedJwtViewer Title="<b>Decoded client_assertion::</b>"
+                                                               SignedSoftwareStatement="@Par.Request?.ClientAssertion"/>
+                                          </ChildContent>
+                                      </MudTabPanel>
+                                      <MudTabPanel Text="Certificates">
+                                          <CertificatePKIViewer JwtHeaderWithx5c="@ParJwtHeader" EndCertificate="true" />
+                                      </MudTabPanel>
+                                      <MudTabPanel Text="Conformance">
+                                          <ConformancePanel Checks="@ParRequestChecks" TestId="b2b-par-request-conformance"
+                                                            EmptyText="Build the request to check it." />
+                                      </MudTabPanel>
+                                  </MudTabs>
+                              </MudPaper>
+                              <SpecNote Title="Pushed authorization request" Keys="rfc9126:1, rfc9126:2, rfc9126:2.1, rfc9126:5, ssraa:5.2.1">
+                                  <pre>The same parameters as the authorize request in step 3, posted straight to the server's pushed_authorization_request_endpoint.</pre>
+                                  <pre>The client authenticates exactly as it does at the token endpoint: a signed client_assertion and udap=1. Its extensions claim is where hl7-b2b and the other Authorization Extension Objects go.</pre>
+                                  <pre>The UDAP profile of PAR is still a draft. This step follows its "PAR without JAR" form.</pre>
+                              </SpecNote>
+                          </Right>
+                      </SplitPanes>
+                      <SplitPanes StorageKey="b2b-par-2">
+                          <Left>
+                              <MudPaper Class="udap-input" Elevation="3">
+                                  <MudText Align="Align.Right" Color="Color.Tertiary">Pushed Authorization Response</MudText>
+                                  @if (_parBusy && Par.Request != null)
+                                  {
+                                      <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+                                  }
+                                  @if (Par.Result != null)
+                                  {
+                                      @if (Par.Result.IsError)
+                                      {
+                                          <MudAlert Severity="Severity.Error" Dense="true" Class="my-2" data-testid="b2b-par-response-error">
+                                              @(Par.Result.Failure ?? $"{Par.Result.StatusCode} {Par.Result.Error}: {Par.Result.ErrorDescription}")
+                                          </MudAlert>
+                                      }
+                                      else
+                                      {
+                                          <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined" Icon="@Icons.Material.Outlined.CheckCircle">request_uri received</MudChip>
+                                          <pre class="udaped-highlight-alt" style="white-space: pre-wrap; word-break: break-all;" data-testid="b2b-par-request-uri">@Par.Result.RequestUri</pre>
+                                          <RequestUriCountdown ReceivedAtUtc="@Par.Result.ReceivedAtUtc"
+                                                               ExpiresIn="@Par.Result.ExpiresIn"
+                                                               UsedAtUtc="@Par.SentToAuthorizeAtUtc"
+                                                               OnExpired="OnParExpired"
+                                                               TestId="b2b-par-countdown" />
+                                      }
+                                      <pre style="white-space: pre-wrap; word-break: break-all;" data-testid="b2b-par-response">@ParResponseText</pre>
+                                  }
+                                  else
+                                  {
+                                      <MudText Typo="Typo.body2" Color="Color.Secondary">Push the request to see the server's answer.</MudText>
+                                  }
+                              </MudPaper>
+                          </Left>
+                          <Right>
+                              <MudPaper Class="udap-analyzed" Elevation="3">
+                                  <MudText Align="Align.Right" Color="Color.Tertiary">Conformance</MudText>
+                                  <ConformancePanel Checks="@ParResponseChecks" TestId="b2b-par-response-conformance"
+                                                    EmptyText="Push the request to check the response." />
+                              </MudPaper>
+                              <SpecNote Title="Pushed authorization response" Keys="rfc9126:2.2, rfc9126:2.3, rfc9126:7.1">
+                                  <pre>201 Created with a request_uri and its lifetime in seconds. The reference works once, and only for the client that pushed it.</pre>
+                                  <pre>A refusal looks like a token endpoint error. A client assertion can be used once: push again with the same one and the server answers with an error, so build a new request first.</pre>
+                              </SpecNote>
+                          </Right>
+                      </SplitPanes>
+                  </MudCardContent>
+              </ChildContent>
+          </MudExpansionPanel>
+          }
+
           @* amamamamamamamamamamam Step 4: View Intermediate Redirect amamamamamamamamamamam *@
           <MudExpansionPanel @bind-Expanded="_step4Expanded">
               <TitleContent>
                   <div class="d-flex align-center">
                       <MudIcon Icon="@Icons.Material.Filled.Shortcut" Class="mr-2" Color="Color.Primary"/>
-                      <MudText Typo="Typo.h6">4. View Intermediate Redirect</MudText>
+                      <MudText Typo="Typo.h6">@(Step(4)). View Intermediate Redirect</MudText>
                   </div>
               </TitleContent>
               <ChildContent>
@@ -290,7 +484,38 @@
                       <MudChip T="string" Color="Color.Info" Size="Size.Small" Class="mt-3 ml-4">@AuthorizeVerb</MudChip>
                   </MudCardActions>
                   <MudCardContent>
-                      <AuthorizeRequestDisplay Link="@AuthCodeRequestLink" Method="AuthorizeMethod" />
+                      @if (UsePar)
+                      {
+                          <div class="udaped-par-compare" data-testid="b2b-par-compare">
+                              <div>
+                                  <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                      What the browser carries after the push (@AuthCodeRequestLink.Length characters)
+                                  </MudText>
+                                  @if (string.IsNullOrEmpty(AuthCodeRequestLink))
+                                  {
+                                      <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">Push the request in step 4 to get a request_uri.</MudAlert>
+                                  }
+                                  else
+                                  {
+                                      <AuthorizeRequestDisplay Link="@AuthCodeRequestLink" Method="AuthorizeMethod" />
+                                  }
+                              </div>
+                              <div class="is-replaced">
+                                  <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                      What it would have carried without PAR (@_classicAuthorizeLink.Length characters)
+                                  </MudText>
+                                  <pre>@_classicAuthorizeLink</pre>
+                              </div>
+                          </div>
+                          <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mb-2">
+                              A request_uri works once. Some servers consume it only when the flow completes, so looking at the redirect here costs nothing;
+                              others consume it on this first request, and step @(Step(5)) then needs a new push.
+                          </MudText>
+                      }
+                      else
+                      {
+                          <AuthorizeRequestDisplay Link="@AuthCodeRequestLink" Method="AuthorizeMethod" />
+                      }
                       <SplitPanes StorageKey="b2b-3">
                           <Left>
                               <MudPaper Class="udap-input" Elevation="3">
@@ -336,7 +561,7 @@
               <TitleContent>
                   <div class="d-flex align-center">
                       <MudIcon Icon="@Icons.Material.Filled.Login" Class="mr-2" Color="Color.Primary"/>
-                      <MudText Typo="Typo.h6">5. Run Authorize Code Request</MudText>
+                      <MudText Typo="Typo.h6">@(Step(5)). Run Authorize Code Request</MudText>
                   </div>
               </TitleContent>
               <ChildContent>
@@ -386,7 +611,7 @@
               <TitleContent>
                   <div class="d-flex align-center">
                       <MudIcon Icon="@Icons.Material.Filled.Token" Class="mr-2" Color="Color.Primary"/>
-                      <MudText Typo="Typo.h6">6. Build Access Token Request</MudText>
+                      <MudText Typo="Typo.h6">@(Step(6)). Build Access Token Request</MudText>
                   </div>
               </TitleContent>
               <ChildContent>
@@ -426,6 +651,14 @@
                       </MudGrid>
                   </MudCardActions>
                   <MudCardContent>
+                      @if (UsePar)
+                      {
+                          <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mb-2" data-testid="b2b-par-token-note">
+                              This token request gets a new client assertion with no Authorization Extension Objects. The server keeps the ones it
+                              validated in the pushed request and applies them to the token; it rejects a token request that sends them again,
+                              and one that reuses the pushed request's client assertion.
+                          </MudAlert>
+                      }
                       <SplitPanes StorageKey="b2b-5">
                           <Left>
                               <MudPaper Class="udap-input">

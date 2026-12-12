@@ -112,6 +112,44 @@ public class AccessService : IAccessService
         return tokenResponse;
     }
 
+    public async Task<PushedAuthorizationRequestModel?> BuildPushedAuthorizationRequest(
+        PushedAuthorizationBuildModel model,
+        string signingAlgorithm)
+    {
+        var result = await _httpClient.PostAsJsonAsync(
+            $"Access/BuildPushedAuthorizationRequest?alg={signingAlgorithm}",
+            model,
+            UdapJsonContext.UdapDefault.PushedAuthorizationBuildModel);
+
+        if (!result.IsSuccessStatusCode)
+        {
+            Console.WriteLine(await result.Content.ReadAsStringAsync());
+
+            return null;
+        }
+
+        return await result.Content.ReadFromJsonAsync(UdapJsonContext.UdapDefault.PushedAuthorizationRequestModel);
+    }
+
+    public async Task<PushedAuthorizationResult?> PushAuthorizationRequest(PushedAuthorizationRequestModel request)
+    {
+        var result = await _httpClient.PostAsJsonAsync(
+            "Access/PushAuthorizationRequest",
+            request,
+            UdapJsonContext.UdapDefault.PushedAuthorizationRequestModel);
+
+        if (!result.IsSuccessStatusCode)
+        {
+            return new PushedAuthorizationResult
+            {
+                ReceivedAtUtc = DateTime.UtcNow,
+                Failure = $"UdapEd could not send the request: {(int)result.StatusCode} {await result.Content.ReadAsStringAsync()}"
+            };
+        }
+
+        return await result.Content.ReadFromJsonAsync(UdapJsonContext.UdapDefault.PushedAuthorizationResult);
+    }
+
     public async Task<bool> DeleteAccessToken()
     {
         var result = await _httpClient.DeleteAsync("Access");

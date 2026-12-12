@@ -14,6 +14,32 @@
         Authorization Servers SHALL support both GET and POST requests to the authorization endpoint for the
         authorization code flow.  The verb selected here is used when building and sending the authorize request in the steps below.
     </MudText>
+    @if (ShowPar)
+    {
+        <MudDivider Class="my-3" />
+        <div class="d-flex align-center flex-wrap">
+            <MudIcon Icon="@Icons.Material.Filled.Publish" Class="mr-2" Color="Color.Primary" />
+            <MudText Typo="Typo.h6" Class="mr-8">Pushed Authorization Request (PAR)</MudText>
+            <MudSwitch T="bool" Value="Par" ValueChanged="OnParChanged" Color="Color.Primary"
+                       Disabled="@string.IsNullOrEmpty(ParEndpoint)"
+                       Label="Push the request first"
+                       data-testid="authorize-par-switch" />
+        </div>
+        <MudText Typo="Typo.caption">
+            @if (string.IsNullOrEmpty(ParEndpoint))
+            {
+                <span>This server's signed metadata has no <code>pushed_authorization_request_endpoint</code>, so there is nowhere to push to.</span>
+            }
+            else
+            {
+                <span>
+                    With PAR (<MudLink Typo="Typo.caption" Href="https://www.rfc-editor.org/rfc/rfc9126.html" Target="_blank">RFC 9126</MudLink>)
+                    the client posts the authorization request to <code>@ParEndpoint</code>, signed like a token request, and gets back a
+                    short-lived <code>request_uri</code>. The browser then carries only <code>client_id</code> and that reference, by the verb chosen above.
+                </span>
+            }
+        </MudText>
+    }
 </MudPaper>
 
 @code {
@@ -23,6 +49,23 @@
     [Parameter] public AuthorizeHttpMethod Method { get; set; }
 
     [Parameter] public EventCallback<AuthorizeHttpMethod> MethodChanged { get; set; }
+
+    /// <summary>Show the Pushed Authorization Request choice. Off on pages that don't offer PAR.</summary>
+    [Parameter] public bool ShowPar { get; set; }
+
+    /// <summary>Push the authorization request (RFC 9126) before sending the browser to the authorization endpoint.</summary>
+    [Parameter] public bool Par { get; set; }
+
+    [Parameter] public EventCallback<bool> ParChanged { get; set; }
+
+    /// <summary>The server's pushed_authorization_request_endpoint from its signed metadata; null when it has none.</summary>
+    [Parameter] public string? ParEndpoint { get; set; }
+
+    private Task OnParChanged(bool par)
+    {
+        Par = par;
+        return ParChanged.InvokeAsync(par);
+    }
 
     private Task OnMethodChanged(AuthorizeHttpMethod method)
     {

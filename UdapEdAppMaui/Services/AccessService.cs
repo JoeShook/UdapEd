@@ -319,6 +319,57 @@ internal class AccessService : IAccessService
         return tokenResponseModel;
     }
 
+    public async Task<PushedAuthorizationRequestModel?> BuildPushedAuthorizationRequest(
+        PushedAuthorizationBuildModel model,
+        string signingAlgorithm)
+    {
+        var clientCertWithKey = await RetrieveFromChunks(UdapEdConstants.UDAP_CLIENT_CERTIFICATE_WITH_KEY);
+
+        if (clientCertWithKey == null || string.IsNullOrEmpty(model.Endpoint))
+        {
+            _logger.LogWarning("Cannot build a pushed authorization request without a certificate and a PAR endpoint.");
+            return null;
+        }
+
+        var certBytes = Convert.FromBase64String(clientCertWithKey);
+        var flags = X509KeyStorageFlags.DefaultKeySet;
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
+        {
+            flags |= X509KeyStorageFlags.Exportable;
+        }
+        var clientCert = X509CertificateLoader.LoadPkcs12(certBytes, "ILikePasswords", flags);
+
+        var x5cCerts = await X5cStore.GetX5cCertificates(clientCert, UdapEdConstants.UDAP_INTERMEDIATE_CERTIFICATES);
+
+        // The Authentication Token is the one a client sends to the token endpoint; only its aud differs.
+        var assertionBuilder = AccessTokenRequestForClientCredentialsBuilder.Create(
+            model.ClientId,
+            string.IsNullOrEmpty(model.Audience) ? model.Endpoint : model.Audience,
+            x5cCerts);
+
+        try
+        {
+            foreach (var extension in PushedAuthorizationWire.ParseExtensions(model.Extensions))
+            {
+                assertionBuilder.WithExtension(extension.Key, (object)extension.Value);
+            }
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning(ex, "An Authorization Extension Object is not valid JSON.");
+            return null;
+        }
+
+        var clientAssertion = assertionBuilder.Build(signingAlgorithm).ClientAssertion?.Value;
+
+        return string.IsNullOrEmpty(clientAssertion) ? null : PushedAuthorizationWire.Assemble(model, clientAssertion);
+    }
+
+    public async Task<PushedAuthorizationResult?> PushAuthorizationRequest(PushedAuthorizationRequestModel request)
+    {
+        return await PushedAuthorizationWire.SendAsync(_httpClient, request);
+    }
+
     public Task<bool> DeleteAccessToken()
     {
         SecureStorage.Default.Remove(UdapEdConstants.TOKEN);
