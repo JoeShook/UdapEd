@@ -31,8 +31,10 @@ namespace UdapEd.Shared.Pages;
 
 public partial class UdapBusinessToBusiness
 {
-    [CascadingParameter]
-    public CascadingAppState AppState { get; set; } = null!;
+    protected internal override string TestPrefix => "b2b";
+    protected internal override int ParStepNumber => 4;
+    protected internal override bool IsAuthorizationCodeFlow => AppState.Oauth2Flow == Oauth2FlowEnum.authorization_code;
+    protected internal override bool UsesExtensionObjects => true;
 
     private ClientRegistration? ClientSelectedInUi { get; set; }
     public string ScopeOverride { get; set; } = String.Empty;
@@ -53,19 +55,10 @@ public partial class UdapBusinessToBusiness
     [Inject] IExternalWebAuthenticator? ExternalWebAuthenticator { get; set; }
 
 
-    [Inject] IAccessService AccessService { get; set; } = null!;
-    [Inject] IInfrastructure Infrastructure { get; set; } = null!;
-    [Inject] NavigationManager NavManager { get; set; } = null!;
 
     [Inject] private IJSRuntime JsRuntime { get; set; } = null!;
 
     [Inject] IMainPageService? MainPageService { get; set; } = null!;
-
-    private string AuthCodeRequestLink { get; set; } = string.Empty;
-
-    private AuthorizeHttpMethod AuthorizeMethod { get; set; } = AuthorizeHttpMethod.Get;
-
-    private string AuthorizeVerb => AuthorizeMethod.ToString().ToUpperInvariant();
 
     private bool _enableDPoP;
     public bool EnableDPoP
@@ -93,7 +86,7 @@ public partial class UdapBusinessToBusiness
     
     private string? _signingAlgorithm;
 
-    public string SigningAlgorithm
+    public override string SigningAlgorithm
     {
         get
         {
@@ -226,7 +219,7 @@ public partial class UdapBusinessToBusiness
         BuildAuthorizeLink();
     }
     
-    private void BuildAuthorizeLink()
+    protected internal override void BuildAuthorizeLink()
     {
         var sb = new StringBuilder();
         sb.Append(@AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint);
@@ -245,10 +238,7 @@ public partial class UdapBusinessToBusiness
             }
         }
 
-        // With PAR the browser carries only client_id and the request_uri; the full link is kept to show what it replaces.
-        _classicAuthorizeLink = sb.ToString();
-        AuthCodeRequestLink = UsePar ? ParAuthorizeLink() : _classicAuthorizeLink;
-        StateHasChanged();
+        SetAuthorizeLink(sb.ToString());
     }
 
     private async Task GetAccessCode()
@@ -260,7 +250,7 @@ public partial class UdapBusinessToBusiness
         await AppState.SetPropertyAsync(this, nameof(AppState.AuthorizationCodeRequest), AuthorizationCodeRequest, true, false);
         var url = new RequestUrl(AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint!);
 
-        if (UsePar && Par.Result is not { IsError: false })
+        if (ParNotPushed)
         {
             AppState.SetProperty(this, nameof(AppState.AccessCodeRequestResult), new AccessCodeRequestResult
             {
@@ -272,9 +262,7 @@ public partial class UdapBusinessToBusiness
         }
 
         var accessCodeRequestUrl = UsePar
-            ? url.AppendParams(
-                AppState.AuthorizationCodeRequest?.ClientId,
-                $"{PushedAuthorizationWire.RequestUriParameter}={Par.Result?.RequestUri}")
+            ? url.AppendParams(ParAuthorizeParameters)
             : url.AppendParams(
                 AppState.AuthorizationCodeRequest?.ClientId,
                 AppState.AuthorizationCodeRequest?.ResponseType,

@@ -20,7 +20,20 @@ namespace UdapEd.E2E;
 public class TieredOAuthTests(BrowserFixture browser, ITestOutputHelper output) : IClassFixture<BrowserFixture>
 {
     [E2EFact]
-    public async Task Register_Sign_In_At_IdP_And_Get_Access_Token()
+    public Task Register_Sign_In_At_IdP_And_Get_Access_Token() =>
+        RunAsync(nameof(Register_Sign_In_At_IdP_And_Get_Access_Token), pushed: false);
+
+    /// <summary>
+    /// The same flow with a Pushed Authorization Request (RFC 9126): the idp parameter travels in the pushed
+    /// request, and the browser carries only client_id and request_uri.
+    /// Skipped until the authorization server reads idp from a pushed request: today it accepts the push and then
+    /// shows its own sign-in page, with no hand-off to the IdP.
+    /// </summary>
+    [E2EFact(Skip = "The FhirLabs authorization server does not read idp from a pushed request yet.")]
+    public Task Register_Push_Sign_In_At_IdP_And_Get_Access_Token() =>
+        RunAsync(nameof(Register_Push_Sign_In_At_IdP_And_Get_Access_Token), pushed: true);
+
+    private async Task RunAsync(string testName, bool pushed)
     {
         var certificate = await E2ECertificate.EnsureAsync(output.WriteLine);
         var page = await browser.NewPageAsync();
@@ -58,10 +71,36 @@ public class TieredOAuthTests(BrowserFixture browser, ITestOutputHelper output) 
             // SSRAA 2.0 requires PKCE (S256).
             await ui.CheckAsync(ui.Either(ui.CheckBoxOf("tiered-code-pkce"),
                 requestPanel.Locator("label.mud-checkbox:has-text('Enable PKCE') input[type='checkbox']").First));
+            if (pushed)
+            {
+                // Only available when the server's signed metadata has a PAR endpoint. Clicked in the DOM: the
+                // switch can lie under the app bar once the page has scrolled.
+                var parSwitch = ui.CheckBoxOf("authorize-par-switch");
+                await Assertions.Expect(parSwitch).ToBeEnabledAsync();
+                await parSwitch.EvaluateAsync("e => e.click()");
+                await Assertions.Expect(parSwitch).ToBeCheckedAsync();
+            }
             await ui.Hook("tiered-code-build-authorize",
                 requestPanel.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Build Access Code Request" })).ClickAsync();
 
-            var launchPanel = ui.Hook("tiered-step-code-launch", ui.PanelTitled("4. Run Authorize Code Request"));
+            if (pushed)
+            {
+                // The pushed request carries the authorization request just built: wait for its fields.
+                await page.WaitForFunctionAsync(
+                    "() => [...document.querySelectorAll(\"[data-testid='tiered-step-code-request'] input\")]" +
+                    ".some(e => (e.value || '').includes('response_type=code'))",
+                    null,
+                    new PageWaitForFunctionOptions { Timeout = 60_000 });
+                await ui.ExpandAsync("tiered-step-par");
+                await ui.ByTestId("tiered-par-build").First.ClickAsync();
+                await ui.WaitForTextAsync("tiered-par-request", "POST ");
+                Assert.Contains("idp=", await ui.ByTestId("tiered-step-par").First.InnerTextAsync());
+                await ui.ByTestId("tiered-par-push").First.ClickAsync();
+                var requestUri = await ui.WaitForTextAsync("tiered-par-request-uri", "urn:ietf:params:oauth:request_uri:");
+                output.WriteLine($"Pushed the authorization request with idp; the server answered {requestUri.Trim()}");
+            }
+
+            var launchPanel = ui.Hook("tiered-step-code-launch", ui.PanelTitled($"{(pushed ? 5 : 4)}. Run Authorize Code Request"));
             await ui.ExpandAsync(launchPanel);
             var launch = ui.Hook("tiered-code-launch",
                 launchPanel.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Run Authorize Code Request" }));
@@ -79,7 +118,7 @@ public class TieredOAuthTests(BrowserFixture browser, ITestOutputHelper output) 
             output.WriteLine($"Signed in at {new Uri(page.Url).Host} with a test account");
 
             // Consent may be asked at the IdP, at the authorization server, or not at all.
-            var tokenRequestPanel = ui.Hook("tiered-step-code-token-request", ui.PanelTitled("5. Build Access Token Request"));
+            var tokenRequestPanel = ui.Hook("tiered-step-code-token-request", ui.PanelTitled($"{(pushed ? 6 : 5)}. Build Access Token Request"));
             var backInUdapEd = ui.Hook("tiered-code-build-token-request",
                 tokenRequestPanel.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Build Access Token Request" }));
             // Case-insensitive: the IdP's consent form names its buttons "Input.button", the authorization server's "Input.Button".
@@ -105,7 +144,7 @@ public class TieredOAuthTests(BrowserFixture browser, ITestOutputHelper output) 
             // The signed client assertion is built by a server round trip; Get Access Token sends it.
             await ui.WaitForTextAsync(tokenRequestPanel, "client_assertion=ey");
 
-            var tokenPanel = ui.Hook("tiered-step-token", ui.PanelTitled("6. Get Access Token"));
+            var tokenPanel = ui.Hook("tiered-step-token", ui.PanelTitled($"{(pushed ? 7 : 6)}. Get Access Token"));
             await ui.ExpandAsync(tokenPanel);
             await ui.Hook("tiered-get-access-token",
                 tokenPanel.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Get Access Token" })).ClickAsync();
@@ -121,7 +160,7 @@ public class TieredOAuthTests(BrowserFixture browser, ITestOutputHelper output) 
         }
         catch
         {
-            await BrowserFixture.SaveTraceAsync(page, nameof(Register_Sign_In_At_IdP_And_Get_Access_Token));
+            await BrowserFixture.SaveTraceAsync(page, testName);
             throw;
         }
     }

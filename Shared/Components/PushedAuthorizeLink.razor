@@ -1,0 +1,38 @@
+@using UdapEd.Shared.Pages
+@* What the browser is sent to the authorization endpoint with: the whole request, or after a push only a reference. *@
+@if (Host.UsePar)
+{
+    <div class="udaped-par-compare" data-testid="@($"{Host.TestPrefix}-par-compare")">
+        <div>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                What the browser carries after the push (@Host.AuthCodeRequestLink.Length characters)
+            </MudText>
+            @if (string.IsNullOrEmpty(Host.AuthCodeRequestLink))
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">Push the request in step @(Host.ParStepNumber) to get a request_uri.</MudAlert>
+            }
+            else
+            {
+                <AuthorizeRequestDisplay Link="@Host.AuthCodeRequestLink" Method="Host.AuthorizeMethod" />
+            }
+        </div>
+        <div class="is-replaced">
+            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                What it would have carried without PAR (@Host._classicAuthorizeLink.Length characters)
+            </MudText>
+            <pre>@Host._classicAuthorizeLink</pre>
+        </div>
+    </div>
+    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mb-2">
+        A request_uri works once. Some servers consume it only when the flow completes, so looking at the redirect here costs nothing;
+        others consume it on this first request, and step @(Host.Step(Host.ParStepNumber + 1)) then needs a new push.
+    </MudText>
+}
+else
+{
+    <AuthorizeRequestDisplay Link="@Host.AuthCodeRequestLink" Method="Host.AuthorizeMethod" />
+}
+
+@code {
+    [Parameter, EditorRequired] public AuthorizationCodePage Host { get; set; } = null!;
+}
