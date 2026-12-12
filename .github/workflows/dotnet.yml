@@ -4,12 +4,14 @@
 name: .NET
 
 on:
+  # A commit on a PR branch is built once, by the pull_request trigger. Pushing to any branch
+  # used to build it as well, so every PR commit ran twice. Run a branch without a PR from the
+  # Actions tab (workflow_dispatch).
   push:
-    # branches: [ "main" ]
-    branches-ignore: ["develop"]
-    tags-ignore: ["*"]
+    branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
+  workflow_dispatch:
 
 jobs:
   build:
