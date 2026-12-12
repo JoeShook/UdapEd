@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using UdapEd.Shared.Services.Fhir;
 using System.Net.Http.Json;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
@@ -170,7 +171,7 @@ internal class DiscoveryService : IDiscoveryService
         {
             //var response = await _httpClient.GetStringAsync($"Metadata/metadata?metadataUrl={url}");
             var response = await _httpClientFactory.CreateClient().GetStringAsync(url);
-            var statement = new FhirJsonParser().Parse<CapabilityStatement>(response);
+            var statement = FhirJson.Parse<CapabilityStatement>(response);
 
             return statement;
         }

@@ -13,10 +13,14 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
+using Udap.Client;
 using Udap.Client.Extensions;
 using Udap.Client.Messages;
+using Udap.Common.Certificates;
+using Udap.Common.Models;
 using Udap.Model.Access;
 using Udap.Model.UdapAuthenticationExtensions;
+using Udap.Util.Extensions;
 using UdapEd.Server.Extensions;
 using UdapEd.Shared;
 using UdapEd.Shared.Extensions;
@@ -31,14 +35,17 @@ namespace UdapEd.Server.Controllers;
 public class AccessController : Controller
 {
     private readonly HttpClient _httpClient;
+    private readonly IUdapClient _udapClient;
     private readonly ILogger<RegisterController> _logger;
 
     public AccessController(
         HttpClient httpClient,
+        IUdapClient udapClient,
         IHttpContextAccessor httpContextAccessor,
         ILogger<RegisterController> logger)
     {
         _httpClient = httpClient;
+        _udapClient = udapClient;
         _logger = logger;
     }
 
@@ -332,42 +339,55 @@ public class AccessController : Controller
 
         var x5cCerts = HttpContext.Session.GetX5cCertificates(clientCert, UdapEdConstants.UDAP_INTERMEDIATE_CERTIFICATES);
 
-        // The Authentication Token is the one a client sends to the token endpoint; only its aud differs.
-        var assertionBuilder = AccessTokenRequestForClientCredentialsBuilder.Create(
-            model.ClientId,
-            string.IsNullOrEmpty(model.Audience) ? model.Endpoint : model.Audience,
-            x5cCerts);
+        PushedAuthorizationRequestModel? request;
 
         try
         {
-            foreach (var extension in PushedAuthorizationWire.ParseExtensions(model.Extensions))
-            {
-                assertionBuilder.WithExtension(extension.Key, (object)extension.Value);
-            }
+            request = PushedAuthorizationWire.Build(model, x5cCerts, alg);
         }
         catch (JsonException ex)
         {
             return BadRequest($"An Authorization Extension Object is not valid JSON: {ex.Message}");
         }
 
-        var clientAssertion = assertionBuilder.Build(alg).ClientAssertion?.Value;
-
-        if (string.IsNullOrEmpty(clientAssertion))
-        {
-            return BadRequest("Could not sign the client assertion.");
-        }
-
-        return Ok(PushedAuthorizationWire.Assemble(model, clientAssertion));
+        return request == null ? BadRequest("Could not sign the client assertion.") : Ok(request);
     }
 
+    /// <summary>
+    /// Sends the request through the Udap client, which only posts to the PAR endpoint in the server's
+    /// signed metadata. The metadata is validated again here against the session's trust anchor.
+    /// </summary>
     [HttpPost("PushAuthorizationRequest")]
     public async Task<IActionResult> PushAuthorizationRequest(
         [FromBody] PushedAuthorizationRequestModel request,
+        [FromQuery] string? metadataUrl,
+        [FromQuery] string? community,
         CancellationToken token)
     {
-        using var httpClient = new HttpClient(OutboundTls.Pipeline(new HttpClientHandler { AllowAutoRedirect = false }));
+        var anchorString = HttpContext.Session.GetString(UdapEdConstants.UDAP_ANCHOR_CERTIFICATE);
 
-        return Ok(await PushedAuthorizationWire.SendAsync(httpClient, request, token));
+        if (anchorString == null)
+        {
+            return Ok(new PushedAuthorizationResult
+            {
+                ReceivedAtUtc = DateTime.UtcNow,
+                Failure = "Not sent: no trust anchor is loaded, so the server's metadata cannot be validated."
+            });
+        }
+
+        var anchorCert = X509Certificate2.CreateFromPem(Convert.FromBase64String(anchorString).ToPemFormat());
+        var trustAnchorStore = new TrustAnchorMemoryStore
+        {
+            AnchorCertificates = new HashSet<Anchor> { new Anchor(anchorCert) }
+        };
+
+        return Ok(await PushedAuthorizationWire.ValidateAndSendAsync(
+            _udapClient,
+            trustAnchorStore,
+            string.IsNullOrEmpty(metadataUrl) ? HttpContext.Session.GetString(UdapEdConstants.BASE_URL) : metadataUrl,
+            string.IsNullOrEmpty(community) ? null : community,
+            request,
+            token));
     }
 
     [HttpDelete]

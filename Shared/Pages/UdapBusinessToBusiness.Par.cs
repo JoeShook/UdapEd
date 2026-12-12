@@ -170,12 +170,21 @@ public partial class UdapBusinessToBusiness
                 await Infrastructure.ResolveAiaIntermediates();
             }
 
+            var parameters = ParParameters();
+
+            // Step 3 shows a placeholder for a moment while it builds; a request without response_type is not ready.
+            if (parameters.All(p => p.Key != "response_type"))
+            {
+                _parError = "Build the authorization code request in step 3 first.";
+                return;
+            }
+
             var model = new PushedAuthorizationBuildModel
             {
                 ClientId = clientId,
                 Endpoint = ParEndpoint,
                 Audience = ParAudience,
-                Parameters = ParParameters(),
+                Parameters = parameters,
                 Extensions = AppState.AuthorizationExtObjects
                     .Where(a => a.Value.UseInAuth && !string.IsNullOrWhiteSpace(a.Value.Json))
                     .ToDictionary(a => a.Key, a => a.Value.Json)
@@ -212,7 +221,7 @@ public partial class UdapBusinessToBusiness
 
         try
         {
-            var result = await AccessService.PushAuthorizationRequest(Par.Request)
+            var result = await AccessService.PushAuthorizationRequest(Par.Request, AppState.BaseUrl, AppState.Community)
                          ?? new PushedAuthorizationResult { ReceivedAtUtc = DateTime.UtcNow, Failure = "No response." };
 
             await SavePar(new PushedAuthorizationState

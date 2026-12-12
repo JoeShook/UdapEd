@@ -135,7 +135,7 @@ public sealed class DirectoryCapabilities
         ModelInfo.SearchParameters
             .Where(sp => sp.Type == SearchParamType.Reference && sp.Resource != null && sp.Code != null)
             .SelectMany(sp => (sp.Target ?? []).Select(t => (Key: (sp.Resource!, sp.Code!),
-                Target: ModelInfo.ResourceTypeToFhirTypeName(t))))
+                Target: Hl7.Fhir.Utility.EnumUtility.GetLiteral(t))))
             .Where(x => x.Target != null)
             .Distinct()
             .ToLookup(x => x.Key, x => x.Target!));

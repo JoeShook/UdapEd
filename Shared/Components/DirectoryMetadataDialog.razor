@@ -124,5 +124,5 @@
     }
 
     private static string Json(Resource resource) =>
-        new FhirJsonSerializer(new SerializerSettings { Pretty = true }).SerializeToString(resource);
+        new FhirJsonSerializer().SerializeToString(resource, pretty: true);
 }

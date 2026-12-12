@@ -7,7 +7,9 @@
 // */
 #endregion
 
+using UdapEd.Shared.Services.Fhir;
 using Hl7.Fhir.Model;
+using Hl7.Fhir.Serialization;
 using Shouldly;
 using UdapEd.Shared;
 using UdapEd.Shared.Search;
@@ -27,7 +29,7 @@ public class DirectorySearchTests
     public async System.Threading.Tasks.Task ShipsTheNdhStu2CapabilityStatement()
     {
         var json = await File.ReadAllTextAsync(NdhCapabilityStatementPath());
-        var statement = await new Hl7.Fhir.Serialization.FhirJsonParser().ParseAsync<CapabilityStatement>(json);
+        var statement = FhirJson.Parse<CapabilityStatement>(json);
 
         statement.Url.ShouldBe("http://hl7.org/fhir/us/ndh/CapabilityStatement/ndh-server");
         statement.Version.ShouldStartWith("2.0.0");
@@ -357,8 +359,7 @@ public class DirectorySearchTests
             Practitioner = new ResourceReference("Practitioner/1033223656"),
             Location = [new ResourceReference("#loc1")]
         };
-        var json = new Hl7.Fhir.Serialization.FhirJsonSerializer(
-            new Hl7.Fhir.Serialization.SerializerSettings { Pretty = true }).SerializeToString(role);
+        var json = new Hl7.Fhir.Serialization.FhirJsonSerializer().SerializeToString(role, pretty: true);
 
         var references = FhirJsonReferences.ByLine(json);
 

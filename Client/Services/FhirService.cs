@@ -48,7 +48,7 @@ public class FhirService : IFhirService
             var result = await response.Content.ReadAsStringAsync(ct);
             if (model.GetResource)
             {
-                var patient = new FhirJsonParser().Parse<Patient>(result);
+                var patient = FhirJson.Parse<Patient>(result);
                 var singlePatientBundle = new Bundle();
                 
                 var bundleEntry = new Bundle.EntryComponent
@@ -63,7 +63,7 @@ public class FhirService : IFhirService
                 return resultModel;
             }
 
-            var bundle = new FhirJsonParser().Parse<Bundle>(result);
+            var bundle = FhirJson.Parse<Bundle>(result);
 
             // Allow bundle + OperationOutcome to coexist (warnings, partial success, etc.)
             var operationOutcome = bundle.Entry
@@ -88,7 +88,7 @@ public class FhirService : IFhirService
     public async Task<FhirResultModel<Bundle>> MatchPatient(string operation, string parametersJson)
     {
         FhirResultModel<Bundle> resultModel;
-        var inParameters = await new FhirJsonParser().ParseAsync<Parameters>(parametersJson);
+        var inParameters = FhirJson.Parse<Parameters>(parametersJson);
         var json = await new FhirJsonSerializer().SerializeToStringAsync(inParameters); // removing line feeds
         var jsonMessage = JsonSerializer.Serialize(json); // needs to be json
         var content = new StringContent(jsonMessage, Encoding.UTF8, new MediaTypeHeaderValue("application/json"));
@@ -98,7 +98,7 @@ public class FhirService : IFhirService
         if (response.IsSuccessStatusCode)
         {
             var result = await response.Content.ReadAsStringAsync();
-            var resource = new FhirJsonParser().Parse<Resource>(result);
+            var resource = FhirJson.Parse<Resource>(result);
 
             switch (resource)
             {
@@ -173,7 +173,7 @@ public class FhirService : IFhirService
         if (response.IsSuccessStatusCode)
         {
             var result = await response.Content.ReadAsStringAsync();
-            var codeSystem = new FhirJsonParser().Parse<CodeSystem>(result);
+            var codeSystem = FhirJson.Parse<CodeSystem>(result);
 
             return new FhirResultModel<CodeSystem>(codeSystem, response.StatusCode, response.Version);
         }
@@ -236,7 +236,7 @@ public class FhirService : IFhirService
         if (response.IsSuccessStatusCode)
         {
             var result = await response.Content.ReadAsStringAsync();
-            var codeSystem = new FhirJsonParser().Parse<ValueSet>(result);
+            var codeSystem = FhirJson.Parse<ValueSet>(result);
 
             return new FhirResultModel<ValueSet>(codeSystem, response.StatusCode, response.Version);
         }
@@ -323,7 +323,7 @@ public class FhirService : IFhirService
         if (response.IsSuccessStatusCode)
         {
             var result = await response.Content.ReadAsStringAsync();
-            var resource = new FhirJsonParser().Parse<Resource>(result);
+            var resource = FhirJson.Parse<Resource>(result);
 
             if (resource is OperationOutcome operationOutcome)
             {
@@ -455,7 +455,7 @@ public class FhirService : IFhirService
         if (response.IsSuccessStatusCode)
         {
             var result = await response.Content.ReadAsStringAsync();
-            var bundle = new FhirJsonParser().Parse<Bundle>(result);
+            var bundle = FhirJson.Parse<Bundle>(result);
             var operationOutcome = bundle.Entry
                 .Select(e => e.Resource as OperationOutcome)
                 .FirstOrDefault(o => o != null);

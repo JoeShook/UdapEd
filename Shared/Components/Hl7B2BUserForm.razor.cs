@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using UdapEd.Shared.Services.Fhir;
 using System.Text.Json;
 using Hl7.Fhir.Model;
 using Hl7.Fhir.Packages.Hl7Terminology_6_0_2;
@@ -67,7 +68,7 @@ public partial class Hl7B2BUserForm : ComponentBase
         {
             try
             {
-                var person = new FhirJsonParser().Parse<Person>(_hl7B2BModel.UserPerson.ToString());
+                var person = FhirJson.Parse<Person>(_hl7B2BModel.UserPerson.ToString());
                 SetPersonPresentation(person);
             }
             catch (Exception e)

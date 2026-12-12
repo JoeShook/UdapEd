@@ -86,7 +86,7 @@ internal class FhirService : IFhirService
                 return resultModel;
             }
 
-            var links = new FhirJsonParser().Parse<Bundle>(model.Bundle);
+            var links = FhirJson.Parse<Bundle>(model.Bundle);
             bundle = await _fhirClient.ContinueAsync(links, model.PageDirection);
 
             // CHANGED: previously returned ONLY the OperationOutcome (dropping bundle)
@@ -232,7 +232,7 @@ internal class FhirService : IFhirService
         try
         {
             _fhirClient.Settings.PreferredFormat = ResourceFormat.Json;
-            var parametersResource = await new FhirJsonParser().ParseAsync<Parameters>(parametersJson);
+            var parametersResource = FhirJson.Parse<Parameters>(parametersJson);
             var resource = await _fhirClient.TypeOperationAsync<Patient>(operation, parametersResource);
 
             if (resource is Bundle bundle)
@@ -385,7 +385,7 @@ internal class FhirService : IFhirService
             // Read the stream
             using var reader = new StreamReader(stream);
             var valueSetJson = await reader.ReadToEndAsync();
-            var valueSet = new FhirJsonParser().Parse<ValueSet>(valueSetJson);
+            var valueSet = FhirJson.Parse<ValueSet>(valueSetJson);
 
             return new FhirResultModel<ValueSet>(valueSet);
         }

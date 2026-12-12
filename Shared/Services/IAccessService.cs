@@ -38,6 +38,12 @@ public interface IAccessService
         PushedAuthorizationBuildModel model,
         string signingAlgorithm);
 
-    /// <summary>Posts the request to the PAR endpoint and returns the server's answer.</summary>
-    Task<PushedAuthorizationResult?> PushAuthorizationRequest(PushedAuthorizationRequestModel request);
+    /// <summary>
+    /// Validates the UDAP metadata at <paramref name="metadataUrl"/>, then posts the request to the PAR endpoint
+    /// that metadata signed and returns the server's answer.
+    /// </summary>
+    Task<PushedAuthorizationResult?> PushAuthorizationRequest(
+        PushedAuthorizationRequestModel request,
+        string? metadataUrl,
+        string? community);
 }

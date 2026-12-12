@@ -1,4 +1,5 @@
 ﻿using Firely.Fhir.Validation;
+using UdapEd.Shared.Services.Fhir;
 using Hl7.Fhir.Model;
 using Hl7.Fhir.Serialization;
 using Hl7.Fhir.Specification.Source;
@@ -37,8 +38,7 @@ public class IdiPatientMatchTests
 
         // Load the Parameter resource to be validated
         var json = File.ReadAllText("idi-match-in-parameters.json");
-        var parser = new FhirJsonParser();
-        var parameterResource = parser.Parse<Parameters>(json);
+        var parameterResource = FhirJson.Parse<Parameters>(json);
 
         // Validate the resource
         var result = validator.Validate(parameterResource);

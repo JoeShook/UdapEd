@@ -18,7 +18,6 @@ public class FhirContextJsonConverter : JsonConverter<FhirContext>
     private readonly bool _indent;
 
     // Reused across calls: app state is saved on almost every change, and building these each time is costly.
-    private static readonly FhirJsonParser Parser = new();
     private static readonly FhirJsonSerializer Serializer = new();
 
     public FhirContextJsonConverter(bool indent = false)
@@ -34,7 +33,6 @@ public class FhirContextJsonConverter : JsonConverter<FhirContext>
         }
 
         var fhirContext = new FhirContext();
-        var fhirJsonParser = Parser;
 
         while (reader.Read())
         {
@@ -51,13 +49,13 @@ public class FhirContextJsonConverter : JsonConverter<FhirContext>
                 switch (propertyName)
                 {
                     case nameof(FhirContext.CurrentPatient):
-                        fhirContext.CurrentPatient = fhirJsonParser.Parse<Patient>(JsonDocument.ParseValue(ref reader).RootElement.GetRawText());
+                        fhirContext.CurrentPatient = FhirJson.Parse<Patient>(JsonDocument.ParseValue(ref reader).RootElement.GetRawText());
                         break;
                     case nameof(FhirContext.CurrentRelatedPerson):
-                        fhirContext.CurrentRelatedPerson = fhirJsonParser.Parse<RelatedPerson>(JsonDocument.ParseValue(ref reader).RootElement.GetRawText());
+                        fhirContext.CurrentRelatedPerson = FhirJson.Parse<RelatedPerson>(JsonDocument.ParseValue(ref reader).RootElement.GetRawText());
                         break;
                     case nameof(FhirContext.CurrentPerson):
-                        fhirContext.CurrentPerson = fhirJsonParser.Parse<Person>(JsonDocument.ParseValue(ref reader).RootElement.GetRawText());
+                        fhirContext.CurrentPerson = FhirJson.Parse<Person>(JsonDocument.ParseValue(ref reader).RootElement.GetRawText());
                         break;
                     default:
                         throw new JsonException($"Unknown property: {propertyName}");

@@ -1,3 +1,4 @@
+using UdapEd.Shared.Services.Fhir;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Firely.Fhir.Packages;
@@ -80,7 +81,7 @@ public class FhirUtilityTests
     [Trait("Category", "LocalEnvironment")]
     public async T.Task CapabilityStatement()
     {
-        var capabilityStatement = await new FhirJsonParser().ParseAsync<CapabilityStatement>(await File.ReadAllTextAsync(DirectorySearchTests.NdhCapabilityStatementPath()));
+        var capabilityStatement = FhirJson.Parse<CapabilityStatement>(await File.ReadAllTextAsync(DirectorySearchTests.NdhCapabilityStatementPath()));
 
         foreach (var resourceComponent in capabilityStatement.Rest.SelectMany(restComponent => restComponent.Resource))
         {
@@ -161,7 +162,7 @@ public class FhirUtilityTests
                         _testOutputHelper.WriteLine("\t\t\t" + extensionValue?.Binding?.ValueSet);
                         var p = new ExpandParameters().WithValueSet(url: extensionValue?.Binding?.ValueSet);
                         var valueSet = await termService.Expand(p, useGet: true) as ValueSet;
-                        File.WriteAllText("", await new FhirJsonSerializer(new SerializerSettings { Pretty = true }).SerializeToStringAsync(valueSet));
+                        File.WriteAllText("", new FhirJsonSerializer().SerializeToString(valueSet, pretty: true));
                         // _testOutputHelper.WriteLine(await new FhirJsonSerializer(){Settings = { Pretty = true}}.SerializeToStringAsync(valueSet));
                     }
 
