@@ -129,6 +129,14 @@ public class DiscoveryService : IDiscoveryService
         return response;
     }
 
+    public async Task<CertificateStatusViewModel?> RemoveAnchorCertificate()
+    {
+        var response = await _httpClient.DeleteAsync("Metadata/AnchorCertificate");
+        response.EnsureSuccessStatusCode();
+
+        return await response.Content.ReadFromJsonAsync<CertificateStatusViewModel>();
+    }
+
     public async Task<bool> SetBaseFhirUrl(string? baseFhirUrl, bool resetToken = false)
     {
         var response = await _httpClient.PutAsJsonAsync($"Metadata?resetToken={resetToken}", baseFhirUrl);

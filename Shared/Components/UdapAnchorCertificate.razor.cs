@@ -125,6 +125,16 @@ public partial class UdapAnchorCertificate: ComponentBase, IDisposable
         await AppState.SetPropertyAsync(this, nameof(AppState.UdapAnchorCertificateInfo), certViewModel);
     }
 
+    private async Task RemoveAnchor()
+    {
+        var certViewModel = await DiscoveryService.RemoveAnchorCertificate();
+        _shownThumbprint = certViewModel?.Thumbprint;
+        await AppState.SetPropertyAsync(this, nameof(AppState.UdapAnchorCertificateInfo), certViewModel);
+
+        // The buttons show what they show when the page opens with no anchor.
+        SetCertLoadedColor(certViewModel?.CertLoaded, ref PrePackagedAnchorLoadedColor);
+    }
+
     /// <summary>
     /// The server reports only the certificate, so the pre-packaged name survives a status refresh while the anchor
     /// is unchanged.

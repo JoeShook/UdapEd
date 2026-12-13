@@ -83,6 +83,13 @@ code, kbd, samp, pre {
     font-size: 0.8125rem;
 }
 
+/* The trust anchor button in the app bar. */
+.udaped-anchor-status {
+    white-space: nowrap;
+    text-transform: none;
+    flex-shrink: 0;
+}
+
 .udaped-appbar-badge {
     height: 32px;
     width: 32px;

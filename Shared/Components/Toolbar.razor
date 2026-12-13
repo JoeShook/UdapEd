@@ -20,7 +20,18 @@
         <MudIconButton Color="Color.Secondary" Icon="@Icons.Material.TwoTone.Clear" OnClick="ClearLaunchContext" />
     }
     <MudSpacer />
-    
+
+    @* The trust anchor, on every page: click to load another one or remove it without going to Discovery. *@
+    <MudTooltip Text="@AnchorTooltip">
+        <MudButton Variant="Variant.Outlined"
+                   Size="Size.Small"
+                   Color="@(AnchorIsLoaded ? Color.Success : Color.Warning)"
+                   StartIcon="@(AnchorIsLoaded ? Icons.Material.Outlined.VerifiedUser : Icons.Material.Outlined.GppMaybe)"
+                   OnClick="OpenAnchorDialog"
+                   Class="ml-2 udaped-anchor-status"
+                   data-testid="toolbar-anchor">@AnchorLabel</MudButton>
+    </MudTooltip>
+
     <div Class="pl-1 pr-1 ml-2 mr-2 d-flex flex-nowrap udaped-status">
         @if (AppState.ClientRegistrations.SelectedRegistration?.ClientId != null)
         {
@@ -93,7 +104,27 @@
     [Inject] IAccessService AccessService { get; set; } = null!;
     [Parameter] public bool IsDarkMode { get; set; }
     [Parameter] public EventCallback<bool> IsDarkModeChanged { get; set; }
+    [Inject] IDialogService DialogService { get; set; } = null!;
     bool _drawerOpen = true;
+
+    private CertificateStatusViewModel? Anchor => AppState.UdapAnchorCertificateInfo;
+
+    private bool AnchorIsLoaded => Anchor is { CertLoaded: CertLoadedEnum.Positive };
+
+    private string AnchorLabel => !AnchorIsLoaded
+        ? "No anchor"
+        : $"Anchor: {(Anchor!.PrePackagedName ?? AnchorCommonName ?? "loaded").TrimForDisplay(24, "...")}";
+
+    private string? AnchorCommonName => Anchor?.DistinguishedName?
+        .Split(',', StringSplitOptions.TrimEntries)
+        .FirstOrDefault(part => part.StartsWith("CN=", StringComparison.OrdinalIgnoreCase))?[3..];
+
+    private string AnchorTooltip => AnchorIsLoaded
+        ? $"Trust anchor: {Anchor!.DistinguishedName}. Click to change or remove it."
+        : "No trust anchor loaded: metadata is not validated. Click to load one.";
+
+    private Task OpenAnchorDialog() =>
+        DialogService.ShowAsync<UdapAnchorDialog>("Trust Anchor", new DialogOptions { CloseOnEscapeKey = true, CloseButton = true });
 
     Task ToggleDarkMode() => IsDarkModeChanged.InvokeAsync(!IsDarkMode);
 
