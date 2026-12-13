@@ -275,6 +275,14 @@ public class MetadataController : Controller
         }
     }
 
+    [HttpDelete("AnchorCertificate")]
+    public IActionResult RemoveAnchorCertificate()
+    {
+        HttpContext.Session.Remove(UdapEdConstants.UDAP_ANCHOR_CERTIFICATE);
+
+        return Ok(new CertificateStatusViewModel { CertLoaded = CertLoadedEnum.Negative });
+    }
+
     [HttpPut]
     public IActionResult SetBaseFhirUrl([FromBody] string? baseFhirUrl, [FromQuery] bool resetToken)
     {

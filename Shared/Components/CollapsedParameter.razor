@@ -1,0 +1,36 @@
+@*
+    One "name=value" line of a form body whose value is long, e.g. client_assertion. The value is shortened until
+    clicked, the same way SignedJwtViewer shortens x5c certificates and the signature. The name stays in view.
+*@
+@if (_value.Length > ShortenOver)
+{
+    <details class="x5c-collapsible" data-testid="@TestId"><summary title="Show the whole value">@_name<span class="x5c-short">@(_value[..20])...@(_value[^10..])</span><span class="x5c-full">@_value</span>@_tail</summary></details>
+}
+else
+{
+    @Text
+}
+
+@code {
+    /// <summary>The line as it is sent, e.g. "client_assertion=eyJ...&amp;".</summary>
+    [Parameter, EditorRequired] public string? Text { get; set; }
+
+    [Parameter] public string? TestId { get; set; }
+
+    private const int ShortenOver = 80;
+
+    private string _name = string.Empty;
+    private string _value = string.Empty;
+    private string _tail = string.Empty;
+
+    protected override void OnParametersSet()
+    {
+        var text = (Text ?? string.Empty).TrimEnd();
+        var equals = text.IndexOf('=');
+        var end = text.EndsWith('&') ? text.Length - 1 : text.Length;
+
+        _name = text[..(equals + 1)];
+        _value = text[(equals + 1)..end];
+        _tail = text[end..];
+    }
+}

@@ -30,6 +30,9 @@ public interface IDiscoveryService
     Task<CertificateStatusViewModel?> UploadAnchorCertificate(string certBytes);
     Task<CertificateStatusViewModel?> LoadAnchor(string url);
     Task<CertificateStatusViewModel?> AnchorCertificateLoadStatus();
+
+    /// <summary>Forgets the loaded trust anchor. Metadata is then shown without being validated.</summary>
+    Task<CertificateStatusViewModel?> RemoveAnchorCertificate();
     Task<bool> SetBaseFhirUrl(string? baseFhirUrl, bool resetToken = false);
     Task<bool> SetClientHeaders(Dictionary<string, string> headers);
 

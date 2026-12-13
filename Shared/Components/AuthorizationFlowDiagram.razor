@@ -92,7 +92,10 @@
                     <span>@leg.Title</span>
                     @if (!string.IsNullOrEmpty(leg.Step))
                     {
-                        <span class="udaped-flow-step">@leg.Step</span>
+                        @* Not the leg's number at the left: this names the numbered panel of the page that runs the leg. *@
+                        <span class="udaped-flow-step" title="The numbered panel of this page that runs this message">
+                            <MudIcon Icon="@Icons.Material.Filled.ArrowDownward" Class="udaped-flow-item-icon" /> @leg.Step
+                        </span>
                     }
                 </div>
                 <div class="udaped-flow-desc">@leg.Text</div>

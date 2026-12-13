@@ -90,8 +90,15 @@
                             <pre data-testid="@($"{Host.TestPrefix}-par-request")">@Host.ParRequestHead</pre>
                             @foreach (var (text, isAssertion) in Host.ParBodyParts)
                             {
-                                <pre class="@(isAssertion ? "udaped-highlight" : null)"
-                                     style="padding-left: 10px; white-space: pre-wrap; word-break: break-all;">@text</pre>
+                                @if (isAssertion)
+                                {
+                                    <pre class="udaped-highlight"
+                                         style="padding-left: 10px; white-space: pre-wrap; word-break: break-all;"><CollapsedParameter Text="@text" TestId="@($"{Host.TestPrefix}-par-assertion")" /></pre>
+                                }
+                                else
+                                {
+                                    <pre style="padding-left: 10px; white-space: pre-wrap; word-break: break-all;">@text</pre>
+                                }
                             }
                         }
                         else
@@ -99,38 +106,8 @@
                             <MudText Typo="Typo.body2" Color="Color.Secondary">Build the request to see what is posted.</MudText>
                         }
                     </MudPaper>
-                </Left>
-                <Right>
-                    <MudPaper Class="udap-analyzed" Elevation="3">
-                        <MudText Align="Align.Right" Color="Color.Tertiary">Decoded</MudText>
-                        <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pa-6" KeepPanelsAlive="true">
-                            <MudTabPanel>
-                                <TabContent>
-                                    <span class="udaped-highlight" style="padding:2px 8px; border-radius:4px;">Client Assertion</span>
-                                </TabContent>
-                                <ChildContent>
-                                    <SignedJwtViewer Title="<b>Decoded client_assertion::</b>"
-                                                     SignedSoftwareStatement="@Host.Par.Request?.ClientAssertion"/>
-                                </ChildContent>
-                            </MudTabPanel>
-                            <MudTabPanel Text="Certificates">
-                                <CertificatePKIViewer JwtHeaderWithx5c="@Host.ParJwtHeader" EndCertificate="true" />
-                            </MudTabPanel>
-                            <MudTabPanel Text="Conformance">
-                                <ConformancePanel Checks="@Host.ParRequestChecks" TestId="@($"{Host.TestPrefix}-par-request-conformance")"
-                                                  EmptyText="Build the request to check it." />
-                            </MudTabPanel>
-                        </MudTabs>
-                    </MudPaper>
-                    <SpecNote Title="Pushed authorization request" Keys="rfc9126:1, rfc9126:2, rfc9126:2.1, rfc9126:5, ssraa:5.2.1">
-                        <pre>The same parameters as the authorize request in step @(Host.BuildStepNumber), posted straight to the server's pushed_authorization_request_endpoint.</pre>
-                        <pre>The client authenticates exactly as it does at the token endpoint: a signed client_assertion and udap=1. Its extensions claim is where hl7-b2b and the other Authorization Extension Objects go.</pre>
-                        <pre>The UDAP profile of PAR is still a draft. This step follows its "PAR without JAR" form.</pre>
-                    </SpecNote>
-                </Right>
-            </SplitPanes>
-            <SplitPanes StorageKey="@($"{Host.TestPrefix}-par-2")">
-                <Left>
+                    @* The response sits right under the request, in the same column, so both stay on screen with the
+                       buttons. The decoded assertion beside them is much taller than the request. *@
                     <MudPaper Class="udap-input" Elevation="3">
                         <MudText Align="Align.Right" Color="Color.Tertiary">Pushed Authorization Response</MudText>
                         @if (Host._parBusy && Host.Par.Request != null)
@@ -165,7 +142,33 @@
                 </Left>
                 <Right>
                     <MudPaper Class="udap-analyzed" Elevation="3">
-                        <MudText Align="Align.Right" Color="Color.Tertiary">Conformance</MudText>
+                        <MudText Align="Align.Right" Color="Color.Tertiary">Decoded</MudText>
+                        <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pa-6" KeepPanelsAlive="true">
+                            <MudTabPanel>
+                                <TabContent>
+                                    <span class="udaped-highlight" style="padding:2px 8px; border-radius:4px;">Client Assertion</span>
+                                </TabContent>
+                                <ChildContent>
+                                    <SignedJwtViewer Title="<b>Decoded client_assertion::</b>"
+                                                     SignedSoftwareStatement="@Host.Par.Request?.ClientAssertion"/>
+                                </ChildContent>
+                            </MudTabPanel>
+                            <MudTabPanel Text="Certificates">
+                                <CertificatePKIViewer JwtHeaderWithx5c="@Host.ParJwtHeader" EndCertificate="true" />
+                            </MudTabPanel>
+                            <MudTabPanel Text="Conformance">
+                                <ConformancePanel Checks="@Host.ParRequestChecks" TestId="@($"{Host.TestPrefix}-par-request-conformance")"
+                                                  EmptyText="Build the request to check it." />
+                            </MudTabPanel>
+                        </MudTabs>
+                    </MudPaper>
+                    <SpecNote Title="Pushed authorization request" Keys="rfc9126:1, rfc9126:2, rfc9126:2.1, rfc9126:5, ssraa:5.2.1">
+                        <pre>The same parameters as the authorize request in step @(Host.BuildStepNumber), posted straight to the server's pushed_authorization_request_endpoint.</pre>
+                        <pre>The client authenticates exactly as it does at the token endpoint: a signed client_assertion and udap=1. Its extensions claim is where hl7-b2b and the other Authorization Extension Objects go.</pre>
+                        <pre>The UDAP profile of PAR is still a draft. This step follows its "PAR without JAR" form.</pre>
+                    </SpecNote>
+                    <MudPaper Class="udap-analyzed" Elevation="3">
+                        <MudText Align="Align.Right" Color="Color.Tertiary">Response conformance</MudText>
                         <ConformancePanel Checks="@Host.ParResponseChecks" TestId="@($"{Host.TestPrefix}-par-response-conformance")"
                                           EmptyText="Push the request to check the response." />
                     </MudPaper>

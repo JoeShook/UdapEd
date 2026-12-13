@@ -26,6 +26,14 @@
                     <MudMenuItem OnClick="@(() => LoadPrePackagedAnchor(anchor))" title="@anchor.Description">@anchor.Name</MudMenuItem>
                 }
             </MudMenu>
+            @if (HasAnchor)
+            {
+                <MudButton Variant="Variant.Outlined"
+                           StartIcon="@Icons.Material.Outlined.DeleteOutline"
+                           title="Remove the trust anchor. Metadata is then shown but not validated."
+                           OnClick="RemoveAnchor"
+                           data-testid="anchor-remove">Remove</MudButton>
+            }
         </MudStack>
         <MudPaper Outlined="true" Class="pa-2 mt-2">
             @if (HasAnchor)
@@ -69,12 +77,27 @@ else
                         <MudMenuItem OnClick="@(() => LoadPrePackagedAnchor(anchor))" title="@anchor.Description">@anchor.Name</MudMenuItem>
                     }
                 </MudMenu>
+                @if (HasAnchor)
+                {
+                    <MudButton Variant="Variant.Outlined"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Outlined.DeleteOutline"
+                               title="Remove the trust anchor. Metadata is then shown but not validated."
+                               OnClick="RemoveAnchor"
+                               data-testid="anchor-remove">Remove</MudButton>
+                }
             </MudStack>
         </MudCardActions>
         <MudCardContent>
             @if (HasAnchor)
             {
                 @AnchorDetails
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                    No trust anchor loaded. Without one, metadata is shown but not validated.
+                </MudText>
             }
         </MudCardContent>
     </MudCard>

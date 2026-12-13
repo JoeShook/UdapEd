@@ -560,7 +560,7 @@ public abstract class AuthorizationCodePage : ComponentBase
                 {
                     Carries = pushed,
                     Status = pushStatus,
-                    Step = $"Step {ParStepNumber}"
+                    Step = $"Panel {ParStepNumber} below"
                 });
 
                 var refused = Par.Result is { IsError: true };
@@ -589,7 +589,7 @@ public abstract class AuthorizationCodePage : ComponentBase
                         new FlowItem("request_uri", false, "An opaque, one-time reference")
                     ],
                     Status = authorizeStatus,
-                    Step = $"Step {Step(launchStep)}"
+                    Step = $"Panel {Step(launchStep)} below"
                 });
             }
             else
@@ -601,7 +601,7 @@ public abstract class AuthorizationCodePage : ComponentBase
                     ViaLabel = "redirect",
                     Carries = requestParameters.Select(p => new FlowItem(p)).ToList(),
                     Status = authorizeStatus,
-                    Step = $"Step {launchStep}"
+                    Step = $"Panel {launchStep} below"
                 });
             }
 
@@ -650,7 +650,7 @@ public abstract class AuthorizationCodePage : ComponentBase
             {
                 Carries = tokenCarries,
                 Status = tokenStatus,
-                Step = $"Steps {Step(launchStep + 1)} and {Step(launchStep + 2)}"
+                Step = $"Panels {Step(launchStep + 1)} and {Step(launchStep + 2)} below"
             });
 
             legs.Add(new FlowLeg(FlowLane.Server, FlowLane.Client, FlowChannel.Back,

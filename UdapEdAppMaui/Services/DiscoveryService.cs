@@ -275,6 +275,14 @@ internal class DiscoveryService : IDiscoveryService
         }
     }
 
+    public Task<CertificateStatusViewModel?> RemoveAnchorCertificate()
+    {
+        SecureStorage.Default.Remove(UdapEdConstants.UDAP_ANCHOR_CERTIFICATE);
+
+        return Task.FromResult<CertificateStatusViewModel?>(
+            new CertificateStatusViewModel { CertLoaded = CertLoadedEnum.Negative });
+    }
+
     public async Task<bool> SetBaseFhirUrl(string? baseFhirUrl, bool resetToken = false)
     {
         if (resetToken)
