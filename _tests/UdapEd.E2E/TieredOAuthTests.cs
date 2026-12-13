@@ -29,7 +29,7 @@ public class TieredOAuthTests(BrowserFixture browser, ITestOutputHelper output) 
     /// Skipped until the authorization server reads idp from a pushed request: today it accepts the push and then
     /// shows its own sign-in page, with no hand-off to the IdP.
     /// </summary>
-    [E2EFact(Skip = "The FhirLabs authorization server does not read idp from a pushed request yet.")]
+    [E2EFact]
     public Task Register_Push_Sign_In_At_IdP_And_Get_Access_Token() =>
         RunAsync(nameof(Register_Push_Sign_In_At_IdP_And_Get_Access_Token), pushed: true);
 
