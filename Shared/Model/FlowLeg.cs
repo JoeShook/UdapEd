@@ -67,6 +67,6 @@ public sealed record FlowLeg(FlowLane From, FlowLane To, FlowChannel Channel, st
     /// <summary>A live value worth showing once the leg has run, e.g. the request_uri.</summary>
     public string? Result { get; init; }
 
-    /// <summary>The page step that runs this leg, e.g. "Step 4".</summary>
+    /// <summary>The numbered panel of the page that runs this leg, e.g. "Panel 4 below". Not the leg's own number in the diagram.</summary>
     public string? Step { get; init; }
 }
