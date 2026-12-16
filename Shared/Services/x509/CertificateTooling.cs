@@ -68,13 +68,8 @@ public class CertificateTooling
             clientCertRequest.CertificateExtensions.Add(MakeCdp(crl));
         }
 
-        var subAltNameBuilder = new SubjectAlternativeNameBuilder();
-        foreach (var subjectAltName in subjectAltNames)
-        {
-            subAltNameBuilder.AddUri(new Uri(subjectAltName)); //Same as iss claim
-        }
-
-        var x509Extension = subAltNameBuilder.Build();
+        // Written as given: the iss claim must match the SAN character for character.
+        var x509Extension = SubjectAltName.FromUris(subjectAltNames);
         clientCertRequest.CertificateExtensions.Add(x509Extension);
 
         if (buildAIAExtensionsPath != null)
@@ -158,13 +153,8 @@ public class CertificateTooling
             clientCertRequest.CertificateExtensions.Add(MakeCdp(crl));
         }
 
-        var subAltNameBuilder = new SubjectAlternativeNameBuilder();
-        foreach (var subjectAltName in subjectAltNames)
-        {
-            subAltNameBuilder.AddUri(new Uri(subjectAltName)); //Same as iss claim
-        }
-
-        var x509Extension = subAltNameBuilder.Build();
+        // Written as given: the iss claim must match the SAN character for character.
+        var x509Extension = SubjectAltName.FromUris(subjectAltNames);
         clientCertRequest.CertificateExtensions.Add(x509Extension);
 
         if (buildAIAExtensionsPath != null)
