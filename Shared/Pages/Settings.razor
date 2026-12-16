@@ -31,6 +31,34 @@
             }
         }
     </MudPaper>
+    @if (_platform != null)
+    {
+        <MudPaper Class="p-3 mt-4" data-testid="settings-platform">
+            <MudText Typo="Typo.h6">Server platform</MudText>
+            <MudText Typo="Typo.caption" Class="d-block mb-2">
+                What UdapEd's server runs on. Post-quantum keys depend on it: on Linux they need OpenSSL 3.5 or newer.
+            </MudText>
+            <MudSimpleTable Dense="true" Elevation="0">
+                <tbody>
+                    <tr><td>Operating system</td><td data-testid="settings-platform-os">@_platform.OperatingSystem</td></tr>
+                    <tr><td>Runtime</td><td data-testid="settings-platform-runtime">@_platform.Runtime</td></tr>
+                    <tr><td>Cryptography</td><td data-testid="settings-platform-crypto">@_platform.Cryptography</td></tr>
+                    <tr>
+                        <td>Post-quantum</td>
+                        <td data-testid="settings-platform-pqc">
+                            <MudText Typo="Typo.body2" Color="@(_platform.PostQuantumMissing.Count == 0 ? Color.Success : Color.Warning)">
+                                @_platform.PostQuantumSummary
+                            </MudText>
+                            @if (_platform.PostQuantumMissing.Count > 0)
+                            {
+                                <MudText Typo="Typo.caption">Missing: @string.Join(", ", _platform.PostQuantumMissing)</MudText>
+                            }
+                        </td>
+                    </tr>
+                </tbody>
+            </MudSimpleTable>
+        </MudPaper>
+    }
 </MudContainer>
 
 @code {
@@ -38,6 +66,7 @@
     private bool _enableCertificateCache = true;
     private bool _hybridPqc;
     private UdapEd.Shared.Model.OutboundTlsStatus? _tls;
+    private UdapEd.Shared.Model.HostPlatformInfo? _platform;
 
     protected override async Task OnInitializedAsync()
     {
@@ -45,6 +74,7 @@
         _enableCertificateCache = await Infrastructure.GetCertificateCacheEnabled();
         _tls = await Infrastructure.GetOutboundTlsStatus();
         _hybridPqc = _tls.HybridRequired;
+        _platform = await Infrastructure.GetHostPlatform();
     }
 
     private async Task SaveHybridPqcSetting()

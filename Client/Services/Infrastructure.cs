@@ -330,6 +330,19 @@ public class Infrastructure : IInfrastructure
         }
     }
 
+    public async Task<HostPlatformInfo?> GetHostPlatform()
+    {
+        try
+        {
+            return await _httpClient.GetFromJsonAsync<HostPlatformInfo>("Infrastructure/Platform");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed GetHostPlatform");
+            return null;
+        }
+    }
+
     public async Task<OutboundTlsStatus> SetHybridPqcForSession(bool enable)
     {
         try
