@@ -80,6 +80,10 @@ public interface IInfrastructure
     /// <summary>Turns this session's "Require hybrid post-quantum TLS" switch on or off.</summary>
     Task<OutboundTlsStatus> SetHybridPqcForSession(bool enable) => Task.FromResult(OutboundTlsStatus.NotAvailableHere);
 
+    /// <summary>What UdapEd's server runs on: operating system, .NET runtime, cryptography library, post-quantum support.</summary>
+    /// <remarks>Null where there is no UdapEd server to ask.</remarks>
+    Task<HostPlatformInfo?> GetHostPlatform() => Task.FromResult<HostPlatformInfo?>(null);
+
     Task ClearAiaCache(string url);
 
     Task ClearCrlCache(string url);

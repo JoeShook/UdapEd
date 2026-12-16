@@ -303,6 +303,9 @@ public class InfrastructureController : Controller
         return Ok(enabled);
     }
 
+    [HttpGet("Platform")]
+    public IActionResult GetPlatform() => Ok(HostPlatform.Current);
+
     [HttpGet("OutboundTls")]
     public IActionResult GetOutboundTls() => Ok(OutboundTls.Status(HttpContext));
 
