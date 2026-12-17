@@ -192,6 +192,6 @@ public partial class Hl7B2BForm : ComponentBase
 
     private async Task GoToFhirSecurityIg()
     {
-        await JsRuntime.InvokeVoidAsync("open", "https://hl7.org/fhir/us/udap-security/b2b.html#b2b-authorization-extension-object", "_blank");
+        await JsRuntime.InvokeVoidAsync("open", "https://build.fhir.org/ig/HL7/fhir-udap-security-ig/en/b2b.html#b2b-authorization-extension-object", "_blank");
     }
 }
