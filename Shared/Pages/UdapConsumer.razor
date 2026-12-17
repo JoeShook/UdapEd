@@ -201,7 +201,7 @@
       </MudExpansionPanel>
 
       @* Step 4: Run Authorize Code Request *@
-      <MudExpansionPanel @bind-Expanded="_step4Expanded">
+      <MudExpansionPanel @bind-Expanded="_step4Expanded" data-testid="consumer-step-code-launch">
           <TitleContent>
               <div class="d-flex align-center">
                   <MudIcon Icon="@Icons.Material.Filled.Login" Class="mr-2" Color="Color.Primary"/>
@@ -215,7 +215,8 @@
                                  Color="Color.Primary"
                                  Variant="Variant.Filled"
                                  Disabled="@(string.IsNullOrWhiteSpace(AuthCodeRequestLink))"
-                                 OnClick="@LaunchAuthorize">
+                                 OnClick="@LaunchAuthorize"
+                                 data-testid="consumer-code-launch">
                           Run Authorize Code Request
                       </MudButton>
                   </MudItem>
@@ -250,7 +251,7 @@
       </MudExpansionPanel>
 
       @* Step 5: Build Access Token Request *@
-      <MudExpansionPanel @bind-Expanded="_step5Expanded">
+      <MudExpansionPanel @bind-Expanded="_step5Expanded" data-testid="consumer-step-code-token-request">
           <TitleContent>
               <div class="d-flex align-center">
                   <MudIcon Icon="@Icons.Material.Filled.Token" Class="mr-2" Color="Color.Primary"/>
@@ -264,7 +265,8 @@
                           <MudButton ButtonType="ButtonType.Button"
                                      Color="Color.Primary"
                                      Variant="Variant.Filled"
-                                     OnClick="BuildAccessTokenRequest">Build Access Token Request</MudButton>
+                                     OnClick="BuildAccessTokenRequest"
+                                     data-testid="consumer-code-build-token-request">Build Access Token Request</MudButton>
                       </MudItem>
                       <MudItem md="3" sm="6" xs="12">
                           <MudSelect @bind-Value="SigningAlgorithm"
@@ -356,7 +358,7 @@
       </MudExpansionPanel>
 
       @* Step 6: Get Access Token *@
-      <MudExpansionPanel @bind-Expanded="_step6Expanded">
+      <MudExpansionPanel @bind-Expanded="_step6Expanded" data-testid="consumer-step-token">
           <TitleContent>
               <div class="d-flex align-center">
                   <MudIcon Icon="@Icons.Material.Filled.Key" Class="mr-2" Color="Color.Primary"/>
@@ -369,7 +371,8 @@
                              Color="Color.Primary"
                              ButtonType="ButtonType.Button"
                              Variant="Variant.Filled"
-                             OnClick="GetAccessToken">Get Access Token</MudButton>
+                             OnClick="GetAccessToken"
+                             data-testid="consumer-get-access-token">Get Access Token</MudButton>
               </MudCardActions>
               <MudCardContent>
                   <SplitPanes StorageKey="consumer-5">
@@ -378,11 +381,13 @@
                               <MudText Align="Align.Right" Color="Color.Tertiary">OpenID Connect/OAuth 2 Response</MudText>
                               @if (AppState.AccessTokens is { IsError: true })
                               {
-                                  <TokenErrorResponse TokenResponse="AppState.AccessTokens" />
+                                  <div data-testid="consumer-token-error">
+                                      <TokenErrorResponse TokenResponse="AppState.AccessTokens" />
+                                  </div>
                               }
                               else
                               {
-                                  <pre>@AccessToken</pre>
+                                  <pre data-testid="consumer-access-token">@AccessToken</pre>
                                   <ResponseHeadersTable Headers="@AppState.AccessTokens?.Headers" />
                               }
                           </MudPaper>

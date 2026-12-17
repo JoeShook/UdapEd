@@ -106,8 +106,9 @@ public class IdentityProviderController : Controller
     private const string LogoUri = "https://udaped.fhirlabs.net/_content/UdapEd.Shared/images/UdapEdLogobyDesigner.png";
 
     // One registration per identity service and redirect URI, kept for a few minutes. The identity service
-    // answers a repeated registration from the same certificate with the same client.
-    private static readonly ConcurrentDictionary<string, IdentityProviderUdapRegistration> Registrations = new();
+    // answers a repeated registration from the same certificate with the same client. How the host became a
+    // client stays on the host: to the user an identity service is simply one this app is set up with.
+    private static readonly ConcurrentDictionary<string, UdapRegistration> Registrations = new();
     private static readonly TimeSpan RegistrationLifetime = TimeSpan.FromMinutes(10);
     private static readonly ConcurrentDictionary<string, HashSet<string>> RedirectUris = new();
 
@@ -148,8 +149,7 @@ public class IdentityProviderController : Controller
         {
             Name = p.Name,
             DisplayName = string.IsNullOrEmpty(p.DisplayName) ? p.Name : p.DisplayName,
-            Authority = p.Authority,
-            UdapCommunity = UsesUdap(p) ? p.UdapCommunity : null
+            Authority = p.Authority
         }));
     }
 
@@ -217,7 +217,8 @@ public class IdentityProviderController : Controller
 
                 if (registration.Error != null)
                 {
-                    return Fail(returnPath, registration.Error);
+                    _logger.LogWarning("Identity provider {Name} is not usable: {Error}", provider.Name, registration.Error);
+                    return Fail(returnPath, Unavailable(provider));
                 }
 
                 pending.ClientId = registration.ClientId;
@@ -226,7 +227,7 @@ public class IdentityProviderController : Controller
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "UDAP registration at identity provider {Name} failed", provider.Name);
-                return Fail(returnPath, $"UDAP registration at {provider.Authority} failed: {ex.Message}");
+                return Fail(returnPath, Unavailable(provider));
             }
         }
 
@@ -288,11 +289,10 @@ public class IdentityProviderController : Controller
         }
 
         TokenResponse response;
-        IdentityProviderUdapRegistration? registration = null;
 
         if (pending.Udap)
         {
-            Registrations.TryGetValue(RegistrationKey(provider, pending.RedirectUri), out registration);
+            Registrations.TryGetValue(RegistrationKey(provider, pending.RedirectUri), out var registration);
 
             // The client authenticates with an assertion signed by its certificate; there is no client secret.
             var tokenRequest = AccessTokenRequestForAuthorizationCodeBuilder.Create(
@@ -360,7 +360,6 @@ public class IdentityProviderController : Controller
             DisplayName = string.IsNullOrEmpty(provider.DisplayName) ? provider.Name : provider.DisplayName,
             Issuer = jwt.Issuer,
             ClientId = pending.ClientId,
-            Udap = registration,
             Subject = jwt.Subject,
             IdToken = response.IdentityToken,
             ExpiresAtUtc = jwt.ValidTo == DateTime.MinValue ? null : jwt.ValidTo,
@@ -375,7 +374,7 @@ public class IdentityProviderController : Controller
     /// signed UDAP metadata against the community's trust anchor, then posts a software statement signed with the
     /// host's client certificate.
     /// </summary>
-    private async Task<IdentityProviderUdapRegistration> RegisterAsync(
+    private async Task<UdapRegistration> RegisterAsync(
         IdentityProviderOptions provider, string redirectUri, CancellationToken token)
     {
         var key = RegistrationKey(provider, redirectUri);
@@ -388,11 +387,7 @@ public class IdentityProviderController : Controller
             return known;
         }
 
-        var result = new IdentityProviderUdapRegistration
-        {
-            Community = provider.UdapCommunity!,
-            MetadataUrl = $"{provider.Authority.TrimEnd('/')}/.well-known/udap?community={Uri.EscapeDataString(provider.UdapCommunity!)}"
-        };
+        var result = new UdapRegistration();
 
         var problems = new List<string>();
         _udapClient.Problem += element => problems.Add(
@@ -418,8 +413,6 @@ public class IdentityProviderController : Controller
             provider.UdapCommunity,
             cancellationToken: token);
 
-        result.Anchor = anchor.Subject;
-
         if (_udapClient.UdapServerMetadata == null)
         {
             var reason = problems.Count > 0 ? string.Join("; ", problems) : metadata.Error;
@@ -429,11 +422,7 @@ public class IdentityProviderController : Controller
         }
 
         var endpoints = _udapClient.UdapServerMetadata;
-        result.RegistrationEndpoint = endpoints.RegistrationEndpoint ?? string.Empty;
         result.TokenEndpoint = endpoints.TokenEndpoint ?? string.Empty;
-
-        result.CertificateSubject = x5c[0].Subject;
-        result.CertificateThumbprint = x5c[0].Thumbprint;
 
         var builder = UdapDcrBuilderForAuthorizationCode
             .Create(x5c)
@@ -453,16 +442,12 @@ public class IdentityProviderController : Controller
         }
 
         var softwareStatement = builder.BuildSoftwareStatement(_client.SigningAlgorithm);
-        result.SoftwareStatement = softwareStatement;
 
         var content = new StringContent(
             JsonSerializer.Serialize(new UdapRegisterRequest(softwareStatement, UdapConstants.UdapVersionsSupportedValue)),
             new MediaTypeHeaderValue("application/json"));
         var response = await _httpClient.PostAsync(endpoints.RegistrationEndpoint, content, token);
         var body = await response.Content.ReadAsStringAsync(token);
-
-        result.RegistrationStatus = (int)response.StatusCode;
-        result.RegistrationResponse = body;
 
         string? clientId = null;
 
@@ -567,6 +552,9 @@ public class IdentityProviderController : Controller
         }, token);
     }
 
+    private static string Unavailable(IdentityProviderOptions provider) =>
+        $"{(string.IsNullOrEmpty(provider.DisplayName) ? provider.Name : provider.DisplayName)} is not available for sign-in right now.";
+
     private IActionResult Fail(string returnPath, string message)
     {
         HttpContext.Session.SetString(ErrorKey, message);
@@ -612,5 +600,13 @@ public class IdentityProviderController : Controller
         public string RedirectUri { get; set; } = string.Empty;
         public string ClientId { get; set; } = string.Empty;
         public bool Udap { get; set; }
+    }
+
+    private sealed class UdapRegistration
+    {
+        public string ClientId { get; set; } = string.Empty;
+        public string TokenEndpoint { get; set; } = string.Empty;
+        public DateTime? RegisteredAtUtc { get; set; }
+        public string? Error { get; set; }
     }
 }

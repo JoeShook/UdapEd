@@ -254,19 +254,19 @@ public sealed class UdapEdPage(IPage page)
     }
 
     /// <summary>Requests the token on the B2B page's final step and returns the response text; fails on a token error.</summary>
-    public async Task<string> GetAccessTokenAsync()
+    public async Task<string> GetAccessTokenAsync(string prefix = "b2b")
     {
-        await ExpandAsync("b2b-step-token");
-        await ByTestId("b2b-get-access-token").ClickAsync();
+        await ExpandAsync($"{prefix}-step-token");
+        await ByTestId($"{prefix}-get-access-token").ClickAsync();
 
-        var tokenOrError = Page.Locator("[data-testid='b2b-access-token']:has-text('access_token'), [data-testid='b2b-token-error']").First;
+        var tokenOrError = Page.Locator($"[data-testid='{prefix}-access-token']:has-text('access_token'), [data-testid='{prefix}-token-error']").First;
         await tokenOrError.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
-        if (await ByTestId("b2b-token-error").CountAsync() > 0)
+        if (await ByTestId($"{prefix}-token-error").CountAsync() > 0)
         {
-            Assert.Fail($"Token request failed:\n{await ByTestId("b2b-token-error").InnerTextAsync()}");
+            Assert.Fail($"Token request failed:\n{await ByTestId($"{prefix}-token-error").InnerTextAsync()}");
         }
 
-        return await ByTestId("b2b-access-token").InnerTextAsync();
+        return await ByTestId($"{prefix}-access-token").InnerTextAsync();
     }
 
     /// <summary>Waits until an element's text contains the given value and returns the text.</summary>
