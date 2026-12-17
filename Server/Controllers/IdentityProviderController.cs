@@ -47,13 +47,19 @@ public class IdentityProviderOptions
 
     /// <summary>
     /// This app's client_id, registered at the identity service ahead of time. Not used when the app registers
-    /// itself with UDAP.
+    /// itself with UDAP. An identity service without one (and without UDAP) is not offered to the user, so an
+    /// entry can sit in the configuration until the host is given its credentials, for example as
+    /// <c>IdentityProviders__1__ClientId</c> and <c>IdentityProviders__1__ClientSecret</c>.
     /// </summary>
     public string ClientId { get; set; } = string.Empty;
 
     /// <summary>Empty for a public client, which is protected by PKCE alone.</summary>
     public string? ClientSecret { get; set; }
 
+    /// <summary>
+    /// The scopes to ask for. Some identity services select the kind of proofing with a scope: ID.me takes
+    /// <c>http://idmanagement.gov</c> next to <c>openid</c> for NIST IAL2/AAL2.
+    /// </summary>
     public string Scope { get; set; } = "openid profile";
 
     /// <summary>
@@ -330,6 +336,13 @@ public class IdentityProviderController : Controller
         {
             _logger.LogWarning("Identity provider {Name} token request failed: {Error}", provider.Name, response.Error);
             return Fail(pending.ReturnPath, $"{provider.DisplayName}'s token endpoint answered {response.Error ?? "without an identity token"}{(string.IsNullOrEmpty(response.ErrorDescription) ? "" : $": {response.ErrorDescription}")}");
+        }
+
+        if (response.IdentityToken.Split('.').Length == 5)
+        {
+            // Five parts is an encrypted token (JWE). This host holds no key to decrypt one.
+            _logger.LogWarning("Identity provider {Name} sent an encrypted identity token", provider.Name);
+            return Fail(pending.ReturnPath, $"{provider.DisplayName} sent an encrypted identity token, which this app cannot read. Ask the identity provider to issue signed tokens without encryption.");
         }
 
         var jwks = await _httpClient.GetStringAsync(discovery.JwksUri, token);
