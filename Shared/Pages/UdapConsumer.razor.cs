@@ -33,6 +33,30 @@ public partial class UdapConsumer
 
     private ErrorBoundary? ErrorBoundary { get; set; }
 
+    /// <summary>The user's sign-in at an identity provider, when its identity token is to be sent in a pushed request.</summary>
+    private IdentityProviderSignIn? _identitySignIn;
+    private Dictionary<string, string> _identityExtensions = [];
+
+    protected internal override IReadOnlyDictionary<string, string> ExtraParExtensions => _identityExtensions;
+
+    private async Task OnIdentitySignInChanged(IdentityProviderSignIn? signIn)
+    {
+        var changed = signIn?.IdToken != _identitySignIn?.IdToken;
+        _identitySignIn = signIn;
+        _identityExtensions = signIn == null
+            ? []
+            : new Dictionary<string, string> { [UserIdTokenExtension.Name] = UserIdTokenExtension.Json(signIn.IdToken) };
+
+        // A request built with or without the identity token is stale once that changes.
+        if (changed && Par.Request != null)
+        {
+            await ResetPar();
+            BuildAuthorizeLink();
+        }
+
+        StateHasChanged();
+    }
+
     // Expansion panel state
     private bool _step2Expanded;
     private bool _step3Expanded;

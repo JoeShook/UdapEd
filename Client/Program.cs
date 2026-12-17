@@ -40,6 +40,7 @@ builder.Services.AddScoped<IRegisterService, RegisterService>();
 builder.Services.AddScoped<ICertificationService, CertificationService>();
 builder.Services.AddScoped<IDiscoveryService, DiscoveryService>();
 builder.Services.AddScoped<IAccessService, AccessService>();
+builder.Services.AddScoped<IIdentityProviderService, IdentityProviderService>();
 builder.Services.AddScoped<IFhirService, FhirService>();
 builder.Services.AddScoped<IInfrastructure, UdapEd.Client.Services.Infrastructure>();
 builder.Services.AddSingleton<ICapabilityLookup, CapabilityLookup>();

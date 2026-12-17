@@ -1,0 +1,219 @@
+@using System.IdentityModel.Tokens.Jwt
+@using Microsoft.IdentityModel.Tokens
+@using UdapEd.Shared.Extensions
+@using UdapEd.Shared.Model
+@using UdapEd.Shared.Services
+@inject IIdentityProviderService IdentityProviders
+@inject NavigationManager NavManager
+
+@* Shown only on a host that is set up with identity providers. *@
+@if (_providers.Count > 0)
+{
+    <MudCard Class="mt-2" Elevation="1" data-testid="@($"{TestPrefix}-idp")">
+        <MudCardHeader>
+            <div class="d-flex align-center">
+                <MudIcon Icon="@Icons.Material.Filled.VerifiedUser" Class="mr-2" Color="Color.Primary" />
+                <MudText Typo="Typo.h6">Sign in with an identity provider (optional)</MudText>
+            </div>
+        </MudCardHeader>
+        <MudCardContent>
+            <MudText Typo="Typo.body2" Class="mb-2">
+                A consumer app can have the user prove who they are at an identity service first, then carry the
+                identity token to the data holder. This app signs in with OpenID Connect (authorization code with PKCE)
+                and keeps the identity token for the pushed authorization request.
+            </MudText>
+
+            @if (_error != null)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2" data-testid="@($"{TestPrefix}-idp-error")">@_error</MudAlert>
+            }
+
+            @if (_signIn == null)
+            {
+                <div class="d-flex flex-wrap gap-2">
+                    @foreach (var provider in _providers)
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary"
+                                   StartIcon="@Icons.Material.Filled.Login"
+                                   OnClick="@(() => SignIn(provider))"
+                                   data-testid="@($"{TestPrefix}-idp-sign-in-{provider.Name}")">
+                            Sign in with @provider.DisplayName
+                        </MudButton>
+                    }
+                </div>
+                @foreach (var provider in _providers.Where(p => p.UdapCommunity != null))
+                {
+                    <MudText Typo="Typo.caption" Class="mt-1" data-testid="@($"{TestPrefix}-idp-udap-{provider.Name}")">
+                        This app registers itself at @provider.DisplayName with UDAP, in <b>@provider.UdapCommunity</b>, when you sign in.
+                    </MudText>
+                }
+            }
+            else
+            {
+                <MudAlert Severity="@(Expired ? Severity.Warning : Severity.Success)" Dense="true" Variant="Variant.Outlined" Class="mb-2"
+                          data-testid="@($"{TestPrefix}-idp-signed-in")">
+                    Signed in at <b>@_signIn.DisplayName</b> (@_signIn.Issuer) as subject <b>@_signIn.Subject</b>.
+                    @if (_signIn.ExpiresAtUtc != null)
+                    {
+                        <span> The identity token @(Expired ? "expired" : "expires") at @_signIn.ExpiresAtUtc.Value.ToLocalTime().ToString("T").</span>
+                    }
+                    @if (Expired)
+                    {
+                        <span> Sign in again before pushing a request.</span>
+                    }
+                </MudAlert>
+
+                <div class="d-flex flex-wrap align-center gap-2">
+                    <MudCheckBox T="bool" Value="_send" ValueChanged="OnSendChanged" Dense="true"
+                                 Label="@($"Send it to the data holder in the pushed request ({UserIdTokenExtension.Name})")"
+                                 data-testid="@($"{TestPrefix}-idp-send")" />
+                    <MudSpacer />
+                    @if (_signIn.Udap != null)
+                    {
+                        <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="@(() => _showUdap = !_showUdap)"
+                                   data-testid="@($"{TestPrefix}-idp-udap-toggle")">
+                            @(_showUdap ? "Hide UDAP registration" : "Show UDAP registration")
+                        </MudButton>
+                    }
+                    <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="@(() => _showToken = !_showToken)">
+                        @(_showToken ? "Hide identity token" : "Show identity token")
+                    </MudButton>
+                    <MudButton Variant="Variant.Text" Color="Color.Secondary" OnClick="Forget"
+                               data-testid="@($"{TestPrefix}-idp-forget")">Forget</MudButton>
+                </div>
+
+                @if (_showToken)
+                {
+                    <MudPaper Class="udap-input mt-2" Elevation="3">
+                        <MudText Align="Align.Right" Color="Color.Tertiary">Identity token (aud = this app's client_id at the identity provider)</MudText>
+                        <pre data-testid="@($"{TestPrefix}-idp-token")">@Decoded(_signIn.IdToken)</pre>
+                    </MudPaper>
+                }
+
+                @if (_showUdap && _signIn.Udap is { } udap)
+                {
+                    <MudPaper Class="udap-input mt-2" Elevation="3" data-testid="@($"{TestPrefix}-idp-udap")">
+                        <MudText Align="Align.Right" Color="Color.Tertiary">How this app became a client of the identity provider</MudText>
+                        <MudText Typo="Typo.body2">
+                            1. Read the identity provider's UDAP metadata for community <b>@udap.Community</b>
+                            (<span style="word-break: break-all;">@udap.MetadataUrl</span>) and validated its signature against <b>@udap.Anchor</b>.
+                        </MudText>
+                        <MudText Typo="Typo.body2">
+                            2. Posted a software statement, signed with this app's certificate <b>@udap.CertificateSubject</b>
+                            (@udap.CertificateThumbprint), to <b>@udap.RegistrationEndpoint</b>.
+                        </MudText>
+                        <MudText Typo="Typo.body2">
+                            3. The identity provider answered @udap.RegistrationStatus with client_id <b>@udap.ClientId</b>.
+                            No secret is involved: at the token endpoint the app signs a client assertion with the same certificate.
+                        </MudText>
+                        @if (udap.SoftwareStatement != null)
+                        {
+                            <MudText Typo="Typo.caption" Class="mt-2">Software statement</MudText>
+                            <pre>@Decoded(udap.SoftwareStatement)</pre>
+                        }
+                        @if (udap.RegistrationResponse != null)
+                        {
+                            <MudText Typo="Typo.caption" Class="mt-2">Registration response</MudText>
+                            <pre>@Formatted(udap.RegistrationResponse)</pre>
+                        }
+                    </MudPaper>
+                }
+
+                @if (!ParAvailable)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mt-2">
+                        The identity token travels in a pushed authorization request. Turn on PAR below to send it.
+                    </MudAlert>
+                }
+            }
+        </MudCardContent>
+    </MudCard>
+}
+
+@code {
+    /// <summary>Prefix of the data-testid values, as on the host page.</summary>
+    [Parameter] public string TestPrefix { get; set; } = "page";
+
+    /// <summary>The path to come back to after sign-in.</summary>
+    [Parameter] public string ReturnPath { get; set; } = "/";
+
+    /// <summary>True when the page is set to push its authorization request.</summary>
+    [Parameter] public bool ParAvailable { get; set; }
+
+    /// <summary>The sign-in to send, or null when there is none or the user chose not to send it.</summary>
+    [Parameter] public EventCallback<IdentityProviderSignIn?> SignInChanged { get; set; }
+
+    private List<IdentityProviderInfo> _providers = [];
+    private IdentityProviderSignIn? _signIn;
+    private string? _error;
+    private bool _send = true;
+    private bool _showToken;
+    private bool _showUdap;
+
+    private bool Expired => _signIn?.ExpiresAtUtc is { } expires && expires <= DateTime.UtcNow;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _providers = await IdentityProviders.List();
+
+        if (_providers.Count == 0)
+        {
+            return;
+        }
+
+        var status = await IdentityProviders.Current();
+        _signIn = status.SignIn;
+        _error = status.Error;
+        await Notify();
+    }
+
+    private void SignIn(IdentityProviderInfo provider)
+    {
+        NavManager.NavigateTo(IdentityProviders.SignInUrl(provider.Name, ReturnPath), forceLoad: true);
+    }
+
+    private async Task Forget()
+    {
+        await IdentityProviders.Forget();
+        _signIn = null;
+        _error = null;
+        _showToken = false;
+        _showUdap = false;
+        await Notify();
+    }
+
+    private async Task OnSendChanged(bool send)
+    {
+        _send = send;
+        await Notify();
+    }
+
+    private Task Notify() => SignInChanged.InvokeAsync(_send && !Expired ? _signIn : null);
+
+    private static string Formatted(string json)
+    {
+        try
+        {
+            return JsonExtensions.FormatJson(json);
+        }
+        catch (Exception)
+        {
+            return json;
+        }
+    }
+
+    private static string Decoded(string token)
+    {
+        try
+        {
+            var jwt = new JwtSecurityToken(token);
+
+            return JsonExtensions.FormatJson(Base64UrlEncoder.Decode(jwt.EncodedHeader)) + "\n" +
+                   JsonExtensions.FormatJson(Base64UrlEncoder.Decode(jwt.EncodedPayload));
+        }
+        catch (Exception)
+        {
+            return token;
+        }
+    }
+}
