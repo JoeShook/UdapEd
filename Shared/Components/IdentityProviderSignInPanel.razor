@@ -67,7 +67,8 @@
                                  Label="@($"Send it to the data holder in the pushed request ({UserIdTokenExtension.Name})")"
                                  data-testid="@($"{TestPrefix}-idp-send")" />
                     <MudSpacer />
-                    <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="@(() => _showToken = !_showToken)">
+                    <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="@(() => _showToken = !_showToken)"
+                               data-testid="@($"{TestPrefix}-idp-show-token")">
                         @(_showToken ? "Hide identity token" : "Show identity token")
                     </MudButton>
                     <MudButton Variant="Variant.Text" Color="Color.Secondary" OnClick="Forget"
@@ -78,7 +79,28 @@
                 {
                     <MudPaper Class="udap-input mt-2" Elevation="3">
                         <MudText Align="Align.Right" Color="Color.Tertiary">Identity token (aud = this app's client_id at the identity provider)</MudText>
-                        <pre data-testid="@($"{TestPrefix}-idp-token")">@Decoded(_signIn.IdToken)</pre>
+                        @{ var parts = Parts(_signIn.IdToken); }
+                        <div data-testid="@($"{TestPrefix}-idp-token")">
+                            @if (parts == null)
+                            {
+                                <pre>@_signIn.IdToken</pre>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.caption" Class="d-block"><b>Header</b>: how it is signed, and with which of the identity provider's keys</MudText>
+                                <pre data-testid="@($"{TestPrefix}-idp-token-header")">@parts.Header</pre>
+                                <MudText Typo="Typo.caption" Class="d-block mt-2"><b>Claims</b>: who signed in, who issued the token, and who it was issued to</MudText>
+                                <pre data-testid="@($"{TestPrefix}-idp-token-claims")">@parts.Claims</pre>
+                                <MudText Typo="Typo.caption" Class="d-block mt-2"><b>Signature</b>: made by @_signIn.Issuer over the header and claims</MudText>
+                                <pre style="white-space: pre-wrap; word-break: break-all" data-testid="@($"{TestPrefix}-idp-token-signature")">@parts.Signature</pre>
+                                <MudAlert Severity="Severity.Success" Dense="true" Variant="Variant.Outlined" Class="mt-2"
+                                          data-testid="@($"{TestPrefix}-idp-token-verified")">
+                                    This app's server checked the signature against the keys @_signIn.Issuer publishes@(parts.KeyId == null ? "" : $" (key {parts.KeyId})"),
+                                    and checked the issuer, the audience, the expiry and this sign-in's nonce, before it accepted the token.
+                                    The token is sent to the data holder as issued, signature included, so the data holder can check it the same way.
+                                </MudAlert>
+                            }
+                        </div>
                     </MudPaper>
                 }
 
@@ -151,18 +173,24 @@
 
     private Task Notify() => SignInChanged.InvokeAsync(_send && !Expired ? _signIn : null);
 
-    private static string Decoded(string token)
+    private sealed record TokenParts(string Header, string Claims, string Signature, string? KeyId);
+
+    /// <summary>The identity token as its three parts, or null when it is not a signed JWT.</summary>
+    private static TokenParts? Parts(string token)
     {
         try
         {
             var jwt = new JwtSecurityToken(token);
 
-            return JsonExtensions.FormatJson(Base64UrlEncoder.Decode(jwt.EncodedHeader)) + "\n" +
-                   JsonExtensions.FormatJson(Base64UrlEncoder.Decode(jwt.EncodedPayload));
+            return new TokenParts(
+                JsonExtensions.FormatJson(Base64UrlEncoder.Decode(jwt.EncodedHeader)),
+                JsonExtensions.FormatJson(Base64UrlEncoder.Decode(jwt.EncodedPayload)),
+                jwt.RawSignature,
+                string.IsNullOrEmpty(jwt.Header.Kid) ? null : jwt.Header.Kid);
         }
         catch (Exception)
         {
-            return token;
+            return null;
         }
     }
 }
