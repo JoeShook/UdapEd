@@ -34,9 +34,14 @@
                     @foreach (var provider in _providers)
                     {
                         <MudButton Variant="Variant.Outlined" Color="Color.Primary"
-                                   StartIcon="@Icons.Material.Filled.Login"
+                                   StartIcon="@(provider.LogoUri == null ? Icons.Material.Filled.Login : null)"
                                    OnClick="@(() => SignIn(provider))"
                                    data-testid="@($"{TestPrefix}-idp-sign-in-{provider.Name}")">
+                            @if (provider.LogoUri != null)
+                            {
+                                <img src="@provider.LogoUri" alt="" width="24" height="24" class="mr-2" style="border-radius: 5px;"
+                                     data-testid="@($"{TestPrefix}-idp-logo-{provider.Name}")" />
+                            }
                             Sign in with @provider.DisplayName
                         </MudButton>
                     }

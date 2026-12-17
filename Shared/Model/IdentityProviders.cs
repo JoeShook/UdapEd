@@ -22,6 +22,9 @@ public class IdentityProviderInfo
 
     /// <summary>The OpenID Connect issuer.</summary>
     public string Authority { get; set; } = string.Empty;
+
+    /// <summary>The identity service's own mark, shown on its sign-in button.</summary>
+    public string? LogoUri { get; set; }
 }
 
 /// <summary>The identity token the user's sign-in at an identity service produced.</summary>

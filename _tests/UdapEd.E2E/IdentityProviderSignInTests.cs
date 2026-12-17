@@ -153,6 +153,81 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
     }
 
     /// <summary>
+    /// The user builds the authorization request first and only then signs in at the identity provider. The
+    /// browser leaves the page for that; the request built before must still be there to push afterwards.
+    /// </summary>
+    [E2EFact]
+    public async Task Request_Built_Before_Identity_Provider_Sign_In_Can_Still_Be_Pushed()
+    {
+        var page = await browser.NewPageAsync();
+        var ui = new UdapEdPage(page);
+
+        try
+        {
+            var provider = await FirstIdentityProviderAsync(page);
+            if (provider == null)
+            {
+                output.WriteLine($"{E2ESettings.UdapEdUrl} lists no identity providers; nothing to test.");
+                return;
+            }
+
+            var certificate = await E2ECertificate.EnsureAsync(output.WriteLine);
+            await ui.DiscoverAsync();
+            var clientId = await ui.RegisterAsync(certificate, "authorization_code", E2ESettings.AuthorizationCodeSan,
+                () => ui.SelectAsync(ui.ByTestId("registration-scope-level").First, "patient"));
+
+            await ui.NavigateAsync("udapConsumer", "client-select");
+            await ui.SelectAsync("client-select", clientId);
+            await ui.ExpandAsync("consumer-step-code-request");
+            await ui.CheckAsync(ui.CheckBoxOf("consumer-code-pkce"));
+
+            var parSwitch = ui.CheckBoxOf("authorize-par-switch");
+            await Assertions.Expect(parSwitch).ToBeEnabledAsync();
+            if (!await parSwitch.IsCheckedAsync())
+            {
+                await parSwitch.EvaluateAsync("e => e.click()");
+            }
+
+            await ui.ByTestId("consumer-code-build-authorize").First.ClickAsync();
+            const string requestIsBuilt =
+                "() => [...document.querySelectorAll(\"[data-testid='consumer-step-code-request'] input, [data-testid='consumer-step-code-request'] textarea\")]" +
+                ".some(e => (e.value || '').includes('response_type=code'))";
+            await page.WaitForFunctionAsync(requestIsBuilt, null, new PageWaitForFunctionOptions { Timeout = 60_000 });
+            output.WriteLine("Built the authorization request before signing in");
+
+            // Now sign in at the identity provider; the browser leaves UdapEd and comes back.
+            await ui.ByTestId($"consumer-idp-sign-in-{provider}").First.ClickAsync();
+            await ui.SignInWithTestAccountAsync();
+            var signedIn = ui.ByTestId("consumer-idp-signed-in").First;
+            var allow = page.Locator("button[name='Input.Button' i][value='yes']");
+            await allow.Or(signedIn).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
+            if (await allow.IsVisibleAsync())
+            {
+                await allow.ClickAsync();
+            }
+
+            await signedIn.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
+
+            // The request built before the sign-in is still there, and it can be pushed with the identity token.
+            await page.WaitForFunctionAsync(requestIsBuilt, null, new PageWaitForFunctionOptions { Timeout = 60_000 });
+            await ui.ExpandAsync("consumer-step-par");
+            await ui.WaitForTextAsync("consumer-par-page-extensions", ExtensionName);
+            await ui.ByTestId("consumer-par-build").First.ClickAsync();
+            await ui.WaitForTextAsync("consumer-par-request", "POST ");
+            await Assertions.Expect(ui.ByTestId("consumer-par-error")).ToHaveCountAsync(0);
+
+            await ui.ByTestId("consumer-par-push").First.ClickAsync();
+            var requestUri = await ui.WaitForTextAsync("consumer-par-request-uri", "urn:ietf:params:oauth:request_uri:");
+            output.WriteLine($"Pushed the request built before the sign-in; the server answered with {requestUri.Trim()}");
+        }
+        catch
+        {
+            await BrowserFixture.SaveTraceAsync(page, nameof(Request_Built_Before_Identity_Provider_Sign_In_Can_Still_Be_Pushed));
+            throw;
+        }
+    }
+
+    /// <summary>
     /// To the user an identity provider is one this app is already set up with. However the host became its
     /// client, the page and the host's answers say nothing about it; they show the sign-in and the identity token,
     /// which is issued to this app's client at that identity provider.

@@ -226,7 +226,13 @@ public abstract class AuthorizationCodePage : ComponentBase
 
         var clientId = AppState.ClientRegistrations?.SelectedRegistration?.ClientId;
 
-        if (AppState.AuthorizationCodeRequest == null || string.IsNullOrEmpty(clientId))
+        if (string.IsNullOrEmpty(clientId))
+        {
+            _parError = "Select a client in the Select Client list first. If the list is empty, register a client for authorization_code on the Registration page.";
+            return;
+        }
+
+        if (AppState.AuthorizationCodeRequest == null)
         {
             _parError = $"Build the authorization code request in step {BuildStepNumber} first.";
             return;
