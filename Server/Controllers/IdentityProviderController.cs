@@ -105,9 +105,11 @@ public class IdentityProviderController : Controller
 
     private const string LogoUri = "https://udaped.fhirlabs.net/_content/UdapEd.Shared/images/UdapEdLogobyDesigner.png";
 
-    // One registration per identity service and redirect URI, for the life of the host. The identity service
+    // One registration per identity service and redirect URI, kept for a few minutes. The identity service
     // answers a repeated registration from the same certificate with the same client.
     private static readonly ConcurrentDictionary<string, IdentityProviderUdapRegistration> Registrations = new();
+    private static readonly TimeSpan RegistrationLifetime = TimeSpan.FromMinutes(10);
+    private static readonly ConcurrentDictionary<string, HashSet<string>> RedirectUris = new();
 
     private readonly HttpClient _httpClient;
     private readonly IUdapClient _udapClient;
@@ -132,10 +134,17 @@ public class IdentityProviderController : Controller
     private bool UsesUdap(IdentityProviderOptions provider) =>
         !string.IsNullOrEmpty(provider.UdapCommunity) && _client.HasCertificate;
 
+    /// <summary>
+    /// A host can sign users in at an identity service when it holds a client_id registered there ahead of time,
+    /// or a certificate to register with. One that has neither is left out of the list.
+    /// </summary>
+    private bool IsUsable(IdentityProviderOptions provider) =>
+        !string.IsNullOrEmpty(provider.ClientId) || UsesUdap(provider);
+
     [HttpGet]
     public IActionResult List()
     {
-        return Ok(_providers.Select(p => new IdentityProviderInfo
+        return Ok(_providers.Where(IsUsable).Select(p => new IdentityProviderInfo
         {
             Name = p.Name,
             DisplayName = string.IsNullOrEmpty(p.DisplayName) ? p.Name : p.DisplayName,
@@ -176,7 +185,7 @@ public class IdentityProviderController : Controller
         returnPath = LocalPath(returnPath);
         var provider = _providers.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
 
-        if (provider == null)
+        if (provider == null || !IsUsable(provider))
         {
             return Fail(returnPath, "That identity provider is not set up on this host.");
         }
@@ -371,7 +380,10 @@ public class IdentityProviderController : Controller
     {
         var key = RegistrationKey(provider, redirectUri);
 
-        if (Registrations.TryGetValue(key, out var known))
+        // Another host with the same certificate (a developer's machine, a test run) replaces this host's redirect
+        // URI when it registers, so a registration is only trusted for a short while before it is repeated.
+        if (Registrations.TryGetValue(key, out var known) &&
+            known.RegisteredAtUtc > DateTime.UtcNow - RegistrationLifetime)
         {
             return known;
         }
@@ -433,7 +445,7 @@ public class IdentityProviderController : Controller
             .WithTokenEndpointAuthMethod(UdapConstants.RegistrationDocumentValues.TokenEndpointAuthMethodValue)
             .WithScope(ScopeFor(provider))
             .WithResponseTypes(["code"])
-            .WithRedirectUrls([redirectUri]);
+            .WithRedirectUrls(RedirectUrisFor(provider, redirectUri));
 
         if (!string.IsNullOrEmpty(_client.SubjectAltName))
         {
@@ -494,6 +506,21 @@ public class IdentityProviderController : Controller
         }
 
         return string.Join(' ', scopes);
+    }
+
+    /// <summary>
+    /// A host is reached under more than one name (its own domain, the platform's address), and a registration
+    /// replaces the one before it. Each registration therefore names every redirect URI this host has used.
+    /// </summary>
+    private static ICollection<string> RedirectUrisFor(IdentityProviderOptions provider, string redirectUri)
+    {
+        var used = RedirectUris.GetOrAdd($"{provider.Name}|{provider.UdapCommunity}", _ => new HashSet<string>(StringComparer.Ordinal));
+
+        lock (used)
+        {
+            used.Add(redirectUri);
+            return used.ToList();
+        }
     }
 
     private static string RegistrationKey(IdentityProviderOptions provider, string redirectUri) =>
