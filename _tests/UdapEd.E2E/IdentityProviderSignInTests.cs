@@ -300,6 +300,17 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
             Assert.True(DateTimeOffset.FromUnixTimeSeconds(token.GetProperty("exp").GetInt64()) > DateTimeOffset.UtcNow,
                 "The identity token has already expired.");
             output.WriteLine($"The identity token is from {token.GetProperty("iss").GetString()}, issued to {clientId}");
+
+            // The panel shows the token as header, claims and signature, and says the signature was checked.
+            var showToken = ui.ByTestId("consumer-idp-show-token").First;
+            if (E2ESettings.StrictHooks || await showToken.CountAsync() > 0)
+            {
+                await showToken.ClickAsync();
+                await Assertions.Expect(ui.ByTestId("consumer-idp-token-header").First).ToContainTextAsync("\"alg\"");
+                await Assertions.Expect(ui.ByTestId("consumer-idp-token-claims").First).ToContainTextAsync("\"iss\"");
+                Assert.Equal(idToken!.Split('.')[2], (await ui.ByTestId("consumer-idp-token-signature").First.InnerTextAsync()).Trim());
+                await Assertions.Expect(ui.ByTestId("consumer-idp-token-verified").First).ToBeVisibleAsync();
+            }
         }
         catch
         {
