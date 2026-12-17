@@ -29,7 +29,7 @@ namespace UdapEd.Shared.Pages;
 public partial class UdapConsumer
 {
     protected internal override string TestPrefix => "consumer";
-    protected internal override int ParStepNumber => 3;
+    protected internal override int BuildStepNumber => 2;
 
     private ErrorBoundary? ErrorBoundary { get; set; }
 
@@ -77,7 +77,7 @@ public partial class UdapConsumer
     }
 
     private bool _enablePkce;
-    public bool EnablePkce
+    public override bool EnablePkce
     {
         get => _enablePkce;
         set
@@ -187,7 +187,7 @@ public partial class UdapConsumer
     /// Host: resource_holder.example.com
     /// </summary>
     /// <exception cref="NotImplementedException"></exception>
-    private async Task BuildAuthCodeRequest()
+    protected internal override async Task BuildAuthCodeRequest()
     {
         AccessToken = string.Empty;
         await AppState.SetPropertyAsync(this, nameof(AppState.AccessTokens), null, true, false);

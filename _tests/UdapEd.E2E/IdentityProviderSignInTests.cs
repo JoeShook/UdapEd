@@ -72,8 +72,6 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
             // Authorize with a pushed request.
             await ui.ByTestId("client-select").First.WaitForAsync();
             await ui.SelectAsync("client-select", clientId);
-            await ui.ExpandAsync("consumer-step-code-request");
-            await ui.CheckAsync(ui.CheckBoxOf("consumer-code-pkce"));
 
             // Clicked in the DOM: the switch can lie under the app bar once the page has scrolled.
             var parSwitch = ui.CheckBoxOf("authorize-par-switch");
@@ -84,18 +82,18 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
             }
             await Assertions.Expect(parSwitch).ToBeCheckedAsync();
 
-            await ui.ByTestId("consumer-code-build-authorize").First.ClickAsync();
-            await page.WaitForFunctionAsync(
-                "() => [...document.querySelectorAll(\"[data-testid='consumer-step-code-request'] input, [data-testid='consumer-step-code-request'] textarea\")]" +
-                ".some(e => (e.value || '').includes('response_type=code'))",
-                null,
-                new PageWaitForFunctionOptions { Timeout = 60_000 });
-
+            // With PAR one step builds the authorization request, signs for it and pushes it.
             await ui.ExpandAsync("consumer-step-par");
+            await ui.CheckAsync(ui.CheckBoxOf("consumer-code-pkce"));
             await ui.WaitForTextAsync("consumer-par-page-extensions", ExtensionName);
             await ui.ByTestId("consumer-par-build").First.ClickAsync();
             // The client assertion is signed by a server round trip.
             await ui.WaitForTextAsync("consumer-par-request", "POST ");
+            await page.WaitForFunctionAsync(
+                "() => [...document.querySelectorAll(\"[data-testid='consumer-par-parameters'] input\")]" +
+                ".some(e => (e.value || '').includes('response_type=code'))",
+                null,
+                new PageWaitForFunctionOptions { Timeout = 60_000 });
 
             // The signed client assertion carries the identity token the identity provider issued.
             var assertion = await page.Locator("[data-testid='consumer-par-assertion'] .x5c-full").First.TextContentAsync();
@@ -157,7 +155,7 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
     /// browser leaves the page for that; the request built before must still be there to push afterwards.
     /// </summary>
     [E2EFact]
-    public async Task Request_Built_Before_Identity_Provider_Sign_In_Can_Still_Be_Pushed()
+    public async Task Request_Built_Before_Identity_Provider_Sign_In_Is_Built_Again_And_Pushed()
     {
         var page = await browser.NewPageAsync();
         var ui = new UdapEdPage(page);
@@ -178,8 +176,6 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
 
             await ui.NavigateAsync("udapConsumer", "client-select");
             await ui.SelectAsync("client-select", clientId);
-            await ui.ExpandAsync("consumer-step-code-request");
-            await ui.CheckAsync(ui.CheckBoxOf("consumer-code-pkce"));
 
             var parSwitch = ui.CheckBoxOf("authorize-par-switch");
             await Assertions.Expect(parSwitch).ToBeEnabledAsync();
@@ -187,13 +183,17 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
             {
                 await parSwitch.EvaluateAsync("e => e.click()");
             }
+            await Assertions.Expect(parSwitch).ToBeCheckedAsync();
 
-            await ui.ByTestId("consumer-code-build-authorize").First.ClickAsync();
+            await ui.ExpandAsync("consumer-step-par");
+            await ui.CheckAsync(ui.CheckBoxOf("consumer-code-pkce"));
+            await ui.ByTestId("consumer-par-build").First.ClickAsync();
+            await ui.WaitForTextAsync("consumer-par-request", "POST ");
             const string requestIsBuilt =
-                "() => [...document.querySelectorAll(\"[data-testid='consumer-step-code-request'] input, [data-testid='consumer-step-code-request'] textarea\")]" +
+                "() => [...document.querySelectorAll(\"[data-testid='consumer-par-parameters'] input\")]" +
                 ".some(e => (e.value || '').includes('response_type=code'))";
             await page.WaitForFunctionAsync(requestIsBuilt, null, new PageWaitForFunctionOptions { Timeout = 60_000 });
-            output.WriteLine("Built the authorization request before signing in");
+            output.WriteLine("Built the pushed request before signing in");
 
             // Now sign in at the identity provider; the browser leaves UdapEd and comes back.
             await ui.ByTestId($"consumer-idp-sign-in-{provider}").First.ClickAsync();
@@ -208,21 +208,23 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
 
             await signedIn.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
 
-            // The request built before the sign-in is still there, and it can be pushed with the identity token.
-            await page.WaitForFunctionAsync(requestIsBuilt, null, new PageWaitForFunctionOptions { Timeout = 60_000 });
+            // The request built before the sign-in was signed without the identity token, so it is gone. Building
+            // again signs one that carries the token, and that one can be pushed.
             await ui.ExpandAsync("consumer-step-par");
             await ui.WaitForTextAsync("consumer-par-page-extensions", ExtensionName);
+            await Assertions.Expect(ui.ByTestId("consumer-par-request")).ToHaveCountAsync(0);
             await ui.ByTestId("consumer-par-build").First.ClickAsync();
             await ui.WaitForTextAsync("consumer-par-request", "POST ");
+            await page.WaitForFunctionAsync(requestIsBuilt, null, new PageWaitForFunctionOptions { Timeout = 60_000 });
             await Assertions.Expect(ui.ByTestId("consumer-par-error")).ToHaveCountAsync(0);
 
             await ui.ByTestId("consumer-par-push").First.ClickAsync();
             var requestUri = await ui.WaitForTextAsync("consumer-par-request-uri", "urn:ietf:params:oauth:request_uri:");
-            output.WriteLine($"Pushed the request built before the sign-in; the server answered with {requestUri.Trim()}");
+            output.WriteLine($"Pushed a request built after the sign-in; the server answered with {requestUri.Trim()}");
         }
         catch
         {
-            await BrowserFixture.SaveTraceAsync(page, nameof(Request_Built_Before_Identity_Provider_Sign_In_Can_Still_Be_Pushed));
+            await BrowserFixture.SaveTraceAsync(page, nameof(Request_Built_Before_Identity_Provider_Sign_In_Is_Built_Again_And_Pushed));
             throw;
         }
     }
