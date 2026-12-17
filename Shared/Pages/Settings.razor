@@ -2,8 +2,8 @@
 @inject IInfrastructure Infrastructure
 
 <MudContainer MaxWidth="MaxWidth.Small" class="mt-4">
-    <MudPaper Class="p-3">
-        <MudText Typo="Typo.h5">Settings</MudText>
+    <MudPaper Class="pa-6">
+        <MudText Typo="Typo.h5" Class="mb-2">Settings</MudText>
         <MudSwitch T="bool" @bind-Value="_enableCompression"
                    @bind-Value:after="SaveCompressionSetting"
                    Color="Color.Primary"
@@ -20,22 +20,26 @@
                    Label="Require hybrid post-quantum TLS (X25519MLKEM768)"/>
         @if (_tls != null)
         {
-            <MudText Typo="Typo.body2" Class="ml-2" data-testid="settings-outbound-tls">Outbound TLS: @_tls.Mode</MudText>
-            <MudText Typo="Typo.caption" Class="ml-2 d-block">
-                When on, this session's HTTPS connections must use TLS 1.3 with the hybrid post-quantum key exchange
-                X25519MLKEM768, and servers that can't are refused. Plain HTTP downloads (CRLs, AIA) and mutual TLS are not covered.
-            </MudText>
-            @if (!string.IsNullOrEmpty(_tls.Note))
-            {
-                <MudText Typo="Typo.caption" Color="Color.Warning" Class="ml-2 d-block">@_tls.Note</MudText>
-            }
+            @* Indented to the switch's label, so it reads as belonging to the switch above. *@
+            <div class="settings-switch-detail">
+                <MudText Typo="Typo.body2" data-testid="settings-outbound-tls">Outbound TLS: @_tls.Mode</MudText>
+                <ul>
+                    <li><MudText Typo="Typo.caption">When on, this session's HTTPS connections must use TLS 1.3 with the hybrid post-quantum key exchange X25519MLKEM768.</MudText></li>
+                    <li><MudText Typo="Typo.caption">Servers that can't are refused.</MudText></li>
+                    <li><MudText Typo="Typo.caption">Plain HTTP downloads (CRLs, AIA) and mutual TLS are not covered.</MudText></li>
+                </ul>
+                @if (!string.IsNullOrEmpty(_tls.Note))
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block">@_tls.Note</MudText>
+                }
+            </div>
         }
     </MudPaper>
     @if (_platform != null)
     {
-        <MudPaper Class="p-3 mt-4" data-testid="settings-platform">
+        <MudPaper Class="pa-6 mt-4" data-testid="settings-platform">
             <MudText Typo="Typo.h6">Server platform</MudText>
-            <MudText Typo="Typo.caption" Class="d-block mb-2">
+            <MudText Typo="Typo.caption" Class="d-block mb-3">
                 What UdapEd's server runs on. Post-quantum keys depend on it: on Linux they need OpenSSL 3.5 or newer.
             </MudText>
             <MudSimpleTable Dense="true" Elevation="0">
@@ -60,6 +64,13 @@
         </MudPaper>
     }
 </MudContainer>
+
+<style>
+    /* 58px: the width of a MudSwitch track plus its gap, so the text lines up with the switch label. */
+    .settings-switch-detail { margin: 0 0 8px 58px; }
+    .settings-switch-detail ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; }
+    .settings-switch-detail li { line-height: 1.4; }
+</style>
 
 @code {
     private bool _enableCompression;
