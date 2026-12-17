@@ -41,20 +41,49 @@ public partial class UdapConsumer
 
     private async Task OnIdentitySignInChanged(IdentityProviderSignIn? signIn)
     {
-        var changed = signIn?.IdToken != _identitySignIn?.IdToken;
         _identitySignIn = signIn;
         _identityExtensions = signIn == null
             ? []
             : new Dictionary<string, string> { [UserIdTokenExtension.Name] = UserIdTokenExtension.Json(signIn.IdToken) };
 
-        // A request built with or without the identity token is stale once that changes.
-        if (changed && Par.Request != null)
+        // A request built with or without the identity token is stale once that changes. One that was already
+        // pushed stays as the record of what was sent: the page reloads on the way back from the server, and
+        // the sign-in is reported again then.
+        if (Par.Request != null && Par.Result == null && !RequestCarries(Par.Request, signIn))
         {
             await ResetPar();
             BuildAuthorizeLink();
         }
 
         StateHasChanged();
+    }
+
+    /// <summary>True when the built request's client assertion carries this sign-in's identity token, or neither has one.</summary>
+    private static bool RequestCarries(PushedAuthorizationRequestModel request, IdentityProviderSignIn? signIn)
+    {
+        var carriesToken = request.ExtensionNames.Contains(UserIdTokenExtension.Name);
+
+        if (signIn == null)
+        {
+            return !carriesToken;
+        }
+
+        var parts = request.ClientAssertion?.Split('.');
+
+        if (!carriesToken || parts is not { Length: 3 })
+        {
+            return false;
+        }
+
+        try
+        {
+            // The identity token is base64url text, so it appears in the assertion's claims as issued.
+            return Base64UrlEncoder.Decode(parts[1]).Contains(signIn.IdToken, StringComparison.Ordinal);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
     }
 
     // Expansion panel state
