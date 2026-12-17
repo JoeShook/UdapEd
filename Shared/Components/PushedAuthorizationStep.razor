@@ -64,6 +64,13 @@
             {
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2" data-testid="@($"{Host.TestPrefix}-par-error")">@Host._parError</MudAlert>
             }
+            @if (Host.ExtraParExtensions.Count > 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mb-2" data-testid="@($"{Host.TestPrefix}-par-page-extensions")">
+                    This request's client assertion carries <b>@string.Join(", ", Host.ExtraParExtensions.Keys)</b>.
+                    The server can check it now, before the browser is sent to the authorization endpoint.
+                </MudAlert>
+            }
             @if (Host.UsesExtensionObjects)
         {
             <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mb-2" data-testid="@($"{Host.TestPrefix}-par-extensions")">

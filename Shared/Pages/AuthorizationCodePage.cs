@@ -48,6 +48,14 @@ public abstract class AuthorizationCodePage : ComponentBase
     /// <summary>True on a page that signs Authorization Extension Objects into the client assertion.</summary>
     protected internal virtual bool UsesExtensionObjects => false;
 
+    /// <summary>
+    /// Authorization Extension Objects the page itself adds to a pushed request's client assertion, name to JSON
+    /// text. The Consumer page adds the user's identity token after a sign-in at an identity provider.
+    /// </summary>
+    protected internal virtual IReadOnlyDictionary<string, string> ExtraParExtensions => NoExtensions;
+
+    private static readonly Dictionary<string, string> NoExtensions = [];
+
     /// <summary>Authorize parameters beyond the common ones, as name=value. Tiered OAuth adds idp.</summary>
     protected internal virtual IEnumerable<string?> ExtraAuthorizeParameters => [];
 
@@ -135,9 +143,12 @@ public abstract class AuthorizationCodePage : ComponentBase
     protected internal string ParAudience => string.IsNullOrEmpty(Par.Audience) ? ParEndpoint ?? string.Empty : Par.Audience;
 
     protected internal List<string> SelectedExtensionNames =>
-        UsesExtensionObjects
-            ? AppState.AuthorizationExtObjects.Where(a => a.Value.UseInAuth).Select(a => a.Key).ToList()
-            : [];
+    [
+        .. UsesExtensionObjects
+            ? AppState.AuthorizationExtObjects.Where(a => a.Value.UseInAuth).Select(a => a.Key)
+            : [],
+        .. ExtraParExtensions.Keys
+    ];
 
     protected internal Task SavePar(PushedAuthorizationState state) =>
         AppState.SetPropertyAsync(this, nameof(AppState.PushedAuthorization), state, true, false);
@@ -266,6 +277,11 @@ public abstract class AuthorizationCodePage : ComponentBase
                         .ToDictionary(a => a.Key, a => a.Value.Json)
                     : []
             };
+
+            foreach (var extension in ExtraParExtensions)
+            {
+                model.Extensions[extension.Key] = extension.Value;
+            }
 
             var request = await AccessService.BuildPushedAuthorizationRequest(model, SigningAlgorithm);
 

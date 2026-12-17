@@ -47,6 +47,9 @@
               </MudCard>
       </MudCard>
 
+      <IdentityProviderSignInPanel TestPrefix="@TestPrefix" ReturnPath="/udapConsumer" ParAvailable="@UsePar"
+                                   SignInChanged="OnIdentitySignInChanged" />
+
       <AuthorizeVerbSelector @bind-Method="AuthorizeMethod"
                              ShowPar="true" Par="@Par.Enabled" ParChanged="OnParChanged" ParEndpoint="@ParEndpoint" />
 
@@ -54,7 +57,7 @@
                                 Title="@(UsePar ? "How the request travels with PAR" : "How the request travels")" />
 
       @* Step 2: Build Authorization Code Request *@
-      <MudExpansionPanel @bind-Expanded="_step2Expanded">
+      <MudExpansionPanel @bind-Expanded="_step2Expanded" data-testid="consumer-step-code-request">
           <TitleContent>
               <div class="d-flex align-center">
                   <MudIcon Icon="@Icons.Material.Filled.Code" Class="mr-2" Color="Color.Primary"/>
@@ -69,11 +72,13 @@
                                      Color="Color.Primary"
                                      ButtonType="ButtonType.Button"
                                      Variant="Variant.Filled"
-                                     OnClick="BuildAuthCodeRequest">Build Access Code Request</MudButton>
+                                     OnClick="BuildAuthCodeRequest"
+                                     data-testid="consumer-code-build-authorize">Build Access Code Request</MudButton>
                       </MudItem>
                       <MudItem Class="d-inline-flex">
                           <MudCheckBox @bind-Value="EnablePkce" T="bool"
-                                       Label="Enable PKCE" />
+                                       Label="Enable PKCE"
+                                       data-testid="consumer-code-pkce" />
                       </MudItem>
                       <MudSpacer />
                   </MudGrid>

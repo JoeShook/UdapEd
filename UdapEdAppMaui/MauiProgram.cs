@@ -124,6 +124,7 @@ public static class MauiProgram
         builder.Services.AddScoped<IRegisterService, RegisterService>();
         builder.Services.AddScoped<ICertificationService, CertificationService>();
         builder.Services.AddScoped<IAccessService, AccessService>();
+        builder.Services.AddSingleton<IIdentityProviderService, NullIdentityProviderService>();
         builder.Services.AddTransient<IFhirService, FhirService>();
 
         

@@ -60,6 +60,12 @@ builder.Host.UseSerilog((ctx, lc) => lc
 // Mount Cloud Secrets
 builder.Configuration.AddJsonFile("/secret/udapEdAppsettings", true, false);
 
+// Identity services a consumer app signs the user in at before it asks a data holder for access.
+builder.Services.Configure<List<UdapEd.Server.Controllers.IdentityProviderOptions>>(
+    builder.Configuration.GetSection("IdentityProviders"));
+builder.Services.Configure<UdapEd.Server.Controllers.IdentityProviderClientOptions>(
+    builder.Configuration.GetSection("IdentityProviderClient"));
+
 // Outbound TLS ("Tls" settings): TLS 1.3 only, or hybrid post-quantum key exchange only. Verify stops startup when
 // hybrid PQC is required but this runtime can't enforce it. Handlers created by hand go through OutboundTls.Apply too.
 OutboundTls.Configure(builder.Configuration.GetSection("Tls").Get<OutboundTlsOptions>() ?? new OutboundTlsOptions());
