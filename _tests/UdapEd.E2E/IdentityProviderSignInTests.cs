@@ -133,6 +133,103 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
     }
 
     /// <summary>
+    /// UdapEd's host becomes a client of the identity provider by registering itself with UDAP. This checks what
+    /// the host sent and what came back: a software statement signed with the community's kind of key (ML-DSA in
+    /// the post-quantum community), this host's own redirect URI in it, and an identity token issued to the
+    /// client that registration produced.
+    /// </summary>
+    [E2EFact]
+    public async Task Host_Registers_At_Identity_Provider_With_Udap_And_Gets_An_Identity_Token()
+    {
+        var page = await browser.NewPageAsync();
+        var ui = new UdapEdPage(page);
+
+        try
+        {
+            var (provider, udapCommunity) = await FirstIdentityProviderAsync(page);
+            if (provider == null || udapCommunity == null)
+            {
+                output.WriteLine($"{E2ESettings.UdapEdUrl} has no identity provider it registers at with UDAP; nothing to test.");
+                return;
+            }
+
+            // The host starts the sign-in: it registers, then sends the browser to the identity provider.
+            await page.GotoAsync($"{E2ESettings.UdapEdUrl}/IdentityProvider/SignIn?name={Uri.EscapeDataString(provider)}&returnPath=/udapConsumer");
+            await ui.SignInWithTestAccountAsync();
+
+            var allow = page.Locator("button[name='Input.Button' i][value='yes']");
+            var signedIn = ui.ByTestId("consumer-idp-signed-in").First;
+            await allow.Or(signedIn).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
+            if (await allow.IsVisibleAsync())
+            {
+                await allow.ClickAsync();
+            }
+
+            await signedIn.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
+
+            // What the host holds for this browser session.
+            var response = await page.APIRequest.GetAsync($"{E2ESettings.UdapEdUrl}/IdentityProvider/Current");
+            Assert.True(response.Ok, $"IdentityProvider/Current answered {response.Status}.");
+            using var status = JsonDocument.Parse(await response.TextAsync());
+            var signIn = status.RootElement.GetProperty("signIn");
+            Assert.True(signIn.ValueKind == JsonValueKind.Object, $"No sign-in is held: {status.RootElement}");
+
+            var udap = signIn.GetProperty("udap");
+            Assert.True(udap.ValueKind == JsonValueKind.Object, "The host signed in without a UDAP registration.");
+            Assert.Equal(udapCommunity, udap.GetProperty("community").GetString());
+            Assert.InRange(udap.GetProperty("registrationStatus").GetInt32(), 200, 201);
+            Assert.False(string.IsNullOrWhiteSpace(udap.GetProperty("anchor").GetString()), "No trust anchor is reported.");
+
+            var clientId = udap.GetProperty("clientId").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(clientId), "The registration has no client_id.");
+            Assert.Equal(clientId, signIn.GetProperty("clientId").GetString());
+
+            // The software statement the host posted.
+            var softwareStatement = udap.GetProperty("softwareStatement").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(softwareStatement), "No software statement is reported.");
+
+            using var header = JsonDocument.Parse(DecodePart(softwareStatement!, 0));
+            var algorithm = header.RootElement.GetProperty("alg").GetString();
+            Assert.True(header.RootElement.GetProperty("x5c").GetArrayLength() > 0, "The software statement has no x5c.");
+            if (udapCommunity.Contains("pqc", StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.StartsWith("ML-DSA-", algorithm);
+            }
+            output.WriteLine($"Registered in {udapCommunity} as {clientId}; the software statement is signed with {algorithm}");
+
+            using var statement = JsonDocument.Parse(DecodePayload(softwareStatement!));
+            var claims = statement.RootElement;
+            Assert.Equal(claims.GetProperty("iss").GetString(), claims.GetProperty("sub").GetString());
+            Assert.Contains($"{E2ESettings.UdapEdUrl}/IdentityProvider/Callback",
+                claims.GetProperty("redirect_uris").EnumerateArray().Select(u => u.GetString()));
+            Assert.Contains("authorization_code", claims.GetProperty("grant_types").EnumerateArray().Select(g => g.GetString()));
+            Assert.Equal("private_key_jwt", claims.GetProperty("token_endpoint_auth_method").GetString());
+            var scopes = (claims.GetProperty("scope").GetString() ?? string.Empty).Split(' ');
+            Assert.Contains("openid", scopes);
+            Assert.Contains("udap", scopes);
+
+            // The identity token was issued by that identity provider to the client the registration produced.
+            using var identity = JsonDocument.Parse(DecodePayload(signIn.GetProperty("idToken").GetString()!));
+            var token = identity.RootElement;
+            Assert.Equal(signIn.GetProperty("issuer").GetString(), token.GetProperty("iss").GetString());
+            var audience = token.GetProperty("aud");
+            var audiences = audience.ValueKind == JsonValueKind.Array
+                ? audience.EnumerateArray().Select(a => a.GetString()).ToList()
+                : [audience.GetString()];
+            Assert.Contains(clientId, audiences);
+            Assert.False(string.IsNullOrWhiteSpace(token.GetProperty("sub").GetString()));
+            Assert.True(DateTimeOffset.FromUnixTimeSeconds(token.GetProperty("exp").GetInt64()) > DateTimeOffset.UtcNow,
+                "The identity token has already expired.");
+            output.WriteLine($"The identity token is from {token.GetProperty("iss").GetString()}, issued to {clientId}");
+        }
+        catch
+        {
+            await BrowserFixture.SaveTraceAsync(page, nameof(Host_Registers_At_Identity_Provider_With_Udap_And_Gets_An_Identity_Token));
+            throw;
+        }
+    }
+
+    /// <summary>
     /// The name of the first identity provider the UdapEd under test offers, or null when it offers none, and
     /// the UDAP community UdapEd registers itself in there, if it does.
     /// </summary>
@@ -159,9 +256,11 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
                 : null);
     }
 
-    private static string DecodePayload(string jwt)
+    private static string DecodePayload(string jwt) => DecodePart(jwt, 1);
+
+    private static string DecodePart(string jwt, int part)
     {
-        var payload = jwt.Trim().Split('.')[1].Replace('-', '+').Replace('_', '/');
+        var payload = jwt.Trim().Split('.')[part].Replace('-', '+').Replace('_', '/');
         payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
 
         return Encoding.UTF8.GetString(Convert.FromBase64String(payload));
