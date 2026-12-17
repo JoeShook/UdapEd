@@ -22,45 +22,6 @@ public class IdentityProviderInfo
 
     /// <summary>The OpenID Connect issuer.</summary>
     public string Authority { get; set; } = string.Empty;
-
-    /// <summary>Set when the app registers itself at this identity service with UDAP, in this community.</summary>
-    public string? UdapCommunity { get; set; }
-}
-
-/// <summary>
-/// How the app became a client of an identity service through UDAP Dynamic Client Registration. Shown to the
-/// user; it holds nothing secret.
-/// </summary>
-public class IdentityProviderUdapRegistration
-{
-    public string Community { get; set; } = string.Empty;
-
-    public string MetadataUrl { get; set; } = string.Empty;
-
-    /// <summary>The trust anchor the identity service's signed metadata was validated against.</summary>
-    public string? Anchor { get; set; }
-
-    public string RegistrationEndpoint { get; set; } = string.Empty;
-
-    public string TokenEndpoint { get; set; } = string.Empty;
-
-    /// <summary>The app's own client certificate.</summary>
-    public string? CertificateSubject { get; set; }
-
-    public string? CertificateThumbprint { get; set; }
-
-    /// <summary>The signed software statement that was posted.</summary>
-    public string? SoftwareStatement { get; set; }
-
-    public int RegistrationStatus { get; set; }
-
-    public string? RegistrationResponse { get; set; }
-
-    public string ClientId { get; set; } = string.Empty;
-
-    public DateTime? RegisteredAtUtc { get; set; }
-
-    public string? Error { get; set; }
 }
 
 /// <summary>The identity token the user's sign-in at an identity service produced.</summary>
@@ -75,9 +36,6 @@ public class IdentityProviderSignIn
 
     /// <summary>This app's client_id at the identity service: the <c>aud</c> of the identity token.</summary>
     public string ClientId { get; set; } = string.Empty;
-
-    /// <summary>Set when the app registered itself with UDAP instead of using a client registered ahead of time.</summary>
-    public IdentityProviderUdapRegistration? Udap { get; set; }
 
     public string? Subject { get; set; }
 

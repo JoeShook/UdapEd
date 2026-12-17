@@ -41,12 +41,6 @@
                         </MudButton>
                     }
                 </div>
-                @foreach (var provider in _providers.Where(p => p.UdapCommunity != null))
-                {
-                    <MudText Typo="Typo.caption" Class="mt-1" data-testid="@($"{TestPrefix}-idp-udap-{provider.Name}")">
-                        This app registers itself at @provider.DisplayName with UDAP, in <b>@provider.UdapCommunity</b>, when you sign in.
-                    </MudText>
-                }
             }
             else
             {
@@ -68,13 +62,6 @@
                                  Label="@($"Send it to the data holder in the pushed request ({UserIdTokenExtension.Name})")"
                                  data-testid="@($"{TestPrefix}-idp-send")" />
                     <MudSpacer />
-                    @if (_signIn.Udap != null)
-                    {
-                        <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="@(() => _showUdap = !_showUdap)"
-                                   data-testid="@($"{TestPrefix}-idp-udap-toggle")">
-                            @(_showUdap ? "Hide UDAP registration" : "Show UDAP registration")
-                        </MudButton>
-                    }
                     <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="@(() => _showToken = !_showToken)">
                         @(_showToken ? "Hide identity token" : "Show identity token")
                     </MudButton>
@@ -87,35 +74,6 @@
                     <MudPaper Class="udap-input mt-2" Elevation="3">
                         <MudText Align="Align.Right" Color="Color.Tertiary">Identity token (aud = this app's client_id at the identity provider)</MudText>
                         <pre data-testid="@($"{TestPrefix}-idp-token")">@Decoded(_signIn.IdToken)</pre>
-                    </MudPaper>
-                }
-
-                @if (_showUdap && _signIn.Udap is { } udap)
-                {
-                    <MudPaper Class="udap-input mt-2" Elevation="3" data-testid="@($"{TestPrefix}-idp-udap")">
-                        <MudText Align="Align.Right" Color="Color.Tertiary">How this app became a client of the identity provider</MudText>
-                        <MudText Typo="Typo.body2">
-                            1. Read the identity provider's UDAP metadata for community <b>@udap.Community</b>
-                            (<span style="word-break: break-all;">@udap.MetadataUrl</span>) and validated its signature against <b>@udap.Anchor</b>.
-                        </MudText>
-                        <MudText Typo="Typo.body2">
-                            2. Posted a software statement, signed with this app's certificate <b>@udap.CertificateSubject</b>
-                            (@udap.CertificateThumbprint), to <b>@udap.RegistrationEndpoint</b>.
-                        </MudText>
-                        <MudText Typo="Typo.body2">
-                            3. The identity provider answered @udap.RegistrationStatus with client_id <b>@udap.ClientId</b>.
-                            No secret is involved: at the token endpoint the app signs a client assertion with the same certificate.
-                        </MudText>
-                        @if (udap.SoftwareStatement != null)
-                        {
-                            <MudText Typo="Typo.caption" Class="mt-2">Software statement</MudText>
-                            <pre>@Decoded(udap.SoftwareStatement)</pre>
-                        }
-                        @if (udap.RegistrationResponse != null)
-                        {
-                            <MudText Typo="Typo.caption" Class="mt-2">Registration response</MudText>
-                            <pre>@Formatted(udap.RegistrationResponse)</pre>
-                        }
                     </MudPaper>
                 }
 
@@ -148,7 +106,6 @@
     private string? _error;
     private bool _send = true;
     private bool _showToken;
-    private bool _showUdap;
 
     private bool Expired => _signIn?.ExpiresAtUtc is { } expires && expires <= DateTime.UtcNow;
 
@@ -178,7 +135,6 @@
         _signIn = null;
         _error = null;
         _showToken = false;
-        _showUdap = false;
         await Notify();
     }
 
@@ -189,18 +145,6 @@
     }
 
     private Task Notify() => SignInChanged.InvokeAsync(_send && !Expired ? _signIn : null);
-
-    private static string Formatted(string json)
-    {
-        try
-        {
-            return JsonExtensions.FormatJson(json);
-        }
-        catch (Exception)
-        {
-            return json;
-        }
-    }
 
     private static string Decoded(string token)
     {
