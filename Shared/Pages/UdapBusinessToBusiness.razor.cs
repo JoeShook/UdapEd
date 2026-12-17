@@ -32,7 +32,7 @@ namespace UdapEd.Shared.Pages;
 public partial class UdapBusinessToBusiness
 {
     protected internal override string TestPrefix => "b2b";
-    protected internal override int ParStepNumber => 4;
+    protected internal override int BuildStepNumber => 3;
     protected internal override bool IsAuthorizationCodeFlow => AppState.Oauth2Flow == Oauth2FlowEnum.authorization_code;
     protected internal override bool UsesExtensionObjects => true;
 
@@ -49,7 +49,7 @@ public partial class UdapBusinessToBusiness
     private bool _step6Expanded;
     private bool _stepTokenExpanded;
 
-    private string _stepTokenLabel => AppState.Oauth2Flow == Oauth2FlowEnum.client_credentials ? "4" : Step(7).ToString();
+    private string _stepTokenLabel => AppState.Oauth2Flow == Oauth2FlowEnum.client_credentials ? "4" : "7";
 
 
     [Inject] IExternalWebAuthenticator? ExternalWebAuthenticator { get; set; }
@@ -68,7 +68,7 @@ public partial class UdapBusinessToBusiness
     }
 
     private bool _enablePkce;
-    public bool EnablePkce
+    public override bool EnablePkce
     {
         get => _enablePkce;
         set
@@ -180,7 +180,7 @@ public partial class UdapBusinessToBusiness
     /// Host: resourceholder.example.com
     /// </summary>
     /// <exception cref="NotImplementedException"></exception>
-    private async Task BuildAuthCodeRequest()
+    protected internal override async Task BuildAuthCodeRequest()
     {
         AccessToken = string.Empty;
         await AppState.SetPropertyAsync(this, nameof(AppState.AccessTokens), null, true, false);

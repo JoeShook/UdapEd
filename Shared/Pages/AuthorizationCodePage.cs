@@ -39,8 +39,20 @@ public abstract class AuthorizationCodePage : ComponentBase
     /// <summary>Prefix of the page's data-testid values: b2b, consumer, tiered.</summary>
     protected internal abstract string TestPrefix { get; }
 
-    /// <summary>The number the PAR step takes when it is shown. Later steps move down by one.</summary>
-    protected internal abstract int ParStepNumber { get; }
+    /// <summary>
+    /// The number of the step that builds the authorization request. With PAR the same step also pushes it, so
+    /// the steps after it keep their numbers either way.
+    /// </summary>
+    protected internal abstract int BuildStepNumber { get; }
+
+    /// <summary>Send a PKCE code_challenge with the authorization request.</summary>
+    public abstract bool EnablePkce { get; set; }
+
+    /// <summary>Makes a new authorization request (new state, new PKCE pair) from the selected client.</summary>
+    protected internal abstract Task BuildAuthCodeRequest();
+
+    /// <summary>Why a request cannot be built yet, or null when it can. Tiered OAuth needs an identity provider first.</summary>
+    protected internal virtual string? BuildBlockedReason => null;
 
     /// <summary>False while the page is showing another flow, such as client credentials.</summary>
     protected internal virtual bool IsAuthorizationCodeFlow => true;
@@ -74,6 +86,7 @@ public abstract class AuthorizationCodePage : ComponentBase
     protected internal void SetAuthorizeLink(string classicLink)
     {
         _classicAuthorizeLink = classicLink;
+        SyncParForm();
         AuthCodeRequestLink = UsePar ? ParAuthorizeLink() : _classicAuthorizeLink;
         StateHasChanged();
     }
@@ -130,12 +143,6 @@ public abstract class AuthorizationCodePage : ComponentBase
     protected internal bool UsePar =>
         IsAuthorizationCodeFlow && Par.Enabled && !string.IsNullOrEmpty(ParEndpoint);
 
-    /// <summary>Step numbers from the PAR step on shift by one when it is shown.</summary>
-    protected internal int Step(int number) => UsePar && number >= ParStepNumber ? number + 1 : number;
-
-    /// <summary>The step that builds the authorization request, just before the PAR step.</summary>
-    protected internal int BuildStepNumber => ParStepNumber - 1;
-
     protected internal string? TokenEndpoint => AppState.MetadataVerificationModel?.UdapServerMetaData?.TokenEndpoint;
 
     protected internal string? AuthorizeEndpoint => AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint;
@@ -183,7 +190,7 @@ public abstract class AuthorizationCodePage : ComponentBase
         BuildAuthorizeLink();
     }
 
-    /// <summary>The authorization request parameters from step 3, as name and value.</summary>
+    /// <summary>The authorization request parameters as they stand in the page's fields, as name and value.</summary>
     protected internal List<KeyValuePair<string, string>> ParParameters()
     {
         var request = AppState.AuthorizationCodeRequest;
@@ -232,12 +239,6 @@ public abstract class AuthorizationCodePage : ComponentBase
             return;
         }
 
-        if (AppState.AuthorizationCodeRequest == null)
-        {
-            _parError = $"Build the authorization code request in step {BuildStepNumber} first.";
-            return;
-        }
-
         if (string.IsNullOrEmpty(ParEndpoint))
         {
             _parError = "The server's signed metadata has no pushed_authorization_request_endpoint.";
@@ -250,12 +251,18 @@ public abstract class AuthorizationCodePage : ComponentBase
             return;
         }
 
+        if (BuildBlockedReason != null)
+        {
+            _parError = BuildBlockedReason;
+            return;
+        }
+
         _parBusy = true;
 
         try
         {
-            // Save edits made to the request fields, as the other steps do.
-            await AppState.SetPropertyAsync(this, nameof(AppState.AuthorizationCodeRequest), AppState.AuthorizationCodeRequest, true, false);
+            // One build makes both halves: the authorization request parameters, then the assertion that signs for them.
+            await BuildAuthCodeRequest();
 
             if (RequiresTefcaCertification())
             {
@@ -264,10 +271,9 @@ public abstract class AuthorizationCodePage : ComponentBase
 
             var parameters = ParParameters();
 
-            // The build step shows a placeholder for a moment while it builds; a request without response_type is not ready.
             if (parameters.All(p => p.Key != "response_type"))
             {
-                _parError = $"Build the authorization code request in step {BuildStepNumber} first.";
+                _parError = "Could not build the authorization request parameters.";
                 return;
             }
 
@@ -318,6 +324,7 @@ public abstract class AuthorizationCodePage : ComponentBase
 
         _parError = null;
         _parBusy = true;
+        SyncParForm();
         StateHasChanged();
 
         try
@@ -371,6 +378,36 @@ public abstract class AuthorizationCodePage : ComponentBase
 
     protected internal void OnParExpired() => StateHasChanged();
 
+    /// <summary>True while a built request has not been pushed: its parameters can still be edited.</summary>
+    protected internal bool ParEditable => Par.Request != null && Par.Result == null;
+
+    /// <summary>
+    /// Carries edits of the parameter fields into the built request. The client assertion does not sign the
+    /// parameters ("PAR without JAR"), so it stays as built.
+    /// </summary>
+    private void SyncParForm()
+    {
+        if (!UsePar || !ParEditable)
+        {
+            return;
+        }
+
+        var request = Par.Request!;
+        var parameters = ParParameters();
+        var form = new List<KeyValuePair<string, string>>();
+
+        if (!string.IsNullOrEmpty(request.ClientId) && parameters.All(p => p.Key != "client_id"))
+        {
+            form.Add(new("client_id", request.ClientId));
+        }
+
+        form.AddRange(parameters);
+        form.AddRange(request.Form.Where(p => PushedAuthorizationWire.IsClientAuthentication(p.Key)));
+
+        request.Form = form;
+        _checkedParRequest = null;
+    }
+
     // ---------- display ----------
 
     protected internal string ParRequestHead
@@ -396,36 +433,38 @@ public abstract class AuthorizationCodePage : ComponentBase
     /// The form body in display blocks: runs of ordinary parameters, with client_assertion in a block of its own
     /// so it can be highlighted.
     /// </summary>
-    protected internal IEnumerable<(string Text, bool IsAssertion)> ParBodyParts
+    protected internal IEnumerable<(string Text, bool IsAssertion)> ParBodyParts => BodyParts(Par.Request?.Form ?? []);
+
+    /// <summary>The client authentication at the end of the form body: what follows the editable parameters.</summary>
+    protected internal IEnumerable<(string Text, bool IsAssertion)> ParClientAuthenticationParts =>
+        BodyParts((Par.Request?.Form ?? []).Where(p => PushedAuthorizationWire.IsClientAuthentication(p.Key)).ToList());
+
+    private static IEnumerable<(string Text, bool IsAssertion)> BodyParts(List<KeyValuePair<string, string>> form)
     {
-        get
+        var run = new StringBuilder();
+
+        for (var i = 0; i < form.Count; i++)
         {
-            var form = Par.Request?.Form ?? [];
-            var run = new StringBuilder();
+            var line = $"{form[i].Key}={form[i].Value}{(i == form.Count - 1 ? "" : "&")}";
 
-            for (var i = 0; i < form.Count; i++)
+            if (form[i].Key != "client_assertion")
             {
-                var line = $"{form[i].Key}={form[i].Value}{(i == form.Count - 1 ? "" : "&")}";
-
-                if (form[i].Key != "client_assertion")
-                {
-                    run.Append(run.Length > 0 ? "\n" : "").Append(line);
-                    continue;
-                }
-
-                if (run.Length > 0)
-                {
-                    yield return (run.ToString(), false);
-                    run.Clear();
-                }
-
-                yield return (line, true);
+                run.Append(run.Length > 0 ? "\n" : "").Append(line);
+                continue;
             }
 
             if (run.Length > 0)
             {
                 yield return (run.ToString(), false);
+                run.Clear();
             }
+
+            yield return (line, true);
+        }
+
+        if (run.Length > 0)
+        {
+            yield return (run.ToString(), false);
         }
     }
 
@@ -554,7 +593,7 @@ public abstract class AuthorizationCodePage : ComponentBase
             }
             requestParameters.AddRange(ExtraParameterNames);
 
-            var launchStep = ParStepNumber + 1;
+            var launchStep = BuildStepNumber + 2;
             var authorizeTitle = $"{AuthorizeVerb} {PathOf(AuthorizeEndpoint, "/authorize")}";
             var authorizeReady = UsePar ? Par.Result is { IsError: false } : requestBuilt;
             var authorizeStatus = callbackError != null ? FlowStatus.Error
@@ -582,7 +621,7 @@ public abstract class AuthorizationCodePage : ComponentBase
                 {
                     Carries = pushed,
                     Status = pushStatus,
-                    Step = $"Panel {ParStepNumber} below"
+                    Step = $"Panel {BuildStepNumber} below"
                 });
 
                 var refused = Par.Result is { IsError: true };
@@ -611,7 +650,7 @@ public abstract class AuthorizationCodePage : ComponentBase
                         new FlowItem("request_uri", false, "An opaque, one-time reference")
                     ],
                     Status = authorizeStatus,
-                    Step = $"Panel {Step(launchStep)} below"
+                    Step = $"Panel {launchStep} below"
                 });
             }
             else
@@ -672,7 +711,7 @@ public abstract class AuthorizationCodePage : ComponentBase
             {
                 Carries = tokenCarries,
                 Status = tokenStatus,
-                Step = $"Panels {Step(launchStep + 1)} and {Step(launchStep + 2)} below"
+                Step = $"Panels {launchStep + 1} and {launchStep + 2} below"
             });
 
             legs.Add(new FlowLeg(FlowLane.Server, FlowLane.Client, FlowChannel.Back,

@@ -1,10 +1,11 @@
 @using UdapEd.Shared.Pages
-@* The PAR step of an authorization code page: build the pushed request, push it, and show both sides. *@
+@* The build step of an authorization code page when PAR is on: build the authorization request, sign for it,
+   push it, and show both sides. It takes the place of the plain "Build Authorization Code Request" step. *@
 <MudExpansionPanel @bind-Expanded="Host._stepParExpanded" data-testid="@($"{Host.TestPrefix}-step-par")">
     <TitleContent>
         <div class="d-flex align-center">
             <MudIcon Icon="@Icons.Material.Filled.Publish" Class="mr-2" Color="Color.Primary"/>
-            <MudText Typo="Typo.h6">@(Host.ParStepNumber). Push the Authorization Request (PAR)</MudText>
+            <MudText Typo="Typo.h6">@(Host.BuildStepNumber). Build and Push the Authorization Request (PAR)</MudText>
         </div>
     </TitleContent>
     <ChildContent>
@@ -15,7 +16,7 @@
                         <MudButton Color="Color.Primary"
                                    ButtonType="ButtonType.Button"
                                    Variant="Variant.Filled"
-                                   Disabled="@Host._parBusy"
+                                   Disabled="@(Host._parBusy || Host.BuildBlockedReason != null)"
                                    OnClick="Host.BuildParRequest"
                                    data-testid="@($"{Host.TestPrefix}-par-build")">Build Pushed Request</MudButton>
                         <MudButton Color="Color.Primary"
@@ -24,6 +25,9 @@
                                    Disabled="@(Host._parBusy || Host.Par.Request == null)"
                                    OnClick="Host.PushParRequest"
                                    data-testid="@($"{Host.TestPrefix}-par-push")">Push to the Server</MudButton>
+                        <MudCheckBox Value="Host.EnablePkce" ValueChanged="OnPkceChanged" T="bool"
+                                     Label="Enable PKCE"
+                                     data-testid="@($"{Host.TestPrefix}-code-pkce")" />
                     </MudStack>
                 </MudItem>
                 <MudItem md="3" sm="6" xs="12">
@@ -60,6 +64,10 @@
             </MudGrid>
         </MudCardActions>
         <MudCardContent>
+            @if (Host.BuildBlockedReason != null)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Variant="Variant.Outlined" Class="mb-2" data-testid="@($"{Host.TestPrefix}-code-needs-idp")">@Host.BuildBlockedReason</MudAlert>
+            }
             @if (Host._parError != null)
             {
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2" data-testid="@($"{Host.TestPrefix}-par-error")">@Host._parError</MudAlert>
@@ -95,7 +103,13 @@
                         @if (Host.Par.Request != null)
                         {
                             <pre data-testid="@($"{Host.TestPrefix}-par-request")">@Host.ParRequestHead</pre>
-                            @foreach (var (text, isAssertion) in Host.ParBodyParts)
+                            @* Until it is pushed the authorization request can be edited, as in the plain build step.
+                               After the push this shows what was sent. *@
+                            @if (Host.ParEditable && RequestParameters != null)
+                            {
+                                <div data-testid="@($"{Host.TestPrefix}-par-parameters")">@RequestParameters</div>
+                            }
+                            @foreach (var (text, isAssertion) in Host.ParEditable && RequestParameters != null ? Host.ParClientAuthenticationParts : Host.ParBodyParts)
                             {
                                 @if (isAssertion)
                                 {
@@ -170,7 +184,7 @@
                         </MudTabs>
                     </MudPaper>
                     <SpecNote Title="Pushed authorization request" Keys="rfc9126:1, rfc9126:2, rfc9126:2.1, rfc9126:5, ssraa:5.2.1">
-                        <pre>The same parameters as the authorize request in step @(Host.BuildStepNumber), posted straight to the server's pushed_authorization_request_endpoint.</pre>
+                        <pre>The same parameters a plain authorize request carries in the browser's URL, posted straight to the server's pushed_authorization_request_endpoint. Turn PAR off to see them as an authorize request.</pre>
                         <pre>The client authenticates exactly as it does at the token endpoint: a signed client_assertion and udap=1. Its extensions claim is where hl7-b2b and the other Authorization Extension Objects go.</pre>
                         <pre>The UDAP profile of PAR is still a draft. This step follows its "PAR without JAR" form.</pre>
                     </SpecNote>
@@ -192,4 +206,13 @@
 @code {
     /// <summary>The page this step belongs to. It owns the state; this component only draws it.</summary>
     [Parameter, EditorRequired] public AuthorizationCodePage Host { get; set; } = null!;
+
+    /// <summary>The page's editable fields for the authorization request parameters, shown as the top of the form body.</summary>
+    [Parameter] public RenderFragment? RequestParameters { get; set; }
+
+    private void OnPkceChanged(bool enabled)
+    {
+        Host.EnablePkce = enabled;
+        Host.BuildAuthorizeLink();
+    }
 }

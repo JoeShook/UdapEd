@@ -29,7 +29,7 @@ namespace UdapEd.Shared.Pages;
 public partial class UdapTieredOAuth
 {
     protected internal override string TestPrefix => "tiered";
-    protected internal override int ParStepNumber => 3;
+    protected internal override int BuildStepNumber => 2;
     protected internal override IEnumerable<string?> ExtraAuthorizeParameters => [AppState.AuthorizationCodeRequest?.IdPBaseUrl];
 
     private ErrorBoundary? ErrorBoundary { get; set; }
@@ -54,7 +54,7 @@ public partial class UdapTieredOAuth
     }
 
     private bool _enablePkce;
-    public bool EnablePkce
+    public override bool EnablePkce
     {
         get => _enablePkce;
         set
@@ -169,7 +169,11 @@ public partial class UdapTieredOAuth
     /// <summary>True once a usable OpenID Connect IdP is set for the selected registration; the request is built only then.</summary>
     private bool HasIdP => ClientIdSelection.IsUsableIdP(AppState.ClientRegistrations?.SelectedRegistration?.IdPBaseUrl);
 
-    private async Task BuildAuthCodeRequest()
+    protected internal override string? BuildBlockedReason => HasIdP
+        ? null
+        : "Enter a valid OpenID Connect IdP in step 1 first. Tiered OAuth sends it to the authorization server as the idp parameter.";
+
+    protected internal override async Task BuildAuthCodeRequest()
     {
         if (!HasIdP)
         {

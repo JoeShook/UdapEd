@@ -61,16 +61,6 @@ public class TieredOAuthTests(BrowserFixture browser, ITestOutputHelper output) 
             await idpField.FillAsync(E2ESettings.TieredIdP);
             await idpField.PressAsync("Tab"); // the IdP is saved when the field loses focus
 
-            var requestPanel = ui.Hook("tiered-step-code-request", ui.PanelTitled("2. Build Authorization Code Request"));
-            await ui.ExpandAsync(requestPanel);
-            // The IdP is saved asynchronously after the field loses focus; step 2 changes once it lands
-            // (the "needs IdP" warning goes, Build is enabled). Wait for that before using the step.
-            await Assertions.Expect(ui.Hook("tiered-code-build-authorize",
-                requestPanel.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Build Access Code Request" })))
-                .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 15_000 });
-            // SSRAA 2.0 requires PKCE (S256).
-            await ui.CheckAsync(ui.Either(ui.CheckBoxOf("tiered-code-pkce"),
-                requestPanel.Locator("label.mud-checkbox:has-text('Enable PKCE') input[type='checkbox']").First));
             if (pushed)
             {
                 // Only available when the server's signed metadata has a PAR endpoint. Clicked in the DOM: the
@@ -79,25 +69,41 @@ public class TieredOAuthTests(BrowserFixture browser, ITestOutputHelper output) 
                 await Assertions.Expect(parSwitch).ToBeEnabledAsync();
                 await parSwitch.EvaluateAsync("e => e.click()");
                 await Assertions.Expect(parSwitch).ToBeCheckedAsync();
-            }
-            await ui.Hook("tiered-code-build-authorize",
-                requestPanel.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Build Access Code Request" })).ClickAsync();
 
-            if (pushed)
-            {
-                // The pushed request carries the authorization request just built: wait for its fields.
-                await page.WaitForFunctionAsync(
-                    "() => [...document.querySelectorAll(\"[data-testid='tiered-step-code-request'] input\")]" +
-                    ".some(e => (e.value || '').includes('response_type=code'))",
-                    null,
-                    new PageWaitForFunctionOptions { Timeout = 60_000 });
+                // With PAR one step builds the authorization request, signs for it and pushes it.
+                await Assertions.Expect(ui.ByTestId("tiered-step-code-request")).ToHaveCountAsync(0);
                 await ui.ExpandAsync("tiered-step-par");
+                // The IdP is saved asynchronously after the field loses focus; Build is enabled once it lands.
+                await Assertions.Expect(ui.ByTestId("tiered-par-build").First)
+                    .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 15_000 });
+                // SSRAA 2.0 requires PKCE (S256).
+                await ui.CheckAsync(ui.CheckBoxOf("tiered-code-pkce"));
                 await ui.ByTestId("tiered-par-build").First.ClickAsync();
                 await ui.WaitForTextAsync("tiered-par-request", "POST ");
+                await page.WaitForFunctionAsync(
+                    "() => [...document.querySelectorAll(\"[data-testid='tiered-par-parameters'] input\")]" +
+                    ".some(e => (e.value || '').includes('code_challenge='))",
+                    null,
+                    new PageWaitForFunctionOptions { Timeout = 60_000 });
                 Assert.Contains("idp=", await ui.ByTestId("tiered-step-par").First.InnerTextAsync());
                 await ui.ByTestId("tiered-par-push").First.ClickAsync();
                 var requestUri = await ui.WaitForTextAsync("tiered-par-request-uri", "urn:ietf:params:oauth:request_uri:");
                 output.WriteLine($"Pushed the authorization request with idp; the server answered {requestUri.Trim()}");
+            }
+            else
+            {
+                var requestPanel = ui.Hook("tiered-step-code-request", ui.PanelTitled("2. Build Authorization Code Request"));
+                await ui.ExpandAsync(requestPanel);
+                // The IdP is saved asynchronously after the field loses focus; step 2 changes once it lands
+                // (the "needs IdP" warning goes, Build is enabled). Wait for that before using the step.
+                await Assertions.Expect(ui.Hook("tiered-code-build-authorize",
+                    requestPanel.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Build Access Code Request" })))
+                    .ToBeEnabledAsync(new LocatorAssertionsToBeEnabledOptions { Timeout = 15_000 });
+                // SSRAA 2.0 requires PKCE (S256).
+                await ui.CheckAsync(ui.Either(ui.CheckBoxOf("tiered-code-pkce"),
+                    requestPanel.Locator("label.mud-checkbox:has-text('Enable PKCE') input[type='checkbox']").First));
+                await ui.Hook("tiered-code-build-authorize",
+                    requestPanel.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Build Access Code Request" })).ClickAsync();
             }
 
             var launchPanel = ui.Hook("tiered-step-code-launch", ui.PanelTitled($"{(pushed ? 5 : 4)}. Run Authorize Code Request"));

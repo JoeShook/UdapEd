@@ -31,6 +31,10 @@ public static class PushedAuthorizationWire
 {
     public const string RequestUriParameter = "request_uri";
 
+    /// <summary>True for the form parameters that authenticate the client, as opposed to the authorization request.</summary>
+    public static bool IsClientAuthentication(string name) =>
+        name is OidcConstants.TokenRequest.ClientAssertionType or OidcConstants.TokenRequest.ClientAssertion or UdapConstants.TokenRequest.Udap;
+
     /// <summary>
     /// The form body: the authorization request parameters followed by the client authentication a UDAP client
     /// uses at the token endpoint (client_assertion_type, client_assertion, udap).

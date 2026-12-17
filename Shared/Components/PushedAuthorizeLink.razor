@@ -9,7 +9,7 @@
             </MudText>
             @if (string.IsNullOrEmpty(Host.AuthCodeRequestLink))
             {
-                <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">Push the request in step @(Host.ParStepNumber) to get a request_uri.</MudAlert>
+                <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">Push the request in step @(Host.BuildStepNumber) to get a request_uri.</MudAlert>
             }
             else
             {
@@ -25,7 +25,7 @@
     </div>
     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mb-2">
         A request_uri works once. Some servers consume it only when the flow completes, so looking at the redirect here costs nothing;
-        others consume it on this first request, and step @(Host.Step(Host.ParStepNumber + 1)) then needs a new push.
+        others consume it on this first request, and step @(Host.BuildStepNumber + 2) then needs a new push.
     </MudText>
 }
 else

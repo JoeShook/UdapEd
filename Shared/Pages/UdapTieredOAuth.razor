@@ -63,6 +63,9 @@
     <AuthorizationFlowDiagram Legs="@FlowLegs" Summary="@FlowSummary" TestId="tiered-flow"
                               Title="@(UsePar ? "How the request travels with PAR" : "How the request travels")" />
 
+    @* With PAR the build step also signs and pushes the request, so one step or the other is shown. *@
+    @if (!UsePar)
+    {
     @* Step 2: Build Authorization Code Request *@
     <MudExpansionPanel @bind-Expanded="_step2Expanded" data-testid="tiered-step-code-request">
         <TitleContent>
@@ -105,12 +108,6 @@
                     <Left>
                         <MudPaper Class="udap-input" Elevation="3">
                             <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 1)</MudText>
-                            @if (UsePar)
-                            {
-                                <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mb-2">
-                                    With PAR these parameters are not sent to the authorize endpoint. Step 3 posts them to the server; the browser then carries only client_id and a request_uri.
-                                </MudAlert>
-                            }
                             @if (AppState.AuthorizationCodeRequest != null)
                             {
                                 @if (AuthorizeMethod == AuthorizeHttpMethod.Post)
@@ -124,18 +121,7 @@
                                 {
                                     <pre>GET /authorize?</pre>
                                 }
-                                <input Class="pre udap-indent-1" @bind-value="AppState.AuthorizationCodeRequest.ResponseType" @oninput="BuildAuthorizeLink" />
-                                <input Class="pre udap-indent-1" @bind-value="AppState.AuthorizationCodeRequest.State" @oninput="BuildAuthorizeLink" />
-                                <input Class="pre udap-indent-1" @bind-value="AppState.AuthorizationCodeRequest.ClientId" @oninput="BuildAuthorizeLink" />
-                                <input Class="pre udap-indent-1" @bind-value="AppState.AuthorizationCodeRequest.Scope" @oninput="BuildAuthorizeLink" />
-                                <input Class="pre udap-indent-1" @bind-value="AppState.AuthorizationCodeRequest.RedirectUri" @oninput="BuildAuthorizeLink" />
-                                <input Class="pre udap-indent-1" @bind-value="AppState.AuthorizationCodeRequest.Aud" @oninput="BuildAuthorizeLink" />
-                                <pre Class="pre udap-indent-1">@AppState.AuthorizationCodeRequest.IdPBaseUrl</pre>
-                                @if (AppState.Pkce.EnablePkce)
-                                {
-                                    <input Class="pre udap-indent-1" @bind-value="AppState.Pkce.CodeChallenge" @oninput="BuildAuthorizeLink" />
-                                    <input Class="pre udap-indent-1" @bind-value="AppState.Pkce.CodeChallengeMethod" @oninput="BuildAuthorizeLink" />
-                                }
+                                @RequestInputs
                                 @if (AuthorizeMethod == AuthorizeHttpMethod.Get)
                                 {
                                     <pre>Host: @AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint</pre>
@@ -155,10 +141,10 @@
         </ChildContent>
     </MudExpansionPanel>
 
-    @* Step 3 (PAR only): Push the Authorization Request *@
-    @if (UsePar)
+    }
+    else
     {
-        <PushedAuthorizationStep Host="this" />
+        <PushedAuthorizationStep Host="this" RequestParameters="RequestInputs" />
     }
 
     @* Step 3: View Intermediate Redirect *@
@@ -166,7 +152,7 @@
         <TitleContent>
             <div class="d-flex align-center">
                 <MudIcon Icon="@Icons.Material.Filled.Shortcut" Class="mr-2" Color="Color.Primary"/>
-                <MudText Typo="Typo.h6">@(Step(3)). View Intermediate Redirect</MudText>
+                <MudText Typo="Typo.h6">3. View Intermediate Redirect</MudText>
             </div>
         </TitleContent>
         <ChildContent>
@@ -226,7 +212,7 @@
         <TitleContent>
             <div class="d-flex align-center">
                 <MudIcon Icon="@Icons.Material.Filled.Login" Class="mr-2" Color="Color.Primary"/>
-                <MudText Typo="Typo.h6">@(Step(4)). Run Authorize Code Request</MudText>
+                <MudText Typo="Typo.h6">4. Run Authorize Code Request</MudText>
             </div>
         </TitleContent>
         <ChildContent>
@@ -276,7 +262,7 @@
         <TitleContent>
             <div class="d-flex align-center">
                 <MudIcon Icon="@Icons.Material.Filled.Token" Class="mr-2" Color="Color.Primary"/>
-                <MudText Typo="Typo.h6">@(Step(5)). Build Access Token Request</MudText>
+                <MudText Typo="Typo.h6">5. Build Access Token Request</MudText>
             </div>
         </TitleContent>
         <ChildContent>
@@ -383,7 +369,7 @@
         <TitleContent>
             <div class="d-flex align-center">
                 <MudIcon Icon="@Icons.Material.Filled.Key" Class="mr-2" Color="Color.Primary"/>
-                <MudText Typo="Typo.h6">@(Step(6)). Get Access Token</MudText>
+                <MudText Typo="Typo.h6">6. Get Access Token</MudText>
             </div>
         </TitleContent>
         <ChildContent>
@@ -451,3 +437,24 @@
 </ErrorContent>
 
 </ErrorBoundary>
+
+@code {
+    // The authorization request parameters as editable fields. The plain build step and the PAR step both show them.
+    private RenderFragment RequestInputs => @<text>
+        @if (AppState.AuthorizationCodeRequest != null)
+        {
+            <input Class="pre udap-indent-1" @bind-value="AppState.AuthorizationCodeRequest.ResponseType" @oninput="BuildAuthorizeLink" />
+            <input Class="pre udap-indent-1" @bind-value="AppState.AuthorizationCodeRequest.State" @oninput="BuildAuthorizeLink" />
+            <input Class="pre udap-indent-1" @bind-value="AppState.AuthorizationCodeRequest.ClientId" @oninput="BuildAuthorizeLink" />
+            <input Class="pre udap-indent-1" @bind-value="AppState.AuthorizationCodeRequest.Scope" @oninput="BuildAuthorizeLink" />
+            <input Class="pre udap-indent-1" @bind-value="AppState.AuthorizationCodeRequest.RedirectUri" @oninput="BuildAuthorizeLink" />
+            <input Class="pre udap-indent-1" @bind-value="AppState.AuthorizationCodeRequest.Aud" @oninput="BuildAuthorizeLink" />
+            <pre Class="pre udap-indent-1">@AppState.AuthorizationCodeRequest.IdPBaseUrl</pre>
+            @if (AppState.Pkce.EnablePkce)
+            {
+                <input Class="pre udap-indent-1" @bind-value="AppState.Pkce.CodeChallenge" @oninput="BuildAuthorizeLink" />
+                <input Class="pre udap-indent-1" @bind-value="AppState.Pkce.CodeChallengeMethod" @oninput="BuildAuthorizeLink" />
+            }
+        }
+    </text>;
+}

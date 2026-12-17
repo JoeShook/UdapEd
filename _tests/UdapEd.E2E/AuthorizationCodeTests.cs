@@ -50,9 +50,6 @@ public class AuthorizationCodeTests(BrowserFixture browser, ITestOutputHelper ou
             await ui.NavigateAsync("udapBusinessToBusiness", "client-select");
             await ui.SelectAsync("client-select", clientId);
 
-            await ui.ExpandAsync("b2b-step-code-request");
-            // SSRAA 2.0 requires PKCE (S256); the authorization server rejects an authorize request without it.
-            await ui.CheckAsync(ui.Either(ui.CheckBoxOf("b2b-code-pkce"), ui.CheckBoxLabeled("Enable PKCE")));
             if (pushed)
             {
                 // Only available when the server's signed metadata has a PAR endpoint.
@@ -62,26 +59,32 @@ public class AuthorizationCodeTests(BrowserFixture browser, ITestOutputHelper ou
                 await Assertions.Expect(parSwitch).ToBeEnabledAsync();
                 await parSwitch.EvaluateAsync("e => e.click()");
                 await Assertions.Expect(parSwitch).ToBeCheckedAsync();
-            }
-            await ui.Hook("b2b-code-build-authorize",
-                page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Build Access Code Request" })).ClickAsync();
 
-            if (pushed)
-            {
-                // The pushed request carries the authorization request just built, so wait until it is shown.
-                // Its parameters are field values, not text, so look at the fields.
-                await page.WaitForFunctionAsync(
-                    "() => [...document.querySelectorAll(\"[data-testid='b2b-step-code-request'] input, [data-testid='b2b-step-code-request'] textarea\")]" +
-                    ".some(e => (e.value || '').includes('response_type=code'))",
-                    null,
-                    new PageWaitForFunctionOptions { Timeout = 60_000 });
+                // With PAR one step builds the authorization request, signs for it and pushes it.
+                await Assertions.Expect(ui.ByTestId("b2b-step-code-request")).ToHaveCountAsync(0);
                 await ui.ExpandAsync("b2b-step-par");
+                // SSRAA 2.0 requires PKCE (S256); the authorization server rejects an authorize request without it.
+                await ui.CheckAsync(ui.CheckBoxOf("b2b-code-pkce"));
                 await ui.ByTestId("b2b-par-build").First.ClickAsync();
                 // The client assertion is signed by a server round trip.
                 await ui.WaitForTextAsync("b2b-par-request", "POST ");
+                // The request's parameters are field values, not text, so look at the fields.
+                await page.WaitForFunctionAsync(
+                    "() => [...document.querySelectorAll(\"[data-testid='b2b-par-parameters'] input\")]" +
+                    ".some(e => (e.value || '').includes('code_challenge='))",
+                    null,
+                    new PageWaitForFunctionOptions { Timeout = 60_000 });
                 await ui.ByTestId("b2b-par-push").First.ClickAsync();
                 var requestUri = await ui.WaitForTextAsync("b2b-par-request-uri", "urn:ietf:params:oauth:request_uri:");
                 output.WriteLine($"Pushed the authorization request; the server answered with {requestUri.Trim()}");
+            }
+            else
+            {
+                await ui.ExpandAsync("b2b-step-code-request");
+                // SSRAA 2.0 requires PKCE (S256); the authorization server rejects an authorize request without it.
+                await ui.CheckAsync(ui.Either(ui.CheckBoxOf("b2b-code-pkce"), ui.CheckBoxLabeled("Enable PKCE")));
+                await ui.Hook("b2b-code-build-authorize",
+                    page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Build Access Code Request" })).ClickAsync();
             }
 
             var launchPanel = ui.Hook("b2b-step-code-launch", ui.PanelTitled("5. Run Authorize Code Request"));
