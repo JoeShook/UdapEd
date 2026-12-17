@@ -30,6 +30,7 @@ using Udap.Model.Access;
 using Udap.Model.Registration;
 using Udap.Util.Extensions;
 using UdapEd.Server.Extensions;
+using UdapEd.Server.Services;
 using UdapEd.Shared.Extensions;
 using UdapEd.Shared.Model;
 
@@ -96,6 +97,12 @@ public class IdentityProviderClientOptions
 
     public string SigningAlgorithm { get; set; } = "RS256";
 
+    /// <summary>
+    /// Where a host without a certificate of its own asks for one: a UdapEd that issues them. Empty turns
+    /// that off.
+    /// </summary>
+    public string? IssuerUrl { get; set; }
+
     public bool HasCertificate => !string.IsNullOrEmpty(CertificatePath) || !string.IsNullOrEmpty(CertificateBase64);
 }
 
@@ -125,6 +132,8 @@ public class IdentityProviderController : Controller
     private readonly IUdapClient _udapClient;
     private readonly List<IdentityProviderOptions> _providers;
     private readonly IdentityProviderClientOptions _client;
+    private readonly IdentityProviderClientCertificates _certificates;
+    private readonly IdentityProviderClientIssuer _issuer;
     private readonly ILogger<IdentityProviderController> _logger;
 
     public IdentityProviderController(
@@ -132,17 +141,21 @@ public class IdentityProviderController : Controller
         IUdapClient udapClient,
         IOptions<List<IdentityProviderOptions>> providers,
         IOptions<IdentityProviderClientOptions> client,
+        IdentityProviderClientCertificates certificates,
+        IdentityProviderClientIssuer issuer,
         ILogger<IdentityProviderController> logger)
     {
         _httpClient = httpClient;
         _udapClient = udapClient;
         _providers = providers.Value;
         _client = client.Value;
+        _certificates = certificates;
+        _issuer = issuer;
         _logger = logger;
     }
 
     private bool UsesUdap(IdentityProviderOptions provider) =>
-        !string.IsNullOrEmpty(provider.UdapCommunity) && _client.HasCertificate;
+        !string.IsNullOrEmpty(provider.UdapCommunity) && _certificates.Available;
 
     /// <summary>
     /// A host can sign users in at an identity service when it holds a client_id registered there ahead of time,
@@ -152,8 +165,10 @@ public class IdentityProviderController : Controller
         !string.IsNullOrEmpty(provider.ClientId) || UsesUdap(provider);
 
     [HttpGet]
-    public IActionResult List()
+    public async Task<IActionResult> List(CancellationToken token)
     {
+        await _certificates.EnsureAsync(token);
+
         return Ok(_providers.Where(IsUsable).Select(p => new IdentityProviderInfo
         {
             Name = p.Name,
@@ -193,6 +208,7 @@ public class IdentityProviderController : Controller
     public async Task<IActionResult> SignIn([FromQuery] string name, [FromQuery] string? returnPath, CancellationToken token)
     {
         returnPath = LocalPath(returnPath);
+        await _certificates.EnsureAsync(token);
         var provider = _providers.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
 
         if (provider == null || !IsUsable(provider))
@@ -528,13 +544,30 @@ public class IdentityProviderController : Controller
     private static string RegistrationKey(IdentityProviderOptions provider, string redirectUri) =>
         $"{provider.Name}|{provider.UdapCommunity}|{redirectUri}";
 
-    private X509Certificate2Collection LoadClientCertificates()
-    {
-        var bytes = !string.IsNullOrEmpty(_client.CertificateBase64)
-            ? Convert.FromBase64String(_client.CertificateBase64)
-            : System.IO.File.ReadAllBytes(_client.CertificatePath!);
+    private X509Certificate2Collection LoadClientCertificates() => _certificates.Load();
 
-        return X509CertificateLoader.LoadPkcs12Collection(bytes, _client.CertificatePassword, X509KeyStorageFlags.Exportable);
+    /// <summary>
+    /// Issues the calling UdapEd host a client certificate of its own, as base64 PKCS#12. Answered only by a
+    /// host that holds the issuing key.
+    /// </summary>
+    [HttpGet("ClientCertificate")]
+    public async Task<IActionResult> ClientCertificate([FromQuery] string? host, CancellationToken token)
+    {
+        if (!IdentityProviderClientIssuer.IsHostId(host))
+        {
+            return BadRequest("host is 16 to 64 lowercase letters and digits.");
+        }
+
+        try
+        {
+            return Ok(Convert.ToBase64String(await _issuer.IssueAsync(host!, token)));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not issue an identity provider client certificate");
+
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, "This host does not issue client certificates.");
+        }
     }
 
     /// <summary>The signing certificate first, then the certificates that issued it.</summary>

@@ -65,6 +65,10 @@ builder.Services.Configure<List<UdapEd.Server.Controllers.IdentityProviderOption
     builder.Configuration.GetSection("IdentityProviders"));
 builder.Services.Configure<UdapEd.Server.Controllers.IdentityProviderClientOptions>(
     builder.Configuration.GetSection("IdentityProviderClient"));
+builder.Services.Configure<UdapEd.Server.Services.IdentityProviderClientIssuerOptions>(
+    builder.Configuration.GetSection("IdentityProviderClientIssuer"));
+builder.Services.AddSingleton<UdapEd.Server.Services.IdentityProviderClientCertificates>();
+builder.Services.AddSingleton<UdapEd.Server.Services.IdentityProviderClientIssuer>();
 
 // Outbound TLS ("Tls" settings): TLS 1.3 only, or hybrid post-quantum key exchange only. Verify stops startup when
 // hybrid PQC is required but this runtime can't enforce it. Handlers created by hand go through OutboundTls.Apply too.
