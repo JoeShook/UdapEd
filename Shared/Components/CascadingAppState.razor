@@ -11,6 +11,9 @@
 @inject ILocalStorageService LocalStorageService
 @inject HttpClient Http
 @inject IPlatformResourceLoader PlatformResourceLoader
+@inject IDiscoveryService DiscoveryService
+@inject NavigationManager Navigation
+@implements IDisposable
 
 <CascadingValue Value="this">
     @ChildContent
@@ -398,8 +401,68 @@
                     await InvokeAsync(StateHasChanged);
                 }
             }
+
+            // The saved state says what the browser last saw. The server holds the anchor in its session, which
+            // ends on its own (timeout, restart), so ask it now and again on each page change.
+            await RefreshAnchorStatus();
+            Navigation.LocationChanged += OnLocationChanged;
         }
     }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => _ = InvokeAsync(RefreshAnchorStatus);
+
+    /// <summary>
+    /// Makes the anchor in the app state match the one the server holds for this session. The pre-packaged name
+    /// and the user-supplied mark are kept while the certificate is the same one.
+    /// </summary>
+    public async Task RefreshAnchorStatus()
+    {
+        CertificateStatusViewModel? status;
+
+        try
+        {
+            status = await DiscoveryService.AnchorCertificateLoadStatus();
+        }
+        catch (Exception ex)
+        {
+            // The server could not be asked; what is shown stays as it is.
+            Console.WriteLine($"Could not read the anchor status: {ex.Message}");
+            return;
+        }
+
+        if (status == null)
+        {
+            return;
+        }
+
+        var previous = UdapAnchorCertificateInfo;
+        var loaded = status.CertLoaded == CertLoadedEnum.Positive;
+        var sameCertificate = previous != null && !string.IsNullOrEmpty(status.Thumbprint) &&
+                              string.Equals(previous.Thumbprint, status.Thumbprint, StringComparison.OrdinalIgnoreCase);
+
+        if (sameCertificate)
+        {
+            status.PrePackagedName ??= previous!.PrePackagedName;
+            status.UserSuppliedCertificate = status.UserSuppliedCertificate || previous!.UserSuppliedCertificate;
+        }
+
+        if (sameCertificate && previous!.CertLoaded == status.CertLoaded && AnchorLoaded == loaded)
+        {
+            return;
+        }
+
+        if (!loaded && previous is not { CertLoaded: CertLoadedEnum.Positive } && !AnchorLoaded)
+        {
+            return;
+        }
+
+        UdapAnchorCertificateInfo = status;
+        AnchorLoaded = loaded;
+        await SaveChanges();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
 
     // Built once. A new JsonSerializerOptions (and context) per call rebuilds all serializer metadata on every save,
     // and app state is saved on almost every property change.
