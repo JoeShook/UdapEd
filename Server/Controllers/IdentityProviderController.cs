@@ -42,6 +42,9 @@ public class IdentityProviderOptions
 
     public string DisplayName { get; set; } = string.Empty;
 
+    /// <summary>The identity service's own mark, shown on its sign-in button.</summary>
+    public string? LogoUri { get; set; }
+
     /// <summary>The OpenID Connect issuer; its discovery document is read from here.</summary>
     public string Authority { get; set; } = string.Empty;
 
@@ -155,7 +158,8 @@ public class IdentityProviderController : Controller
         {
             Name = p.Name,
             DisplayName = string.IsNullOrEmpty(p.DisplayName) ? p.Name : p.DisplayName,
-            Authority = p.Authority
+            Authority = p.Authority,
+            LogoUri = string.IsNullOrEmpty(p.LogoUri) ? null : p.LogoUri
         }));
     }
 
