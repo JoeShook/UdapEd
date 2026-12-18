@@ -5,7 +5,7 @@
 {
     <MudPaper Class="udap-input mb-3" Elevation="3" data-testid="@($"{Host.TestPrefix}-par-authorize-request")">
         <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 1)</MudText>
-        @if (string.IsNullOrEmpty(Host.AuthCodeRequestLink))
+        @if (string.IsNullOrEmpty(Link))
         {
             <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
                 Push the request in step @(Host.BuildStepNumber) to see the request the browser sends.
@@ -35,6 +35,10 @@
             <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-2">
                 This is all the browser carries: the client_id and the reference the push returned.
                 The request itself is already at the server.
+                @if (Host.Par.SentToAuthorizeAtUtc != null)
+                {
+                    <span data-testid="@($"{Host.TestPrefix}-par-authorize-request-sent")"> This request has been sent. Its request_uri works once: push again to run it again.</span>
+                }
             </MudText>
         }
     </MudPaper>
@@ -43,12 +47,15 @@
 @code {
     [Parameter, EditorRequired] public AuthorizationCodePage Host { get; set; } = null!;
 
+    // After the return from the server the page has not rebuilt its link, but it still holds the pushed request.
+    private string Link => string.IsNullOrEmpty(Host.AuthCodeRequestLink) ? Host.ParAuthorizeLink() : Host.AuthCodeRequestLink;
+
     private string Endpoint
     {
         get
         {
-            var queryIndex = Host.AuthCodeRequestLink.IndexOf('?');
-            return queryIndex < 0 ? Host.AuthCodeRequestLink : Host.AuthCodeRequestLink[..queryIndex];
+            var queryIndex = Link.IndexOf('?');
+            return queryIndex < 0 ? Link : Link[..queryIndex];
         }
     }
 
@@ -57,13 +64,13 @@
     {
         get
         {
-            var queryIndex = Host.AuthCodeRequestLink.IndexOf('?');
+            var queryIndex = Link.IndexOf('?');
             if (queryIndex < 0)
             {
                 yield break;
             }
 
-            var parameters = Host.AuthCodeRequestLink[(queryIndex + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries);
+            var parameters = Link[(queryIndex + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries);
             for (var i = 0; i < parameters.Length; i++)
             {
                 yield return i < parameters.Length - 1 ? parameters[i] + "&" : parameters[i];
