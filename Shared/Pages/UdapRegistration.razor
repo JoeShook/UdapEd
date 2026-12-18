@@ -106,6 +106,19 @@
                                         </TemplateColumn>
                                     </Columns>
                                     <ChildRowContent>
+                                        @if (context.Item?.RedirectUri is { Count: > 0 } redirectUris)
+                                        {
+                                            <MudCard data-testid="registered-client-redirect-uris">
+                                                <MudCardHeader>
+                                                    <CardHeaderContent>
+                                                        <MudText Typo="Typo.h6">Redirect URLs</MudText>
+                                                    </CardHeaderContent>
+                                                </MudCardHeader>
+                                                <MudCardContent>
+                                                    <MudText><pre style="white-space: pre-wrap; word-break: break-all;">@string.Join("\r\n", redirectUris)</pre></MudText>
+                                                </MudCardContent>
+                                            </MudCard>
+                                        }
                                         <MudCard>
                                             <MudCardHeader>
                                                 <CardHeaderContent>
