@@ -976,6 +976,37 @@ textarea.pre {
     padding-left: 10px;
 }
 
+/* Pinned: the diagram stays under the app bar while the steps scroll, in a short form of arrows and titles. */
+.udaped-flow.is-pinned {
+    position: sticky;
+    top: calc(var(--mud-appbar-height, 64px) + 4px);
+    z-index: 5;
+    padding-top: 8px !important;
+    padding-bottom: 8px !important;
+}
+
+.udaped-flow.is-pinned .udaped-flow-desc,
+.udaped-flow.is-pinned .udaped-flow-carries,
+.udaped-flow.is-pinned .udaped-flow-result,
+.udaped-flow.is-pinned .udaped-flow-foot {
+    display: none !important;
+}
+
+.udaped-flow.is-pinned .udaped-flow-track {
+    min-height: 34px;
+}
+
+.udaped-flow.is-pinned .udaped-flow-track.is-two {
+    min-height: 58px;
+}
+
+.udaped-flow.is-pinned .udaped-flow-text {
+    padding-top: 4px;
+    padding-bottom: 4px;
+    display: flex;
+    align-items: center;
+}
+
 @media (max-width: 720px) {
     .udaped-flow-row {
         grid-template-columns: 24px minmax(0, 1fr);

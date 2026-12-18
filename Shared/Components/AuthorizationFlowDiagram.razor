@@ -4,9 +4,11 @@
 @*
     The authorization code flow as a sequence diagram: who sends what to whom, and whether it goes straight from the
     client to the server (back channel) or through the user's browser (front channel). Legs light up as the page's
-    steps complete. It starts collapsed: the title bar opens it.
+    steps complete. It starts collapsed: the title bar opens it. Pinned, it stays at the top of the page in a short
+    form (arrows and titles only) while the steps scroll under it.
 *@
-<MudPaper Class="udaped-flow pa-4 mb-2" Elevation="2" data-testid="@TestId">
+<MudPaper Class="@($"udaped-flow pa-4 mb-2{(Pinned ? " is-pinned" : null)}")" Elevation="@(Pinned ? 6 : 2)" data-testid="@TestId"
+          data-flow-pinned="@(Pinned ? "true" : "false")">
     <div class="udaped-flow-bar d-flex align-center flex-wrap" role="button" tabindex="0"
          aria-expanded="@(_expanded ? "true" : "false")" data-testid="@ToggleTestId"
          @onclick="Toggle" @onkeydown="OnKeyDown">
@@ -22,11 +24,22 @@
             </span>
         }
         <MudSpacer />
+        @if (_expanded)
+        {
+            <span @onclick:stopPropagation="true" @onkeydown:stopPropagation="true">
+                <MudTooltip Text="@(_pinned ? "Unpin: let the diagram scroll with the page" : "Pin: keep the diagram in view while you work through the steps")">
+                    <MudIconButton Icon="@(_pinned ? Icons.Material.Filled.PushPin : Icons.Material.Outlined.PushPin)"
+                                   Color="@(_pinned ? Color.Primary : Color.Default)" Size="Size.Small"
+                                   aria-label="@(_pinned ? "Unpin the diagram" : "Pin the diagram")" aria-pressed="@(_pinned ? "true" : "false")"
+                                   OnClick="TogglePin" data-testid="@PinTestId" />
+                </MudTooltip>
+            </span>
+        }
         <MudIcon Icon="@(_expanded ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)" />
     </div>
     <MudCollapse Expanded="_expanded">
     <div class="mt-1"></div>
-    @if (!string.IsNullOrEmpty(Summary))
+    @if (!string.IsNullOrEmpty(Summary) && !Pinned)
     {
         <MudText Typo="Typo.body2" Class="mb-3">@Summary</MudText>
     }
@@ -126,7 +139,7 @@
         </div>
     }
 
-    <MudText Typo="Typo.caption" Class="d-block mt-2" Color="Color.Secondary">
+    <MudText Typo="Typo.caption" Class="udaped-flow-foot d-block mt-2" Color="Color.Secondary">
         <MudIcon Icon="@Icons.Material.Filled.Lock" Class="udaped-flow-item-icon" /> sent directly to the server or inside a signed JWT.
         <MudIcon Icon="@Icons.Material.Outlined.Visibility" Class="udaped-flow-item-icon ml-2" /> visible in the browser's address bar and history, and open to change there.
     </MudText>
@@ -146,8 +159,16 @@
     [Parameter] public bool InitiallyExpanded { get; set; }
 
     private bool _expanded;
+    private bool _pinned;
+
+    // Only an open diagram is pinned: closed, it is one line and scrolls with the page.
+    private bool Pinned => _pinned && _expanded;
 
     private string? ToggleTestId => TestId == null ? null : $"{TestId}-toggle";
+
+    private string? PinTestId => TestId == null ? null : $"{TestId}-pin";
+
+    private void TogglePin() => _pinned = !_pinned;
 
     protected override void OnInitialized() => _expanded = InitiallyExpanded;
 
