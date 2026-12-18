@@ -1,0 +1,162 @@
+name: iOS TestFlight
+
+# Builds the iOS app. With the Apple secrets in place and "upload" chosen, the build is signed for
+# distribution and sent to TestFlight. Without them (or on a pull request that changes this file) it is
+# an unsigned device build, which shows that the app still compiles for iOS.
+#
+# Secrets for a signed build:
+#   IOS_DIST_CERT_P12          Apple Distribution certificate with its key, PKCS#12, base64
+#   IOS_DIST_CERT_PASSWORD     password of that file
+#   IOS_PROVISIONING_PROFILE   App Store provisioning profile for net.fhirlabs.udaped, base64
+#   ASC_KEY_ID                 App Store Connect API key id
+#   ASC_ISSUER_ID              App Store Connect API issuer id
+#   ASC_PRIVATE_KEY            contents of the key's .p8 file
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version shown in TestFlight (3 parts)"
+        required: true
+        default: "1.0.0"
+      upload:
+        description: "Sign and upload to TestFlight"
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+    - ".github/workflows/ios-testflight.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      MAUI_WORKLOAD_VERSION: '10.0.401'
+      VERSION: ${{ inputs.version || '1.0.0' }}
+      # App Store Connect wants a build number that grows with every upload.
+      BUILD_NUMBER: ${{ github.run_number }}
+      UPLOAD: ${{ inputs.upload && 'true' || 'false' }}
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+
+    - name: Pin the .NET 10 SDK
+      shell: bash
+      run: |
+        sdk=$(dotnet --list-sdks | awk '/^10\./{print $1}' | tail -n1)
+        echo "Pinning SDK $sdk"
+        dotnet new globaljson --sdk-version "$sdk" --force
+
+    - name: Install .NET MAUI workload
+      run: dotnet workload install maui --version "$MAUI_WORKLOAD_VERSION"
+
+    - name: Select the Xcode the iOS workload requires
+      run: |
+        sdkver=$(dotnet workload search version "$MAUI_WORKLOAD_VERSION" --format json \
+          | grep -io '"microsoft.net.sdk.ios"[^,}]*' | sed -E 's/.*: *"([0-9.]+)\/.*/\1/')
+        if [ -z "$sdkver" ]; then echo "Could not read the iOS version of workload set $MAUI_WORKLOAD_VERSION"; exit 1; fi
+        major=$(echo "$sdkver" | cut -d. -f1)
+        app=$(ls -d /Applications/Xcode_"$major".*.app 2>/dev/null | sort -V | tail -n1)
+        [ -n "$app" ] && app=$(cd "$app" && pwd -P)
+        echo "Workload set $MAUI_WORKLOAD_VERSION has iOS $sdkver; using ${app:-no Xcode $major.x}"
+        if [ -z "$app" ]; then
+          echo "No Xcode $major.x is installed on this runner. Installed:"
+          ls -d /Applications/Xcode_*.app
+          exit 1
+        fi
+        sudo xcode-select -s "$app"
+        echo "MD_APPLE_SDK_ROOT=$app" >> "$GITHUB_ENV"
+        xcodebuild -version
+
+    - name: Build for a device (unsigned)
+      if: env.UPLOAD != 'true'
+      run: |
+        dotnet build UdapEdAppMaui/UdapEdAppMaui.csproj \
+          -f net10.0-ios -c Release \
+          -p:RuntimeIdentifier=ios-arm64 \
+          -p:EnableCodeSigning=false \
+          -p:CodesignKey= \
+          -p:CodesignProvision= \
+          -p:BuildIpa=false \
+          -p:ApplicationDisplayVersion=$VERSION \
+          -p:ApplicationVersion=$BUILD_NUMBER
+
+    - name: Install the signing certificate and provisioning profile
+      if: env.UPLOAD == 'true'
+      env:
+        IOS_DIST_CERT_P12: ${{ secrets.IOS_DIST_CERT_P12 }}
+        IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+        IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+      run: |
+        if [ -z "$IOS_DIST_CERT_P12" ] || [ -z "$IOS_PROVISIONING_PROFILE" ]; then
+          echo "The signing secrets are not set; see the top of this workflow."; exit 1
+        fi
+        keychain="$RUNNER_TEMP/signing.keychain-db"
+        keychain_password=$(uuidgen)
+        echo "$IOS_DIST_CERT_P12" | base64 --decode > "$RUNNER_TEMP/dist.p12"
+        echo "$IOS_PROVISIONING_PROFILE" | base64 --decode > "$RUNNER_TEMP/app.mobileprovision"
+
+        security create-keychain -p "$keychain_password" "$keychain"
+        security set-keychain-settings -lut 21600 "$keychain"
+        security unlock-keychain -p "$keychain_password" "$keychain"
+        security import "$RUNNER_TEMP/dist.p12" -P "$IOS_DIST_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+        security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" > /dev/null
+        security list-keychain -d user -s "$keychain"
+
+        identity=$(security find-identity -v -p codesigning "$keychain" | grep -o '"[^"]*Distribution[^"]*"' | head -n1 | tr -d '"')
+        if [ -z "$identity" ]; then echo "The certificate is not a distribution certificate."; exit 1; fi
+
+        security cms -D -i "$RUNNER_TEMP/app.mobileprovision" > "$RUNNER_TEMP/profile.plist"
+        profile_name=$(/usr/libexec/PlistBuddy -c "Print :Name" "$RUNNER_TEMP/profile.plist")
+        profile_uuid=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$RUNNER_TEMP/profile.plist")
+        mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+        cp "$RUNNER_TEMP/app.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$profile_uuid.mobileprovision"
+
+        echo "CODESIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+        echo "PROVISIONING_PROFILE_NAME=$profile_name" >> "$GITHUB_ENV"
+
+    - name: Publish the signed .ipa
+      if: env.UPLOAD == 'true'
+      run: |
+        dotnet publish UdapEdAppMaui/UdapEdAppMaui.csproj \
+          -f net10.0-ios -c Release \
+          -p:RuntimeIdentifier=ios-arm64 \
+          -p:ArchiveOnBuild=true \
+          -p:CodesignKey="$CODESIGN_IDENTITY" \
+          -p:CodesignProvision="$PROVISIONING_PROFILE_NAME" \
+          -p:ApplicationDisplayVersion=$VERSION \
+          -p:ApplicationVersion=$BUILD_NUMBER \
+          -o "$RUNNER_TEMP/ipa"
+        ls -l "$RUNNER_TEMP/ipa"
+
+    - name: Upload to TestFlight
+      if: env.UPLOAD == 'true'
+      env:
+        ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+        ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+      run: |
+        if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_PRIVATE_KEY" ]; then
+          echo "The App Store Connect API key secrets are not set; see the top of this workflow."; exit 1
+        fi
+        mkdir -p "$HOME/.appstoreconnect/private_keys"
+        echo "$ASC_PRIVATE_KEY" > "$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
+        ipa=$(find "$RUNNER_TEMP/ipa" -name '*.ipa' | head -n1)
+        if [ -z "$ipa" ]; then echo "No .ipa was produced"; exit 1; fi
+        xcrun altool --upload-app --type ios --file "$ipa" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+
+    - name: Remove the signing material
+      if: always() && env.UPLOAD == 'true'
+      run: |
+        security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+        rm -f "$RUNNER_TEMP/dist.p12" "$RUNNER_TEMP/app.mobileprovision" "$HOME/.appstoreconnect/private_keys/"AuthKey_*.p8
