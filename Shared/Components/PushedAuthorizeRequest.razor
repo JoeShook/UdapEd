@@ -1,0 +1,73 @@
+@using Udap.Client.Messages
+@using UdapEd.Shared.Pages
+@* With PAR there is no "build the authorize request" step, so the request the browser sends is shown where it is run. *@
+@if (Host.UsePar)
+{
+    <MudPaper Class="udap-input mb-3" Elevation="3" data-testid="@($"{Host.TestPrefix}-par-authorize-request")">
+        <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 1)</MudText>
+        @if (string.IsNullOrEmpty(Host.AuthCodeRequestLink))
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">
+                Push the request in step @(Host.BuildStepNumber) to see the request the browser sends.
+            </MudAlert>
+        }
+        else
+        {
+            @if (Host.AuthorizeMethod == AuthorizeHttpMethod.Post)
+            {
+                <pre>POST /authorize HTTP/1.1</pre>
+                <pre>Host: @Endpoint</pre>
+                <pre>Content-Type: application/x-www-form-urlencoded</pre>
+                <pre>&nbsp;</pre>
+            }
+            else
+            {
+                <pre>GET /authorize?</pre>
+            }
+            @foreach (var parameter in Parameters)
+            {
+                <pre style="white-space: pre-wrap; word-break: break-all;">@parameter</pre>
+            }
+            @if (Host.AuthorizeMethod == AuthorizeHttpMethod.Get)
+            {
+                <pre>Host: @Endpoint</pre>
+            }
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-2">
+                This is all the browser carries: the client_id and the reference the push returned.
+                The request itself is already at the server.
+            </MudText>
+        }
+    </MudPaper>
+}
+
+@code {
+    [Parameter, EditorRequired] public AuthorizationCodePage Host { get; set; } = null!;
+
+    private string Endpoint
+    {
+        get
+        {
+            var queryIndex = Host.AuthCodeRequestLink.IndexOf('?');
+            return queryIndex < 0 ? Host.AuthCodeRequestLink : Host.AuthCodeRequestLink[..queryIndex];
+        }
+    }
+
+    // One parameter a line, each but the last ending in "&", as the classic request is shown.
+    private IEnumerable<string> Parameters
+    {
+        get
+        {
+            var queryIndex = Host.AuthCodeRequestLink.IndexOf('?');
+            if (queryIndex < 0)
+            {
+                yield break;
+            }
+
+            var parameters = Host.AuthCodeRequestLink[(queryIndex + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries);
+            for (var i = 0; i < parameters.Length; i++)
+            {
+                yield return i < parameters.Length - 1 ? parameters[i] + "&" : parameters[i];
+            }
+        }
+    }
+}
