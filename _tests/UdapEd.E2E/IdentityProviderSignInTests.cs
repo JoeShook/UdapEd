@@ -187,7 +187,7 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
                             $"request carried an identity token from {identity.RootElement.GetProperty("iss").GetString()} " +
                             $"issued to {AudienceOf(identity.RootElement)}. It signs the user in from the token only " +
                             "when that issuer is one of its trusted identity services, signing the user in is switched on, " +
-                            "and any audiences it restricts the issuer to include this one. The browser was sent to:\n{string.Join("\n", visited)}");
+                            $"and any audiences it restricts the issuer to include this one. The browser was sent to:\n{string.Join("\n", visited)}");
             }
 
             await ui.SignInWithTestAccountAsync();
