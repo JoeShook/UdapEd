@@ -9,6 +9,14 @@ Playwright tests that drive the UdapEd UI through real UDAP flows against the de
 | `TieredOAuthTests.Register_Sign_In_At_IdP_And_Get_Access_Token` | discovery → DCR for `authorization_code` with Tiered OAuth (`udap` + `openid`) → authorize naming `idp=https://idp1.securedcontrols.net` with PKCE → authorization server hands off to idp1 → sign in and allow consent at idp1, then at the authorization server → code exchange; the identity token must show `idp: TieredOAuth` and `amr: external` |
 | `AuthorizationCodeTests.Register_Sign_In_And_Get_Access_Token` | discovery → DCR for `authorization_code` (user scopes, B2B redirect) → authorize with PKCE → sign in with a test account and allow consent → code exchange |
 | `AuthorizationCodeTests.Register_Push_Sign_In_And_Get_Access_Token` | the same flow with a Pushed Authorization Request (RFC 9126): the authorization request is pushed to the PAR endpoint in the server's signed metadata, the browser carries only `client_id` and `request_uri` |
+| `IdentityProviderSignInTests.Sign_In_At_Identity_Provider_Push_Identity_Token_And_Get_Access_Token` | sign in at the identity provider from the Consumer page → push an authorization request whose client assertion carries the identity token (`udap-user-id-token`) → authorize → code exchange. Passes whether or not the data holder asks the user to sign in again |
+| `IdentityProviderSignInTests.Identity_Token_In_Pushed_Request_Signs_The_User_In_At_The_Data_Holder_Without_A_Second_Sign_In` | the same flow, and the data holder's sign-in page must not appear: the browser has no session there, so only the identity token can have signed the user in |
+
+The second of these needs the data holder's authorization server to trust the identity provider: the issuer
+(`https://idp1.securedcontrols.net`) is one of its trusted identity services. If the server also restricts that issuer
+to particular audiences, the client id of the UdapEd under test at the identity provider must be one of them; each
+UdapEd (deployed, local) is a different client there. When the test fails because the sign-in page appeared, its
+message names the token's issuer and audience.
 
 The tests are skipped unless `UDAPED_URL` is set, so `dotnet test UdapEd.sln` never touches the live servers by accident.
 
@@ -82,6 +90,7 @@ authorization server instead of creating another, so repeated runs do not accumu
 | `UDAPED_CODE_SAN` | `https://fhirlabs.net/udaped-e2e/authorization-code` | SAN for the authorization_code registration |
 | `UDAPED_TIERED_SAN` | `https://fhirlabs.net/udaped-e2e/tiered-oauth` | SAN for the Tiered OAuth registration |
 | `UDAPED_TIERED_IDP` | `https://idp1.securedcontrols.net` | OpenID Connect IdP named in the Tiered OAuth authorize request |
+| `UDAPED_DATA_HOLDER_SIGNS_IN` | `1` | `0` when the data holder does not sign the user in from the identity token: the test that requires it checks nothing |
 | `UDAPED_ZOOM` | `0.67` | zoom of the headed browser window |
 | `UDAPED_STRICT_HOOKS` | `0` | `1` uses only `data-testid` hooks, never the label fallbacks: proves a build carries every hook |
 | `UDAPED_E2E_CERT` | `%LOCALAPPDATA%\UdapEd.E2E\udaped-e2e-client.p12` | where the E2E certificate is kept |

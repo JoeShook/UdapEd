@@ -51,6 +51,13 @@ public static class E2ESettings
     /// <summary>OpenID Connect IdP the Tiered OAuth test names in its authorize request.</summary>
     public static string TieredIdP => Get("UDAPED_TIERED_IDP", "https://idp1.securedcontrols.net");
 
+    /// <summary>
+    /// The data holder's authorization server trusts the identity provider UdapEd signs in at, and signs the user
+    /// in from the identity token in a pushed authorization request. UDAPED_DATA_HOLDER_SIGNS_IN=0 for a server that
+    /// does not: the test that requires it then has nothing to check.
+    /// </summary>
+    public static bool DataHolderSignsInFromIdentityToken => Environment.GetEnvironmentVariable("UDAPED_DATA_HOLDER_SIGNS_IN") != "0";
+
     /// <summary>The E2E client certificate's SANs, one per flow, so no flow overwrites another's registration.</summary>
     public static IReadOnlyList<string> CertificateSans => [ClientCredentialsSan, AuthorizationCodeSan, TieredOAuthSan];
 
