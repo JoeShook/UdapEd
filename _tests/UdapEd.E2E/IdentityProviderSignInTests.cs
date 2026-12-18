@@ -134,6 +134,12 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
             Assert.Contains("code=", page.Url);
             output.WriteLine("Returned to UdapEd with an authorization code");
 
+            // The page reloaded on the way back and the identity provider sign-in was reported again. The pushed
+            // request is the record of what was sent, so it is still there (and the flow diagram still marks it done).
+            await ui.ByTestId("consumer-idp-signed-in").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+            await ui.ExpandAsync("consumer-step-par");
+            await ui.WaitForTextAsync("consumer-par-request-uri", requestUri.Trim());
+
             // Exchange the code for tokens.
             await ui.ExpandAsync("consumer-step-code-token-request");
             await backInUdapEd.ClickAsync();
