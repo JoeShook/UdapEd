@@ -27,127 +27,10 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
     public async Task Sign_In_At_Identity_Provider_Push_Identity_Token_And_Get_Access_Token()
     {
         var page = await browser.NewPageAsync();
-        var ui = new UdapEdPage(page);
 
         try
         {
-            // The identity providers are part of the host's configuration. A UdapEd without any (or one built
-            // before this flow existed) has nothing to drive.
-            var provider = await FirstIdentityProviderAsync(page);
-            if (provider == null)
-            {
-                output.WriteLine($"{E2ESettings.UdapEdUrl} lists no identity providers; nothing to test.");
-                return;
-            }
-
-            var certificate = await E2ECertificate.EnsureAsync(output.WriteLine);
-            await ui.DiscoverAsync();
-
-            // Registration: authorization_code with patient-level scopes, which selects the Consumer page as
-            // redirect URI. It shares the authorization_code flow's subject alt name; each test registers anew.
-            var clientId = await ui.RegisterAsync(certificate, "authorization_code", E2ESettings.AuthorizationCodeSan,
-                () => ui.SelectAsync(ui.ByTestId("registration-scope-level").First, "patient"));
-            output.WriteLine($"Registered client_id {clientId} for {E2ESettings.AuthorizationCodeSan}");
-
-            await ui.NavigateAsync("udapConsumer", "client-select");
-
-            // Sign in at the identity provider. The browser leaves UdapEd and comes back to the Consumer page.
-            await ui.ByTestId($"consumer-idp-sign-in-{provider}").First.ClickAsync();
-            await ui.SignInWithTestAccountAsync();
-            output.WriteLine("Signed in at the identity provider with a test account");
-
-            var signedIn = ui.ByTestId("consumer-idp-signed-in").First;
-            var allow = page.Locator("button[name='Input.Button' i][value='yes']");
-            await allow.Or(signedIn).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
-            if (await allow.IsVisibleAsync())
-            {
-                output.WriteLine("Allowing consent at the identity provider");
-                await allow.ClickAsync();
-            }
-
-            await signedIn.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
-            await Assertions.Expect(ui.ByTestId("consumer-idp-error")).ToHaveCountAsync(0);
-            output.WriteLine((await signedIn.InnerTextAsync()).Trim());
-
-            // Authorize with a pushed request.
-            await ui.ByTestId("client-select").First.WaitForAsync();
-            await ui.SelectAsync("client-select", clientId);
-
-            // Clicked in the DOM: the switch can lie under the app bar once the page has scrolled.
-            var parSwitch = ui.CheckBoxOf("authorize-par-switch");
-            await Assertions.Expect(parSwitch).ToBeEnabledAsync();
-            if (!await parSwitch.IsCheckedAsync())
-            {
-                await parSwitch.EvaluateAsync("e => e.click()");
-            }
-            await Assertions.Expect(parSwitch).ToBeCheckedAsync();
-
-            // With PAR one step builds the authorization request, signs for it and pushes it.
-            await ui.ExpandAsync("consumer-step-par");
-            await ui.CheckAsync(ui.CheckBoxOf("consumer-code-pkce"));
-            await ui.WaitForTextAsync("consumer-par-page-extensions", ExtensionName);
-            await ui.ByTestId("consumer-par-build").First.ClickAsync();
-            // The client assertion is signed by a server round trip.
-            await ui.WaitForTextAsync("consumer-par-request", "POST ");
-            await page.WaitForFunctionAsync(
-                "() => [...document.querySelectorAll(\"[data-testid='consumer-par-parameters'] input\")]" +
-                ".some(e => (e.value || '').includes('response_type=code'))",
-                null,
-                new PageWaitForFunctionOptions { Timeout = 60_000 });
-
-            // The signed client assertion carries the identity token the identity provider issued.
-            var assertion = await page.Locator("[data-testid='consumer-par-assertion'] .x5c-full").First.TextContentAsync();
-            Assert.False(string.IsNullOrWhiteSpace(assertion), "No client assertion in the pushed request.");
-            using var claims = JsonDocument.Parse(DecodePayload(assertion!));
-            var extension = claims.RootElement.GetProperty("extensions").GetProperty(ExtensionName);
-            Assert.Equal("1", extension.GetProperty("version").GetString());
-            var idToken = extension.GetProperty("id_token").GetString();
-            Assert.False(string.IsNullOrWhiteSpace(idToken), "The extension has no id_token.");
-
-            using var identity = JsonDocument.Parse(DecodePayload(idToken!));
-            Assert.False(string.IsNullOrWhiteSpace(identity.RootElement.GetProperty("sub").GetString()));
-            output.WriteLine($"The client assertion carries {ExtensionName} with an identity token from " +
-                             $"{identity.RootElement.GetProperty("iss").GetString()}");
-
-            await ui.ByTestId("consumer-par-push").First.ClickAsync();
-            var requestUri = await ui.WaitForTextAsync("consumer-par-request-uri", "urn:ietf:params:oauth:request_uri:");
-            output.WriteLine($"Pushed the authorization request; the server answered with {requestUri.Trim()}");
-
-            // Authorize with the pushed request: the data holder's sign-in and consent, then back with a code.
-            await ui.ExpandAsync("consumer-step-code-launch");
-            var launch = ui.ByTestId("consumer-code-launch").First;
-            await Assertions.Expect(launch).ToBeEnabledAsync();
-            await launch.ClickAsync();
-
-            await ui.SignInWithTestAccountAsync();
-            output.WriteLine("Signed in at the data holder's authorization server with a test account");
-
-            var backInUdapEd = ui.ByTestId("consumer-code-build-token-request").First;
-            await allow.Or(backInUdapEd).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
-            if (await allow.IsVisibleAsync())
-            {
-                output.WriteLine("Allowing consent at the data holder");
-                await allow.ClickAsync();
-            }
-
-            await backInUdapEd.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
-            Assert.Contains("code=", page.Url);
-            output.WriteLine("Returned to UdapEd with an authorization code");
-
-            // The page reloaded on the way back and the identity provider sign-in was reported again. The pushed
-            // request is the record of what was sent, so it is still there (and the flow diagram still marks it done).
-            await ui.ByTestId("consumer-idp-signed-in").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
-            await ui.ExpandAsync("consumer-step-par");
-            await ui.WaitForTextAsync("consumer-par-request-uri", requestUri.Trim());
-
-            // Exchange the code for tokens.
-            await ui.ExpandAsync("consumer-step-code-token-request");
-            await backInUdapEd.ClickAsync();
-            await ui.WaitForTextAsync("consumer-step-code-token-request", "client_assertion=ey");
-
-            var token = await ui.GetAccessTokenAsync("consumer");
-            Assert.Contains("access_token", token);
-            output.WriteLine("Received an access token after the pushed request that carried the identity token");
+            await PushIdentityTokenAndGetAccessTokenAsync(page, mustNotSignInAgain: false);
         }
         catch
         {
@@ -155,6 +38,200 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
             throw;
         }
     }
+
+    /// <summary>
+    /// The data holder's authorization server trusts the identity provider, so the identity token in the pushed
+    /// request signs the user in there: the user signs in once, at the identity provider, and is never shown the
+    /// data holder's sign-in page.
+    /// </summary>
+    [E2EFact]
+    public async Task Identity_Token_In_Pushed_Request_Signs_The_User_In_At_The_Data_Holder_Without_A_Second_Sign_In()
+    {
+        if (!E2ESettings.DataHolderSignsInFromIdentityToken)
+        {
+            output.WriteLine("UDAPED_DATA_HOLDER_SIGNS_IN=0: the data holder is not expected to sign the user in from the identity token.");
+            return;
+        }
+
+        var page = await browser.NewPageAsync();
+
+        try
+        {
+            await PushIdentityTokenAndGetAccessTokenAsync(page, mustNotSignInAgain: true);
+        }
+        catch
+        {
+            await BrowserFixture.SaveTraceAsync(page, nameof(Identity_Token_In_Pushed_Request_Signs_The_User_In_At_The_Data_Holder_Without_A_Second_Sign_In));
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Sign in at the identity provider, push an authorization request that carries the identity token, authorize
+    /// with it and get an access token. The browser starts with no session at the data holder. A data holder that
+    /// trusts the identity provider signs the user in from the token; any other shows its sign-in page, which
+    /// <paramref name="mustNotSignInAgain"/> turns into a failure.
+    /// </summary>
+    private async Task PushIdentityTokenAndGetAccessTokenAsync(IPage page, bool mustNotSignInAgain)
+    {
+        var ui = new UdapEdPage(page);
+
+        // The identity providers are part of the host's configuration. A UdapEd without any (or one built
+        // before this flow existed) has nothing to drive.
+        var provider = await FirstIdentityProviderAsync(page);
+        if (provider == null)
+        {
+            output.WriteLine($"{E2ESettings.UdapEdUrl} lists no identity providers; nothing to test.");
+            return;
+        }
+
+        var certificate = await E2ECertificate.EnsureAsync(output.WriteLine);
+        await ui.DiscoverAsync();
+
+        // Registration: authorization_code with patient-level scopes, which selects the Consumer page as
+        // redirect URI. It shares the authorization_code flow's subject alt name; each test registers anew.
+        var clientId = await ui.RegisterAsync(certificate, "authorization_code", E2ESettings.AuthorizationCodeSan,
+            () => ui.SelectAsync(ui.ByTestId("registration-scope-level").First, "patient"));
+        output.WriteLine($"Registered client_id {clientId} for {E2ESettings.AuthorizationCodeSan}");
+
+        await ui.NavigateAsync("udapConsumer", "client-select");
+
+        // Sign in at the identity provider. The browser leaves UdapEd and comes back to the Consumer page.
+        await ui.ByTestId($"consumer-idp-sign-in-{provider}").First.ClickAsync();
+        await ui.SignInWithTestAccountAsync();
+        output.WriteLine("Signed in at the identity provider with a test account");
+
+        var signedIn = ui.ByTestId("consumer-idp-signed-in").First;
+        var allow = page.Locator("button[name='Input.Button' i][value='yes']");
+        await allow.Or(signedIn).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
+        if (await allow.IsVisibleAsync())
+        {
+            output.WriteLine("Allowing consent at the identity provider");
+            await allow.ClickAsync();
+        }
+
+        await signedIn.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
+        await Assertions.Expect(ui.ByTestId("consumer-idp-error")).ToHaveCountAsync(0);
+        output.WriteLine((await signedIn.InnerTextAsync()).Trim());
+
+        // Authorize with a pushed request.
+        await ui.ByTestId("client-select").First.WaitForAsync();
+        await ui.SelectAsync("client-select", clientId);
+
+        // Clicked in the DOM: the switch can lie under the app bar once the page has scrolled.
+        var parSwitch = ui.CheckBoxOf("authorize-par-switch");
+        await Assertions.Expect(parSwitch).ToBeEnabledAsync();
+        if (!await parSwitch.IsCheckedAsync())
+        {
+            await parSwitch.EvaluateAsync("e => e.click()");
+        }
+        await Assertions.Expect(parSwitch).ToBeCheckedAsync();
+
+        // With PAR one step builds the authorization request, signs for it and pushes it.
+        await ui.ExpandAsync("consumer-step-par");
+        await ui.CheckAsync(ui.CheckBoxOf("consumer-code-pkce"));
+        await ui.WaitForTextAsync("consumer-par-page-extensions", ExtensionName);
+        await ui.ByTestId("consumer-par-build").First.ClickAsync();
+        // The client assertion is signed by a server round trip.
+        await ui.WaitForTextAsync("consumer-par-request", "POST ");
+        await page.WaitForFunctionAsync(
+            "() => [...document.querySelectorAll(\"[data-testid='consumer-par-parameters'] input\")]" +
+            ".some(e => (e.value || '').includes('response_type=code'))",
+            null,
+            new PageWaitForFunctionOptions { Timeout = 60_000 });
+
+        // The signed client assertion carries the identity token the identity provider issued.
+        var assertion = await page.Locator("[data-testid='consumer-par-assertion'] .x5c-full").First.TextContentAsync();
+        Assert.False(string.IsNullOrWhiteSpace(assertion), "No client assertion in the pushed request.");
+        using var claims = JsonDocument.Parse(DecodePayload(assertion!));
+        var extension = claims.RootElement.GetProperty("extensions").GetProperty(ExtensionName);
+        Assert.Equal("1", extension.GetProperty("version").GetString());
+        var idToken = extension.GetProperty("id_token").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(idToken), "The extension has no id_token.");
+
+        using var identity = JsonDocument.Parse(DecodePayload(idToken!));
+        Assert.False(string.IsNullOrWhiteSpace(identity.RootElement.GetProperty("sub").GetString()));
+        output.WriteLine($"The client assertion carries {ExtensionName} with an identity token from " +
+                         $"{identity.RootElement.GetProperty("iss").GetString()}");
+
+        await ui.ByTestId("consumer-par-push").First.ClickAsync();
+        var requestUri = await ui.WaitForTextAsync("consumer-par-request-uri", "urn:ietf:params:oauth:request_uri:");
+        output.WriteLine($"Pushed the authorization request; the server answered with {requestUri.Trim()}");
+
+        // Authorize with the pushed request. The pages the browser is sent to on the way are noted, without
+        // their query strings.
+        var visited = new List<string>();
+        page.Request += (_, request) =>
+        {
+            if (request.IsNavigationRequest && Uri.TryCreate(request.Url, UriKind.Absolute, out var url))
+            {
+                visited.Add(url.GetLeftPart(UriPartial.Path));
+            }
+        };
+
+        await ui.ExpandAsync("consumer-step-code-launch");
+        var launch = ui.ByTestId("consumer-code-launch").First;
+        await Assertions.Expect(launch).ToBeEnabledAsync();
+        await launch.ClickAsync();
+
+        // What comes next is the data holder's sign-in page, its consent page, or UdapEd with a code.
+        var signInPage = page.Locator("button.sc-account, [data-test-account='true']").First;
+        var backInUdapEd = ui.ByTestId("consumer-code-build-token-request").First;
+        await signInPage.Or(allow).Or(backInUdapEd).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
+
+        if (await signInPage.IsVisibleAsync())
+        {
+            if (mustNotSignInAgain)
+            {
+                Assert.Fail("The data holder's authorization server asked the user to sign in again, although the pushed " +
+                            $"request carried an identity token from {identity.RootElement.GetProperty("iss").GetString()} " +
+                            $"issued to {AudienceOf(identity.RootElement)}. It signs the user in from the token only " +
+                            "when that issuer is one of its trusted identity services and the audience is one it accepts " +
+                            $"for the issuer. The browser was sent to:\n{string.Join("\n", visited)}");
+            }
+
+            await ui.SignInWithTestAccountAsync();
+            output.WriteLine("Signed in at the data holder's authorization server with a test account");
+        }
+        else
+        {
+            output.WriteLine("The data holder signed the user in from the identity token: no second sign-in. " +
+                             $"The browser was sent to:\n{string.Join("\n", visited)}");
+        }
+
+        await allow.Or(backInUdapEd).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
+        if (await allow.IsVisibleAsync())
+        {
+            output.WriteLine("Allowing consent at the data holder");
+            await allow.ClickAsync();
+        }
+
+        await backInUdapEd.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
+        Assert.Contains("code=", page.Url);
+        output.WriteLine("Returned to UdapEd with an authorization code");
+
+        // The page reloaded on the way back and the identity provider sign-in was reported again. The pushed
+        // request is the record of what was sent, so it is still there (and the flow diagram still marks it done).
+        await ui.ByTestId("consumer-idp-signed-in").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+        await ui.ExpandAsync("consumer-step-par");
+        await ui.WaitForTextAsync("consumer-par-request-uri", requestUri.Trim());
+
+        // Exchange the code for tokens.
+        await ui.ExpandAsync("consumer-step-code-token-request");
+        await backInUdapEd.ClickAsync();
+        await ui.WaitForTextAsync("consumer-step-code-token-request", "client_assertion=ey");
+
+        var token = await ui.GetAccessTokenAsync("consumer");
+        Assert.Contains("access_token", token);
+        output.WriteLine("Received an access token after the pushed request that carried the identity token");
+    }
+
+    private static string AudienceOf(JsonElement identityToken) =>
+        identityToken.TryGetProperty("aud", out var audience)
+            ? audience.ValueKind == JsonValueKind.Array
+                ? string.Join(" ", audience.EnumerateArray().Select(a => a.GetString()))
+                : audience.GetString() ?? string.Empty
+            : string.Empty;
 
     /// <summary>
     /// The user builds the authorization request first and only then signs in at the identity provider. The
