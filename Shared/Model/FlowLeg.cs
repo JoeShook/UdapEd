@@ -14,7 +14,10 @@ public enum FlowLane
 {
     Browser = 0,
     Client = 1,
-    Server = 2
+    Server = 2,
+
+    /// <summary>An identity service the user signs in at first. Drawn between the client and the server, in flows that use one.</summary>
+    IdentityService = 3
 }
 
 public enum FlowChannel

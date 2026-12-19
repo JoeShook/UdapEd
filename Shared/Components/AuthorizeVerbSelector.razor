@@ -20,7 +20,7 @@
         <div class="d-flex align-center flex-wrap">
             <MudIcon Icon="@Icons.Material.Filled.Publish" Class="mr-2" Color="Color.Primary" />
             <MudText Typo="Typo.h6" Class="mr-8">Pushed Authorization Request (PAR)</MudText>
-            <MudSwitch T="bool" Value="Par" ValueChanged="OnParChanged" Color="Color.Primary"
+            <MudSwitch T="bool" Value="@(Par && !string.IsNullOrEmpty(ParEndpoint))" ValueChanged="OnParChanged" Color="Color.Primary"
                        Disabled="@string.IsNullOrEmpty(ParEndpoint)"
                        Label="Push the request first"
                        data-testid="authorize-par-switch" />

@@ -7,7 +7,7 @@
     steps complete. It starts collapsed: the title bar opens it. Pinned, it stays at the top of the page in a short
     form (arrows and titles only) while the steps scroll under it.
 *@
-<MudPaper Class="@($"udaped-flow pa-4 mb-2{(Pinned ? " is-pinned" : null)}")" Elevation="@(Pinned ? 6 : 2)" data-testid="@TestId"
+<MudPaper Class="@($"udaped-flow pa-4 mb-2{(Pinned ? " is-pinned" : null)}{(_lanes.Length == 4 ? " is-four-lanes" : null)}")" Elevation="@(Pinned ? 6 : 2)" data-testid="@TestId"
           data-flow-pinned="@(Pinned ? "true" : "false")">
     <div class="udaped-flow-bar d-flex align-center flex-wrap" role="button" tabindex="0"
          aria-expanded="@(_expanded ? "true" : "false")" data-testid="@ToggleTestId"
@@ -47,15 +47,12 @@
     <div class="udaped-flow-row udaped-flow-head">
         <div class="udaped-flow-num"></div>
         <div class="udaped-flow-track">
-            <div class="udaped-flow-lane" style="left:16.667%">
-                <MudIcon Icon="@Icons.Material.Outlined.Public" Size="Size.Small" /> Browser
-            </div>
-            <div class="udaped-flow-lane" style="left:50%">
-                <MudIcon Icon="@Icons.Material.Outlined.Terminal" Size="Size.Small" /> Client app
-            </div>
-            <div class="udaped-flow-lane" style="left:83.333%">
-                <MudIcon Icon="@Icons.Material.Outlined.Shield" Size="Size.Small" /> Authorization server
-            </div>
+            @foreach (var lane in _lanes)
+            {
+                <div class="udaped-flow-lane" style="@LaneStyle(lane)" data-flow-lane="@lane.ToString().ToLowerInvariant()">
+                    <MudIcon Icon="@LaneIcon(lane)" Size="Size.Small" /> @LaneName(lane)
+                </div>
+            }
         </div>
         <div class="udaped-flow-text"></div>
     </div>
@@ -172,6 +169,35 @@
 
     protected override void OnInitialized() => _expanded = InitiallyExpanded;
 
+    private static readonly FlowLane[] ThreeLanes = [FlowLane.Browser, FlowLane.Client, FlowLane.Server];
+    private static readonly FlowLane[] FourLanes = [FlowLane.Browser, FlowLane.Client, FlowLane.IdentityService, FlowLane.Server];
+
+    // The identity service has a lane only in a flow that talks to one.
+    private FlowLane[] _lanes = ThreeLanes;
+
+    protected override void OnParametersSet() =>
+        _lanes = Legs.Any(l => l.From == FlowLane.IdentityService || l.To == FlowLane.IdentityService || l.Via == FlowLane.IdentityService)
+            ? FourLanes
+            : ThreeLanes;
+
+    private static string LaneName(FlowLane lane) => lane switch
+    {
+        FlowLane.Browser => "Browser",
+        FlowLane.Client => "Client app",
+        FlowLane.IdentityService => "Identity service",
+        _ => "Authorization server"
+    };
+
+    private static string LaneIcon(FlowLane lane) => lane switch
+    {
+        FlowLane.Browser => Icons.Material.Outlined.Public,
+        FlowLane.Client => Icons.Material.Outlined.Terminal,
+        FlowLane.IdentityService => Icons.Material.Outlined.Badge,
+        _ => Icons.Material.Outlined.Shield
+    };
+
+    private string LaneStyle(FlowLane lane) => string.Create(CultureInfo.InvariantCulture, $"left:{Center(lane):0.###}%");
+
     private void Toggle() => _expanded = !_expanded;
 
     private void OnKeyDown(KeyboardEventArgs e)
@@ -183,12 +209,12 @@
     }
 
     // Lane centers, as a percentage of the track's width.
-    private static double Center(FlowLane lane) => 100.0 / 6 + (int)lane * (100.0 / 3);
+    private double Center(FlowLane lane) => (Array.IndexOf(_lanes, lane) + 0.5) * 100.0 / _lanes.Length;
 
-    private static string ArrowClass(FlowLane from, FlowLane to, bool both = false) =>
-        $"udaped-flow-arrow {(both ? "to-both" : (int)to > (int)from ? "to-right" : "to-left")}";
+    private string ArrowClass(FlowLane from, FlowLane to, bool both = false) =>
+        $"udaped-flow-arrow {(both ? "to-both" : Center(to) > Center(from) ? "to-right" : "to-left")}";
 
-    private static string ArrowStyle(FlowLane from, FlowLane to, int topPercent)
+    private string ArrowStyle(FlowLane from, FlowLane to, int topPercent)
     {
         var left = Math.Min(Center(from), Center(to));
         var width = Math.Abs(Center(from) - Center(to));

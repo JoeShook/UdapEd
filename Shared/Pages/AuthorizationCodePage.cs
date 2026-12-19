@@ -66,6 +66,9 @@ public abstract class AuthorizationCodePage : ComponentBase
     /// </summary>
     protected internal virtual IReadOnlyDictionary<string, string> ExtraParExtensions => NoExtensions;
 
+    /// <summary>The user's sign-in at an identity service, on a page that sends its identity token in the pushed request.</summary>
+    protected internal virtual IdentityProviderSignIn? IdentitySignIn => null;
+
     private static readonly Dictionary<string, string> NoExtensions = [];
 
     /// <summary>Authorize parameters beyond the common ones, as name=value. Tiered OAuth adds idp.</summary>
@@ -601,6 +604,9 @@ public abstract class AuthorizationCodePage : ComponentBase
                 : authorizeReady ? FlowStatus.Ready
                 : FlowStatus.Pending;
 
+            // The identity token travels only in a pushed request, so the identity service is drawn only with PAR.
+            var identity = UsePar && ExtraParExtensions.ContainsKey(UserIdTokenExtension.Name) ? IdentitySignIn : null;
+
             if (UsePar)
             {
                 var pushStatus = Par.Result switch
@@ -609,6 +615,28 @@ public abstract class AuthorizationCodePage : ComponentBase
                     { IsError: true } => FlowStatus.Error,
                     _ => Par.Request != null ? FlowStatus.Ready : FlowStatus.Pending
                 };
+
+                if (identity != null)
+                {
+                    legs.Add(new FlowLeg(FlowLane.Client, FlowLane.IdentityService, FlowChannel.Front,
+                        $"Sign in at {identity.DisplayName}",
+                        $"The user signs in once, at the identity service ({identity.Issuer}). This app is a client of that service, with its own client_id there.")
+                    {
+                        Via = FlowLane.Browser,
+                        ViaLabel = "redirect",
+                        Label = "sign in",
+                        Status = FlowStatus.Done,
+                        Step = "Sign-in panel above"
+                    });
+
+                    legs.Add(new FlowLeg(FlowLane.IdentityService, FlowLane.Client, FlowChannel.Back, "Identity token",
+                        "The identity service's signed statement of who the user is. Its aud is this app's client_id at the identity service.")
+                    {
+                        Label = "id_token",
+                        Carries = [new FlowItem("id_token", true, "Signed by the identity service")],
+                        Status = FlowStatus.Done
+                    });
+                }
 
                 var pushed = requestParameters.Select(p => new FlowItem(p, true)).ToList();
                 pushed.Add(new FlowItem("client_assertion", true, "The signed Authentication Token: it proves which client is asking"));
@@ -623,6 +651,17 @@ public abstract class AuthorizationCodePage : ComponentBase
                     Status = pushStatus,
                     Step = $"Panel {BuildStepNumber} below"
                 });
+
+                if (identity != null)
+                {
+                    legs.Add(new FlowLeg(FlowLane.Server, FlowLane.IdentityService, FlowChannel.Back, "Check the identity token",
+                        "Before it answers, the server checks the identity token: issued by an identity service it trusts, signed by a key that service publishes at its jwks_uri, and not expired. UdapEd cannot see this call, and a server may have the keys cached: the answer below is the result.")
+                    {
+                        Label = "GET signing keys",
+                        Carries = [new FlowItem("jwks", true, "The identity service's public signing keys")],
+                        Status = pushStatus == FlowStatus.Done ? FlowStatus.Done : FlowStatus.Pending
+                    });
+                }
 
                 var refused = Par.Result is { IsError: true };
 
@@ -666,8 +705,11 @@ public abstract class AuthorizationCodePage : ComponentBase
                 });
             }
 
-            legs.Add(new FlowLeg(FlowLane.Browser, FlowLane.Server, FlowChannel.User, "Login and consent",
-                "The user signs in at the authorization server and approves the request.")
+            legs.Add(new FlowLeg(FlowLane.Browser, FlowLane.Server, FlowChannel.User,
+                identity != null ? "Consent, with no login" : "Login and consent",
+                identity != null
+                    ? "A server that accepted the identity token knows who the user is, so it skips its login page and asks only for approval. One that could not match the user to its own records still asks them to sign in."
+                    : "The user signs in at the authorization server and approves the request.")
             {
                 Status = hasCode ? FlowStatus.Done : FlowStatus.Pending
             });
