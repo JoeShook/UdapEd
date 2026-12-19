@@ -797,9 +797,36 @@ textarea.pre {
     background-position: 16.667% 0, 50% 0, 83.333% 0;
 }
 
-.udaped-flow-head .udaped-flow-track {
+/* With an identity service there are four. */
+.udaped-flow.is-four-lanes .udaped-flow-track {
+    background-image:
+        linear-gradient(var(--udaped-rule), var(--udaped-rule)),
+        linear-gradient(var(--udaped-rule), var(--udaped-rule)),
+        linear-gradient(var(--udaped-rule), var(--udaped-rule)),
+        linear-gradient(var(--udaped-rule), var(--udaped-rule));
+    background-position: 12.5% 0, 37.5% 0, 62.5% 0, 87.5% 0;
+}
+
+.udaped-flow-head .udaped-flow-track,
+.udaped-flow.is-four-lanes .udaped-flow-head .udaped-flow-track {
     min-height: 34px;
     background-image: none;
+}
+
+/* Four names do not fit on one line each: they wrap, without their icons. */
+.udaped-flow.is-four-lanes .udaped-flow-head .udaped-flow-track {
+    min-height: 44px;
+}
+
+.udaped-flow.is-four-lanes .udaped-flow-lane {
+    white-space: normal;
+    text-align: center;
+    line-height: 1.15;
+    max-width: 24%;
+}
+
+.udaped-flow.is-four-lanes .udaped-flow-lane .mud-icon-root {
+    display: none;
 }
 
 .udaped-flow-lane {
@@ -998,6 +1025,20 @@ textarea.pre {
 
 .udaped-flow.is-pinned .udaped-flow-track.is-two {
     min-height: 58px;
+}
+
+/* Four lanes have more rows, so each is shorter. */
+.udaped-flow.is-pinned.is-four-lanes .udaped-flow-track {
+    min-height: 26px;
+}
+
+.udaped-flow.is-pinned.is-four-lanes .udaped-flow-track.is-two {
+    min-height: 50px;
+}
+
+.udaped-flow.is-pinned.is-four-lanes .udaped-flow-text {
+    padding-top: 1px;
+    padding-bottom: 1px;
 }
 
 .udaped-flow.is-pinned .udaped-flow-text {

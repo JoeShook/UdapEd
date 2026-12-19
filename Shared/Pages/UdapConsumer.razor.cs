@@ -39,6 +39,8 @@ public partial class UdapConsumer
 
     protected internal override IReadOnlyDictionary<string, string> ExtraParExtensions => _identityExtensions;
 
+    protected internal override IdentityProviderSignIn? IdentitySignIn => _identitySignIn;
+
     private async Task OnIdentitySignInChanged(IdentityProviderSignIn? signIn)
     {
         _identitySignIn = signIn;
