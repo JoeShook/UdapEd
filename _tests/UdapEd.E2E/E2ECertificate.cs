@@ -22,7 +22,7 @@ public static class E2ECertificate
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
     /// <summary>
-    /// Returns the certificate file, issuing a new one when it is missing, expires within 30 days,
+    /// Returns the certificate file, issuing a new one when it is missing, expires within a day,
     /// or does not carry the configured SANs.
     /// </summary>
     public static async Task<string> EnsureAsync(Action<string> log)
@@ -42,7 +42,7 @@ public static class E2ECertificate
             var query = string.Join("&", E2ESettings.CertificateSans.Select(san => $"subjAltNames={Uri.EscapeDataString(san)}"));
             // The endpoint returns the zip as base64 text.
             var base64Zip = (await http.GetStringAsync(
-                $"{E2ESettings.CertificateIssuerUrl}/Infrastructure/BuildMyTestCertificatePackage?{query}")).Trim().Trim('"');
+                $"{E2ESettings.CertificateIssuerUrl}/Infrastructure/BuildMyTestCertificatePackage?{query}&validityDays=30")).Trim().Trim('"');
 
             using var zip = new ZipArchive(new MemoryStream(Convert.FromBase64String(base64Zip)));
             var entry = zip.GetEntry("fhirlabs_client_rsa.p12")
@@ -81,7 +81,7 @@ public static class E2ECertificate
             using var certificate = X509CertificateLoader.LoadPkcs12FromFile(path, E2ESettings.CertificatePassword);
             var sans = UriSubjectAltNames(certificate);
 
-            return certificate.NotAfter > DateTime.Now.AddDays(30)
+            return certificate.NotAfter > DateTime.Now.AddDays(1)
                    && E2ESettings.CertificateSans.All(san => sans.Contains(san));
         }
         catch

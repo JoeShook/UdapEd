@@ -14,6 +14,7 @@ using MudBlazor;
 using UdapEd.Shared.Components;
 using UdapEd.Shared.Model;
 using UdapEd.Shared.Services;
+using UdapEd.Shared.Services.x509;
 
 namespace UdapEd.Shared.Pages;
 
@@ -98,9 +99,12 @@ public partial class Index
         StateHasChanged();
     }
 
+    private int _validityDays = CertificateValidity.DefaultDays;
+    private int _tefcaValidityDays = CertificateValidity.DefaultDays;
+
     private async Task BuildMyTestCertificatePackage()
     {
-        byte[] zipFile = await Infrastructure.BuildMyTestCertificatePackage(SubjectAltNames);
+        byte[] zipFile = await Infrastructure.BuildMyTestCertificatePackage(SubjectAltNames, _validityDays);
 
         // Delegate saving to a platform-specific service
         await FileSaveService.SaveAsync("UdapEdCertificatePack.zip", zipFile, "application/zip");
@@ -152,7 +156,7 @@ public partial class Index
             ? TefcaClientSans
             : TefcaServerSans;
 
-        byte[] zipFile = await Infrastructure.BuildTefcaTestCertificatePackage(sans);
+        byte[] zipFile = await Infrastructure.BuildTefcaTestCertificatePackage(sans, _tefcaValidityDays);
         var filename = _tefcaCertType == "client"
             ? "TefcaMockClientCertificatePack.zip"
             : "TefcaMockServerCertificatePack.zip";

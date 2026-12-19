@@ -8,6 +8,7 @@
 #endregion
 
 using System.Net.Http.Json;
+using UdapEd.Shared.Services.x509;
 using Microsoft.Extensions.Logging;
 using Udap.Common.Certificates;
 using UdapEd.Shared.Model;
@@ -41,10 +42,10 @@ public class Infrastructure : IInfrastructure
         return Task.FromResult("0.0.0.0");
     }
 
-    public async Task<byte[]> BuildMyTestCertificatePackage(List<string> subjAltNames)
+    public async Task<byte[]> BuildMyTestCertificatePackage(List<string> subjAltNames, int validityDays = CertificateValidity.DefaultDays)
     {
         var queryString = string.Join("&", subjAltNames.Select(name => $"subjAltNames={Uri.EscapeDataString(name)}"));
-        var response = await _httpClient.GetAsync($"Infrastructure/BuildMyTestCertificatePackage?{queryString}");
+        var response = await _httpClient.GetAsync($"Infrastructure/BuildMyTestCertificatePackage?{queryString}&validityDays={validityDays}");
 
         if (response.IsSuccessStatusCode)
         {
@@ -55,10 +56,10 @@ public class Infrastructure : IInfrastructure
         return new byte[] { };
     }
 
-    public async Task<byte[]> BuildTefcaTestCertificatePackage(List<string> subjAltNames)
+    public async Task<byte[]> BuildTefcaTestCertificatePackage(List<string> subjAltNames, int validityDays = CertificateValidity.DefaultDays)
     {
         var queryString = string.Join("&", subjAltNames.Select(name => $"subjAltNames={Uri.EscapeDataString(name)}"));
-        var response = await _httpClient.GetAsync($"Infrastructure/BuildTefcaTestCertificatePackage?{queryString}");
+        var response = await _httpClient.GetAsync($"Infrastructure/BuildTefcaTestCertificatePackage?{queryString}&validityDays={validityDays}");
 
         if (response.IsSuccessStatusCode)
         {
@@ -77,7 +78,7 @@ public class Infrastructure : IInfrastructure
     /// <param name="subjAltNames"></param>
     /// <returns></returns>
     /// <exception cref="NotImplementedException"></exception>
-    public Task<byte[]> JitFhirlabsCommunityCertificate(List<string> subjAltNames, string password)
+    public Task<byte[]> JitFhirlabsCommunityCertificate(List<string> subjAltNames, string password, int validityDays = CertificateValidity.DefaultDays)
     {
         throw new NotImplementedException();
     }

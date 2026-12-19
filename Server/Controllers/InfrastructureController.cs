@@ -8,6 +8,7 @@
 #endregion
 
 using System.Security.Cryptography.X509Certificates;
+using UdapEd.Shared.Services.x509;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -31,12 +32,28 @@ public class InfrastructureController : Controller
         _logger = logger;
     }
 
-    [HttpGet("BuildMyTestCertificatePackage")]
-    public async Task<IActionResult> BuildMyTestCertificatePackage(List<string> subjAltNames, CancellationToken token)
+    // A request that names no length gets the default; one that names a length that is not offered is refused.
+    private bool TryValidity(int? requested, out int days, out IActionResult? refusal)
     {
+        days = requested ?? CertificateValidity.DefaultDays;
+        refusal = CertificateValidity.IsAllowed(days)
+            ? null
+            : BadRequest($"validityDays must be one of {string.Join(", ", CertificateValidity.AllowedDays)}.");
+
+        return refusal == null;
+    }
+
+    [HttpGet("BuildMyTestCertificatePackage")]
+    public async Task<IActionResult> BuildMyTestCertificatePackage(List<string> subjAltNames, int? validityDays, CancellationToken token)
+    {
+        if (!TryValidity(validityDays, out var days, out var refusal))
+        {
+            return refusal!;
+        }
+
         try
         {
-            var zip = await _infrastructure.BuildMyTestCertificatePackage(subjAltNames);
+            var zip = await _infrastructure.BuildMyTestCertificatePackage(subjAltNames, days);
             var base64String = Convert.ToBase64String(zip);
 
             return Ok(base64String);
@@ -49,11 +66,16 @@ public class InfrastructureController : Controller
     }
 
     [HttpGet("BuildTefcaTestCertificatePackage")]
-    public async Task<IActionResult> BuildTefcaTestCertificatePackage(List<string> subjAltNames, CancellationToken token)
+    public async Task<IActionResult> BuildTefcaTestCertificatePackage(List<string> subjAltNames, int? validityDays, CancellationToken token)
     {
+        if (!TryValidity(validityDays, out var days, out var refusal))
+        {
+            return refusal!;
+        }
+
         try
         {
-            var zip = await _infrastructure.BuildTefcaTestCertificatePackage(subjAltNames);
+            var zip = await _infrastructure.BuildTefcaTestCertificatePackage(subjAltNames, days);
             var base64String = Convert.ToBase64String(zip);
 
             return Ok(base64String);
@@ -66,11 +88,16 @@ public class InfrastructureController : Controller
     }
 
     [HttpGet("JitFhirlabsCommunityCertificate")]
-    public async Task<IActionResult> JitFhirlabsCommunityCertificate(List<string> subjAltNames, string password, CancellationToken token)
+    public async Task<IActionResult> JitFhirlabsCommunityCertificate(List<string> subjAltNames, string password, int? validityDays, CancellationToken token)
     {
+        if (!TryValidity(validityDays, out var days, out var refusal))
+        {
+            return refusal!;
+        }
+
         try
         {
-            var clientCertBytes = await _infrastructure.JitFhirlabsCommunityCertificate(subjAltNames, password);
+            var clientCertBytes = await _infrastructure.JitFhirlabsCommunityCertificate(subjAltNames, password, days);
             var base64String = Convert.ToBase64String(clientCertBytes);
 
             return Ok(base64String);

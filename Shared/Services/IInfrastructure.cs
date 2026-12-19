@@ -11,6 +11,8 @@ using Org.BouncyCastle.X509;
 using System.Security.Cryptography.X509Certificates;
 using UdapEd.Shared.Model;
 
+using UdapEd.Shared.Services.x509;
+
 namespace UdapEd.Shared.Services;
 public interface IInfrastructure
 {
@@ -27,15 +29,15 @@ public interface IInfrastructure
     /// </summary>
     /// <param name="subjAltNames"></param>
     /// <returns></returns>
-    Task<byte[]> BuildMyTestCertificatePackage(List<string> subjAltNames);
+    Task<byte[]> BuildMyTestCertificatePackage(List<string> subjAltNames, int validityDays = CertificateValidity.DefaultDays);
 
     /// <summary>
     /// Package up a zip file containing an RSA certificate
     /// for use in the TEFCA community.
     /// </summary>
-    Task<byte[]> BuildTefcaTestCertificatePackage(List<string> subjAltNames);
+    Task<byte[]> BuildTefcaTestCertificatePackage(List<string> subjAltNames, int validityDays = CertificateValidity.DefaultDays);
 
-    Task<byte[]> JitFhirlabsCommunityCertificate(List<string> subjAltNames, string password);
+    Task<byte[]> JitFhirlabsCommunityCertificate(List<string> subjAltNames, string password, int validityDays = CertificateValidity.DefaultDays);
 
     Task<CertificateViewModel?> GetX509ViewModel(string url);
 
