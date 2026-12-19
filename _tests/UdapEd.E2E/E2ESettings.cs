@@ -49,7 +49,7 @@ public static class E2ESettings
     public static string TieredOAuthSan => Get("UDAPED_TIERED_SAN", "https://fhirlabs.net/udaped-e2e/tiered-oauth");
 
     /// <summary>OpenID Connect IdP the Tiered OAuth test names in its authorize request.</summary>
-    public static string TieredIdP => Get("UDAPED_TIERED_IDP", "https://idp1.securedcontrols.net");
+    public static string TieredIdP => Get("UDAPED_TIERED_IDP", "https://kappi.securedcontrols.net");
 
     /// <summary>
     /// The data holder's authorization server trusts the identity provider UdapEd signs in at, and signs the user

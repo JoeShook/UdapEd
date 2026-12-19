@@ -12,7 +12,7 @@
   ],
   "IdPBaseUrls": [
     "https://udap.zimt.work/oauth2/aus5wvee13EWm169M1d7",
-    "https://idp1.securedcontrols.net",
+    "https://kappi.securedcontrols.net",
     "https://stage.healthtogo.me:8181/fhir/r4/idp"
   ]
 }
