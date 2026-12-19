@@ -1,5 +1,6 @@
 ﻿@page "/"
 
+@using UdapEd.Shared.Services.x509
 @inject IInfrastructure Infrastructure
 @inject IDiscoveryService DiscoveryService
 
@@ -245,6 +246,15 @@
                             <MudTextField @bind-Value="subjectAltName" Variant="Variant.Outlined"/>
                             <MudButton OnClick="@(() => AddSubjectAltName())" Color="Color.Error">Add Subject Alt Name</MudButton>
 
+                            <MudText Typo="Typo.body2" Class="mt-3">Valid for</MudText>
+                            <MudRadioGroup T="int" @bind-Value="_validityDays" data-testid="certificate-validity">
+                                @foreach (var days in CertificateValidity.AllowedDays)
+                                {
+                                    <MudRadio T="int" Value="@days" Color="Color.Primary" Dense="true" data-testid="@($"certificate-validity-{days}")">@CertificateValidity.Label(days)</MudRadio>
+                                }
+                            </MudRadioGroup>
+                            <MudText Typo="Typo.caption">Test certificates are short-lived, so a key that leaks stops working on its own. Issue a new one when it expires.</MudText>
+
                             <MudFab HtmlTag="label"
                                     Class="ma-2"
                                     Size="Size.Small"
@@ -272,6 +282,15 @@
                                 <MudRadio Value="@("client")" Color="Color.Primary">Client Certificate</MudRadio>
                                 <MudRadio Value="@("server")" Color="Color.Primary">Server Certificate</MudRadio>
                             </MudRadioGroup>
+
+                            <MudText Typo="Typo.body2" Class="mt-3">Valid for</MudText>
+                            <MudRadioGroup T="int" @bind-Value="_tefcaValidityDays" data-testid="tefca-certificate-validity">
+                                @foreach (var days in CertificateValidity.AllowedDays)
+                                {
+                                    <MudRadio T="int" Value="@days" Color="Color.Primary" Dense="true" data-testid="@($"tefca-certificate-validity-{days}")">@CertificateValidity.Label(days)</MudRadio>
+                                }
+                            </MudRadioGroup>
+                            <MudText Typo="Typo.caption">Test certificates are short-lived, so a key that leaks stops working on its own. Issue a new one when it expires.</MudText>
 
                             @if (_tefcaCertType == "server")
                             {

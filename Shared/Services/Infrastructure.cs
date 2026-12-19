@@ -44,8 +44,10 @@ public class Infrastructure : IInfrastructure
        return Task.FromResult("0.0.0.0");
     }
 
-    public async Task<byte[]> BuildMyTestCertificatePackage(List<string> subjAltNames)
+    public async Task<byte[]> BuildMyTestCertificatePackage(List<string> subjAltNames, int validityDays = CertificateValidity.DefaultDays)
     {
+        var notAfter = CertificateValidity.NotAfter(validityDays);
+
         if (!subjAltNames.Any())
         {
             return [];
@@ -75,7 +77,8 @@ public class Infrastructure : IInfrastructure
             distinguishedName,
             subjAltNames,
             "http://crl.fhircerts.net/crl/surefhirlabsIntermediateCrl.crl",
-            "http://crl.fhircerts.net/certs/intermediates/SureFhirLabs_Intermediate.cer"
+            "http://crl.fhircerts.net/certs/intermediates/SureFhirLabs_Intermediate.cer",
+            notAfter: notAfter
         );
 
         var ecdsaCertificate = certTooling.BuildClientCertificateECDSA(
@@ -85,7 +88,8 @@ public class Infrastructure : IInfrastructure
             distinguishedName,
             subjAltNames,
             "http://crl.fhircerts.net/crl/surefhirlabsIntermediateCrl.crl",
-            "http://crl.fhircerts.net/certs/intermediates/SureFhirLabs_Intermediate.cer"
+            "http://crl.fhircerts.net/certs/intermediates/SureFhirLabs_Intermediate.cer",
+            notAfter: notAfter
         );
 
 
@@ -113,8 +117,10 @@ public class Infrastructure : IInfrastructure
         return memoryStream.ToArray();
     }
 
-    public async Task<byte[]> BuildTefcaTestCertificatePackage(List<string> subjAltNames)
+    public async Task<byte[]> BuildTefcaTestCertificatePackage(List<string> subjAltNames, int validityDays = CertificateValidity.DefaultDays)
     {
+        var notAfter = CertificateValidity.NotAfter(validityDays);
+
         if (!subjAltNames.Any())
         {
             return [];
@@ -144,7 +150,8 @@ public class Infrastructure : IInfrastructure
             distinguishedName,
             subjAltNames,
             "http://crl.fhircerts.net/crl/TefcaTestIntermediateCrl.crl",
-            "http://crl.fhircerts.net/certs/intermediates/TEFCA_Test_Intermediate.cer"
+            "http://crl.fhircerts.net/certs/intermediates/TEFCA_Test_Intermediate.cer",
+            notAfter: notAfter
         );
 
         using var memoryStream = new MemoryStream();
@@ -161,8 +168,10 @@ public class Infrastructure : IInfrastructure
         return memoryStream.ToArray();
     }
 
-    public async Task<byte[]> JitFhirlabsCommunityCertificate(List<string> subjAltNames, string password)
+    public async Task<byte[]> JitFhirlabsCommunityCertificate(List<string> subjAltNames, string password, int validityDays = CertificateValidity.DefaultDays)
     {
+        var notAfter = CertificateValidity.NotAfter(validityDays);
+
         var (caData, intermediateData) = await GetSigningCertificates();
 
         using var rootCa = X509CertificateLoader.LoadPkcs12(caData, "udap-test");
@@ -187,7 +196,8 @@ public class Infrastructure : IInfrastructure
             distinguishedName,
             subjAltNames,
             "http://crl.fhircerts.net/crl/surefhirlabsIntermediateCrl.crl",
-            "http://crl.fhircerts.net/certs/intermediates/SureFhirLabs_Intermediate.cer"
+            "http://crl.fhircerts.net/certs/intermediates/SureFhirLabs_Intermediate.cer",
+            notAfter: notAfter
         );
 
         return rsaCertificate;
