@@ -306,6 +306,13 @@
                                   {
                                       <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined" Icon="@Icons.Material.Outlined.CheckCircle">Redirect received</MudChip>
                                       <pre>@AppState.AccessCodeRequestResult?.RedirectUrl</pre>
+                                      @if (RedirectReading is { } reading)
+                                      {
+                                          <MudAlert Dense="true" Class="my-2" data-testid="authorize-redirect-reading"
+                                                    Severity="@(reading.Kind switch { AuthorizeRedirectKind.IdentityTokenSignIn or AuthorizeRedirectKind.BackToClient => Severity.Success, AuthorizeRedirectKind.Error => Severity.Error, AuthorizeRedirectKind.LoginPage when reading.Detail.Contains("did not") => Severity.Warning, _ => Severity.Info })">
+                                              @reading.Detail
+                                          </MudAlert>
+                                      }
                                   }
                                   @if (AppState.AccessCodeRequestResult?.IsError == true &&
                                        AppState.AccessCodeRequestResult.Message != null)
@@ -531,7 +538,7 @@
                               }
                               else
                               {
-                                  <pre data-testid="b2b-access-token">@AccessToken</pre>
+                                  <pre data-testid="b2b-access-token"><CollapsedJson Text="@AccessToken" /></pre>
                                   <ResponseHeadersTable Headers="@AppState.AccessTokens?.Headers" />
                               }
                           </MudPaper>

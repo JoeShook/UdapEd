@@ -887,23 +887,20 @@ textarea.pre {
 }
 
 /* Arrowheads. */
-.udaped-flow-arrow::after,
-.udaped-flow-arrow.to-both::before {
+.udaped-flow-arrow::after {
     content: "";
     position: absolute;
     top: -6px;
     border: 5px solid transparent;
 }
 
-.udaped-flow-arrow.to-right::after,
-.udaped-flow-arrow.to-both::after {
+.udaped-flow-arrow.to-right::after {
     right: -1px;
     border-right-width: 0;
     border-left: 8px solid var(--flow-color);
 }
 
-.udaped-flow-arrow.to-left::after,
-.udaped-flow-arrow.to-both::before {
+.udaped-flow-arrow.to-left::after {
     left: -1px;
     border-left-width: 0;
     border-right: 8px solid var(--flow-color);

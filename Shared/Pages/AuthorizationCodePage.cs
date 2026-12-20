@@ -148,6 +148,12 @@ public abstract class AuthorizationCodePage : ComponentBase
 
     protected internal string? TokenEndpoint => AppState.MetadataVerificationModel?.UdapServerMetaData?.TokenEndpoint;
 
+    /// <summary>What the captured redirect from the authorization endpoint says the server decided, when there is one.</summary>
+    protected internal AuthorizeRedirectReading? RedirectReading => AuthorizeRedirectReading.Read(
+        AppState.AccessCodeRequestResult?.RedirectUrl,
+        AuthorizeEndpoint,
+        UsePar && ExtraParExtensions.ContainsKey(UserIdTokenExtension.Name) && IdentitySignIn != null);
+
     protected internal string? AuthorizeEndpoint => AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint;
 
     protected internal string ParAudience => string.IsNullOrEmpty(Par.Audience) ? ParEndpoint ?? string.Empty : Par.Audience;
@@ -607,6 +613,9 @@ public abstract class AuthorizationCodePage : ComponentBase
             // The identity token travels only in a pushed request, so the identity service is drawn only with PAR.
             var identity = UsePar && ExtraParExtensions.ContainsKey(UserIdTokenExtension.Name) ? IdentitySignIn : null;
 
+            // What the authorization endpoint answered when the panel above the launch fetched it without following the redirect.
+            var redirectReading = RedirectReading;
+
             if (UsePar)
             {
                 var pushStatus = Par.Result switch
@@ -712,15 +721,29 @@ public abstract class AuthorizationCodePage : ComponentBase
                 {
                     Label = "session, then 302 to consent",
                     Carries = [new FlowItem("session cookie", false, "Set by the authorization server: the user is signed in there without typing a password")],
-                    Status = hasCode ? FlowStatus.Done : FlowStatus.Pending
+                    Status = redirectReading?.Kind == AuthorizeRedirectKind.LoginPage ? FlowStatus.Error
+                        : hasCode ? FlowStatus.Done
+                        : FlowStatus.Pending,
+                    Result = redirectReading is { Kind: AuthorizeRedirectKind.IdentityTokenSignIn or AuthorizeRedirectKind.LoginPage }
+                        ? $"Seen in panel {launchStep - 1}: {redirectReading.Summary}"
+                        : null
                 });
             }
 
-            legs.Add(new FlowLeg(FlowLane.Browser, FlowLane.Server, FlowChannel.User,
-                identity != null ? "Consent" : "Login and consent",
+            legs.Add(new FlowLeg(FlowLane.Server, FlowLane.Browser, FlowChannel.User,
+                identity != null ? "Consent page" : "Login and consent pages",
                 identity != null
-                    ? "The user approves what the app may access. They were not asked to sign in again."
-                    : "The user signs in at the authorization server and approves the request.")
+                    ? "The server shows the user what the app is asking for. They were not asked to sign in again."
+                    : "The server asks the user to sign in, then shows them what the app is asking for.")
+            {
+                Status = hasCode ? FlowStatus.Done : FlowStatus.Pending
+            });
+
+            legs.Add(new FlowLeg(FlowLane.Browser, FlowLane.Server, FlowChannel.User,
+                identity != null ? "Allow" : "Sign in and allow",
+                identity != null
+                    ? "The user approves what the app may access."
+                    : "The user signs in at the authorization server and approves what the app may access.")
             {
                 Status = hasCode ? FlowStatus.Done : FlowStatus.Pending
             });

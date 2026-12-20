@@ -92,7 +92,7 @@
                 }
                 else
                 {
-                    <div class="@ArrowClass(leg.From, leg.To, leg.Channel == FlowChannel.User)" style="@ArrowStyle(leg.From, leg.To, 55)">
+                    <div class="@ArrowClass(leg.From, leg.To)" style="@ArrowStyle(leg.From, leg.To, 55)">
                         <span class="udaped-flow-arrow-label">@(leg.Label ?? leg.Title)</span>
                     </div>
                 }
@@ -211,8 +211,8 @@
     // Lane centers, as a percentage of the track's width.
     private double Center(FlowLane lane) => (Array.IndexOf(_lanes, lane) + 0.5) * 100.0 / _lanes.Length;
 
-    private string ArrowClass(FlowLane from, FlowLane to, bool both = false) =>
-        $"udaped-flow-arrow {(both ? "to-both" : Center(to) > Center(from) ? "to-right" : "to-left")}";
+    private string ArrowClass(FlowLane from, FlowLane to) =>
+        $"udaped-flow-arrow {(Center(to) > Center(from) ? "to-right" : "to-left")}";
 
     private string ArrowStyle(FlowLane from, FlowLane to, int topPercent)
     {
