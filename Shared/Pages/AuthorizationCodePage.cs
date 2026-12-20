@@ -705,10 +705,21 @@ public abstract class AuthorizationCodePage : ComponentBase
                 });
             }
 
+            if (identity != null)
+            {
+                legs.Add(new FlowLeg(FlowLane.Server, FlowLane.Browser, FlowChannel.Front, "Signed in from the identity token",
+                    "The server finds the identity it verified with the pushed request, starts a session for that user without showing its login page, and redirects the browser to its consent page. One that could not match the user to its own records shows its login page instead.")
+                {
+                    Label = "session, then 302 to consent",
+                    Carries = [new FlowItem("session cookie", false, "Set by the authorization server: the user is signed in there without typing a password")],
+                    Status = hasCode ? FlowStatus.Done : FlowStatus.Pending
+                });
+            }
+
             legs.Add(new FlowLeg(FlowLane.Browser, FlowLane.Server, FlowChannel.User,
-                identity != null ? "Consent, with no login" : "Login and consent",
+                identity != null ? "Consent" : "Login and consent",
                 identity != null
-                    ? "A server that accepted the identity token knows who the user is, so it skips its login page and asks only for approval. One that could not match the user to its own records still asks them to sign in."
+                    ? "The user approves what the app may access. They were not asked to sign in again."
                     : "The user signs in at the authorization server and approves the request.")
             {
                 Status = hasCode ? FlowStatus.Done : FlowStatus.Pending
