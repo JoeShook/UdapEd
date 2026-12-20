@@ -1112,6 +1112,8 @@ textarea.pre {
 
 .udaped-learn-chapter {
     display: flex;
+    justify-content: flex-start;
+    align-items: baseline;
     gap: 10px;
     width: 100%;
     padding: 6px 8px;
@@ -1131,6 +1133,7 @@ textarea.pre {
 
 .udaped-learn-time {
     flex: 0 0 44px;
+    text-align: right;
     font-family: monospace;
     color: var(--mud-palette-primary);
 }
