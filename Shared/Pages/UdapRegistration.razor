@@ -199,37 +199,7 @@
                     <MudCardActions Class="border-solid mud-border-primary">
                         <MudGrid Spacing="2" Justify="Justify.FlexStart" align-start>
 
-                            <MudItem>
-                                <MudButton Color="Color.Primary"
-                                           ButtonType="ButtonType.Button"
-                                           Variant="Variant.Filled"
-                                           Disabled="@(!AppState.CertificateLoaded)"
-                                           OnClick="BuildRawSoftwareStatement"
-                                           data-testid="registration-build">Build Register</MudButton>
-                            </MudItem>
-
-                            <MudItem>
-                                <MudTooltip Placement="Placement.Bottom" Delay="1000">
-                                    <ChildContent>
-                                        <MudButton Color="Color.Primary"
-                                                   ButtonType="ButtonType.Button"
-                                                   Variant="Variant.Filled"
-                                                   Disabled="@(!AppState.CertificateLoaded)"
-                                                   OnClick="BuildRawCancelSoftwareStatement">Build Cancel</MudButton>
-                                    </ChildContent>
-                                    <TooltipContent>
-                                        <MudText Typo="Typo.h6">Register with empty grant_types</MudText>
-                                    </TooltipContent>
-                                </MudTooltip>
-                            </MudItem>
-
-                            <MudItem>
-                                <MudCheckBox @bind-Value="DPoPEnabled" T="bool"
-                                             Label="DPoP Enabled" />
-                            </MudItem>
-
-                            <MudSpacer />
-                            <MudItem>
+                            <MudItem xs="12">
                                 <MudCard Outlined="true" Class="px-2 mud-border-primary">
                                     <MudGrid>
                                         <MudItem xs="12" Class="pt-2 mt-2">
@@ -341,6 +311,35 @@
                                         </MudGrid>
                                     </MudCard>
                                 }
+                            </MudItem>
+
+                            <MudItem>
+                                <MudButton Color="Color.Primary"
+                                           ButtonType="ButtonType.Button"
+                                           Variant="Variant.Filled"
+                                           Disabled="@(!AppState.CertificateLoaded)"
+                                           OnClick="BuildRawSoftwareStatement"
+                                           data-testid="registration-build">Build Register</MudButton>
+                            </MudItem>
+
+                            <MudItem>
+                                <MudTooltip Placement="Placement.Bottom" Delay="1000">
+                                    <ChildContent>
+                                        <MudButton Color="Color.Primary"
+                                                   ButtonType="ButtonType.Button"
+                                                   Variant="Variant.Filled"
+                                                   Disabled="@(!AppState.CertificateLoaded)"
+                                                   OnClick="BuildRawCancelSoftwareStatement">Build Cancel</MudButton>
+                                    </ChildContent>
+                                    <TooltipContent>
+                                        <MudText Typo="Typo.h6">Register with empty grant_types</MudText>
+                                    </TooltipContent>
+                                </MudTooltip>
+                            </MudItem>
+
+                            <MudItem>
+                                <MudCheckBox @bind-Value="DPoPEnabled" T="bool"
+                                             Label="DPoP Enabled" />
                             </MudItem>
                         </MudGrid>
                     </MudCardActions>
