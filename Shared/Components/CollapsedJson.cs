@@ -20,33 +20,36 @@ namespace UdapEd.Shared.Components;
 /// </summary>
 public partial class CollapsedJson : ComponentBase
 {
-    [GeneratedRegex("(\"[^\"\\\\]+\"\\s*:\\s*\")([^\"\\\\]{81,})(\")")]
+    [GeneratedRegex("(\"[^\"\\\\]+\"\\s*:\\s*\")([^\"\\\\]{81,})(\"[^\r\n]*)")]
     private static partial Regex LongValue();
 
     [Parameter, EditorRequired] public string? Text { get; set; }
 
-    /// <summary>The text cut into plain stretches (Value null) and long values (Text is the name that leads up to it).</summary>
-    public static IReadOnlyList<(string Text, string? Value)> Split(string? text)
+    /// <summary>
+    /// The text cut into plain stretches (Value null) and long values: Text is the name that leads up to the value,
+    /// Tail the rest of its line. The tail is drawn with the value, because a browser breaks the line after it.
+    /// </summary>
+    public static IReadOnlyList<(string Text, string? Value, string Tail)> Split(string? text)
     {
-        var parts = new List<(string, string?)>();
+        var parts = new List<(string, string?, string)>();
         var from = 0;
         text ??= string.Empty;
 
         foreach (Match match in LongValue().Matches(text))
         {
-            parts.Add((text[from..match.Index], null));
-            parts.Add((match.Groups[1].Value, match.Groups[2].Value));
-            from = match.Groups[3].Index;
+            parts.Add((text[from..match.Index], null, string.Empty));
+            parts.Add((match.Groups[1].Value, match.Groups[2].Value, match.Groups[3].Value));
+            from = match.Index + match.Length;
         }
 
-        parts.Add((text[from..], null));
+        parts.Add((text[from..], null, string.Empty));
 
         return parts;
     }
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
-        foreach (var (text, value) in Split(Text))
+        foreach (var (text, value, tail) in Split(Text))
         {
             if (value == null)
             {
@@ -67,6 +70,7 @@ public partial class CollapsedJson : ComponentBase
             builder.AddAttribute(10, "class", "x5c-full");
             builder.AddContent(11, value);
             builder.CloseElement();
+            builder.AddContent(12, tail);
             builder.CloseElement();
             builder.CloseElement();
         }
