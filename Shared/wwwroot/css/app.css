@@ -1089,3 +1089,58 @@ textarea.pre {
     text-decoration: line-through;
     text-decoration-color: color-mix(in srgb, var(--mud-palette-text-primary) 35%, transparent);
 }
+
+/* Learn page: the player beside its chapters; chapters drop below on a narrow screen. */
+.udaped-learn-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+    gap: 16px;
+    align-items: start;
+}
+
+.udaped-learn-player {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #000;
+    border-radius: 6px;
+}
+
+.udaped-learn-chapters {
+    max-height: 520px;
+    overflow-y: auto;
+}
+
+.udaped-learn-chapter {
+    display: flex;
+    gap: 10px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.udaped-learn-chapter:hover,
+.udaped-learn-chapter:focus-visible {
+    background: var(--udaped-tint-primary);
+}
+
+.udaped-learn-time {
+    flex: 0 0 44px;
+    font-family: monospace;
+    color: var(--mud-palette-primary);
+}
+
+@media (max-width: 960px) {
+    .udaped-learn-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .udaped-learn-chapters {
+        max-height: none;
+    }
+}

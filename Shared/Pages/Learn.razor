@@ -1,0 +1,102 @@
+@page "/learn"
+@using UdapEd.Shared.Model
+@inject IJSRuntime Js
+@inject NavigationManager Nav
+
+<PageTitle>Learn | UdapEd</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-4 udaped-learn" data-testid="learn-page">
+    <MudText Typo="Typo.h4">Learn</MudText>
+    <MudText Typo="Typo.body1" Class="mb-4">
+        Narrated walk-throughs made with this tool, against public test servers. Each one ends where you can try it yourself.
+    </MudText>
+
+    @if (_loading)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+    else if (_error != null)
+    {
+        <MudAlert Severity="Severity.Warning" data-testid="learn-error">@_error</MudAlert>
+    }
+    else if (_videos.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">No videos are published yet.</MudAlert>
+    }
+
+    @foreach (var video in _videos)
+    {
+        var id = $"learn-video-{video.Id}";
+
+        <MudPaper Class="pa-4 mb-6" Elevation="2" id="@video.Id" data-testid="@($"learn-{video.Id}")">
+            <MudText Typo="Typo.h5">@video.Title</MudText>
+            <MudText Typo="Typo.caption" Class="d-block mb-2">
+                @video.Length@(string.IsNullOrEmpty(video.Updated) ? null : $" · updated {video.Updated}")
+            </MudText>
+            @if (!string.IsNullOrEmpty(video.Summary))
+            {
+                <MudText Typo="Typo.body1" Class="mb-3">@video.Summary</MudText>
+            }
+
+            <div class="udaped-learn-layout">
+                <video id="@id" class="udaped-learn-player" controls preload="metadata" playsinline
+                       crossorigin="anonymous" poster="@video.Poster" src="@video.Url">
+                    @if (!string.IsNullOrEmpty(video.Captions))
+                    {
+                        <track kind="captions" srclang="en" label="English" src="@video.Captions" />
+                    }
+                    Your browser cannot play this video. <a href="@video.Url">Download it</a> instead.
+                </video>
+
+                @if (video.Chapters.Count > 0)
+                {
+                    <nav class="udaped-learn-chapters" aria-label="@($"Chapters of {video.Title}")">
+                        <MudText Typo="Typo.subtitle2" Class="mb-1">Chapters</MudText>
+                        @foreach (var chapter in video.Chapters)
+                        {
+                            <button type="button" class="udaped-learn-chapter" @onclick="@(() => Seek(id, chapter.Start))">
+                                <span class="udaped-learn-time">@LearnVideo.Clock(chapter.Start)</span>
+                                <span>@chapter.Title</span>
+                            </button>
+                        }
+                    </nav>
+                }
+            </div>
+
+            @if (video.Links.Count > 0)
+            {
+                <div class="mt-3">
+                    <MudText Typo="Typo.subtitle2" Class="d-inline mr-2">Try it:</MudText>
+                    @foreach (var link in video.Links)
+                    {
+                        <MudButton Href="@link.Href" Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" Class="mr-2 mb-1">@link.Text</MudButton>
+                    }
+                </div>
+            }
+        </MudPaper>
+    }
+</MudContainer>
+
+@code {
+    private List<LearnVideo> _videos = [];
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            // The list is on another origin and needs none of this app's own request handling.
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+            _videos = LearnCatalog.Parse(await http.GetStringAsync(LearnCatalog.Url))?.Videos ?? [];
+        }
+        catch (Exception)
+        {
+            _error = "The list of videos could not be loaded. Check your connection and reload the page.";
+        }
+
+        _loading = false;
+    }
+
+    private async Task Seek(string id, int seconds) => await Js.InvokeVoidAsync("udapEdLearn.seek", id, seconds);
+}

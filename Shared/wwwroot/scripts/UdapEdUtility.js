@@ -292,3 +292,15 @@ window.udapEdSplit = {
   }
 };
 window.udapEdSplit._init();
+
+// Learn page: a chapter button moves the player to that point and plays.
+window.udapEdLearn = {
+  seek: function (id, seconds) {
+    var video = document.getElementById(id);
+    if (!video) return;
+    video.currentTime = seconds;
+    video.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    var playing = video.play();
+    if (playing && playing.catch) playing.catch(function () { });
+  }
+};
