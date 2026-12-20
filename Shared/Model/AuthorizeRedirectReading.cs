@@ -49,10 +49,14 @@ public sealed record AuthorizeRedirectReading(AuthorizeRedirectKind Kind, string
 
         Uri.TryCreate(authorizeEndpoint, UriKind.Absolute, out var server);
 
-        if (!Uri.TryCreate(redirectUrl, UriKind.Absolute, out var target) &&
-            (server == null || !Uri.TryCreate(server, redirectUrl, out target)))
+        // On Linux a bare path such as /Account/Login parses as an absolute file URI, so only http(s) counts as absolute.
+        if (!Uri.TryCreate(redirectUrl, UriKind.Absolute, out var target) ||
+            (target.Scheme != Uri.UriSchemeHttps && target.Scheme != Uri.UriSchemeHttp))
         {
-            return null;
+            if (server == null || !Uri.TryCreate(server, redirectUrl, out target))
+            {
+                return null;
+            }
         }
 
         var path = target.AbsolutePath;
