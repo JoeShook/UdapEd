@@ -5,11 +5,11 @@
       "launchBrowser": true,
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "ASPNETCORE_URLS": "https://localhost:7041;http://host.docker.internal:5171",
+        "ASPNETCORE_URLS": "https://udaped.dev.localhost:7041;http://host.docker.internal:5171",
         "MyIp": "0.0.0.0"
       },
       "inspectUri": "{wsProtocol}://{url.hostname}:{url.port}/_framework/debug/ws-proxy?browser={browserInspectUri}",
-      "applicationUrl": "https://localhost:7041"
+      "applicationUrl": "https://udaped.dev.localhost:7041"
     },
     "GCPDeploy": {
       "commandName": "Project",
@@ -48,10 +48,10 @@
     "WSL": {
       "commandName": "WSL2",
       "launchBrowser": true,
-      "launchUrl": "https://localhost:7041",
+      "launchUrl": "https://udaped.dev.localhost:7041",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development",
-        "ASPNETCORE_URLS": "https://localhost:7041;http://host.docker.internal:5171",
+        "ASPNETCORE_URLS": "https://udaped.dev.localhost:7041;http://host.docker.internal:5171",
         "MyIp": "0.0.0.0"
       },
       "distributionName": ""
