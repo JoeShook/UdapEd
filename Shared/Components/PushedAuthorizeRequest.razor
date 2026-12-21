@@ -4,7 +4,7 @@
 @if (Host.UsePar)
 {
     <MudPaper Class="udap-input mb-3" Elevation="3" data-testid="@($"{Host.TestPrefix}-par-authorize-request")">
-        <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 1)</MudText>
+        <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 1: the request)</MudText>
         @if (string.IsNullOrEmpty(Link))
         {
             <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined">

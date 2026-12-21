@@ -41,6 +41,26 @@ public partial class UdapConsumer
 
     protected internal override IdentityProviderSignIn? IdentitySignIn => _identitySignIn;
 
+    /// <summary>
+    /// A new sign-in starts a new run: what the last run pushed, captured and exchanged no longer describes it,
+    /// so the sequence diagram goes back to its start. The tokens already held are kept.
+    /// </summary>
+    private async Task OnIdentitySignInStarting()
+    {
+        await ResetPar();
+        await AppState.SetPropertyAsync(this, nameof(AppState.AccessCodeRequestResult), null);
+        await AppState.SetPropertyAsync(this, nameof(AppState.AuthorizationCodeTokenRequest), null);
+        BuildAuthorizeLink();
+
+        // The code in the address belongs to the last run too.
+        var here = NavManager.ToAbsoluteUri(NavManager.Uri);
+
+        if (!string.IsNullOrEmpty(here.Query))
+        {
+            NavManager.NavigateTo(here.GetLeftPart(UriPartial.Path), replace: true);
+        }
+    }
+
     private async Task OnIdentitySignInChanged(IdentityProviderSignIn? signIn)
     {
         _identitySignIn = signIn;

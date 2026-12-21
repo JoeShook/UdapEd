@@ -152,7 +152,16 @@ public abstract class AuthorizationCodePage : ComponentBase
     protected internal AuthorizeRedirectReading? RedirectReading => AuthorizeRedirectReading.Read(
         AppState.AccessCodeRequestResult?.RedirectUrl,
         AuthorizeEndpoint,
-        UsePar && ExtraParExtensions.ContainsKey(UserIdTokenExtension.Name) && IdentitySignIn != null);
+        IdentityTokenSent);
+
+    /// <summary>True when the pushed request carries the identity token from the user's sign-in.</summary>
+    protected internal bool IdentityTokenSent =>
+        UsePar && ExtraParExtensions.ContainsKey(UserIdTokenExtension.Name) && IdentitySignIn != null;
+
+    /// <summary>True when following the authorization endpoint's redirects ended at the server's consent page.</summary>
+    private bool CaptureReachedConsent =>
+        AppState.AccessCodeRequestResult?.Hops is { Count: > 1 } hops &&
+        AuthorizeHopReading.Read(hops[^1], AuthorizeEndpoint, IdentityTokenSent).Kind == AuthorizeHopKind.ConsentPage;
 
     protected internal string? AuthorizeEndpoint => AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint;
 
@@ -736,7 +745,8 @@ public abstract class AuthorizationCodePage : ComponentBase
                     ? "The server shows the user what the app is asking for. They were not asked to sign in again."
                     : "The server asks the user to sign in, then shows them what the app is asking for.")
             {
-                Status = hasCode ? FlowStatus.Done : FlowStatus.Pending
+                Status = hasCode ? FlowStatus.Done : FlowStatus.Pending,
+                Result = CaptureReachedConsent ? $"Seen in panel {launchStep - 1}: the server's redirects end at its consent page" : null
             });
 
             legs.Add(new FlowLeg(FlowLane.Browser, FlowLane.Server, FlowChannel.User,

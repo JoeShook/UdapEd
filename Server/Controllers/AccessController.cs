@@ -55,10 +55,12 @@ public class AccessController : Controller
         [FromQuery] AuthorizeHttpMethod method,
         CancellationToken token)
     {
-        var httpClient = new HttpClient(OutboundTls.Pipeline(new HttpClientHandler() { AllowAutoRedirect = false }));
+        // Cookies are carried by hand between the hops of the redirect chain, so the handler keeps none.
+        var httpClient = new HttpClient(OutboundTls.Pipeline(new HttpClientHandler() { AllowAutoRedirect = false, UseCookies = false }));
+        var authorizeUrl = Base64UrlEncoder.Decode(authorizeQuery);
 
         var response = await httpClient
-            .AuthorizeAsync(Base64UrlEncoder.Decode(authorizeQuery), method, token);
+            .AuthorizeAsync(authorizeUrl, method, token);
 
         var cookies = response.Headers.SingleOrDefault(header => header.Key == "Set-Cookie").Value;
 
@@ -83,6 +85,21 @@ public class AccessController : Controller
                 RedirectUrl = response.Headers.Location?.AbsoluteUri,
                 Cookies = cookies
             };
+
+            if (Uri.TryCreate(authorizeUrl, UriKind.Absolute, out var requestUrl) &&
+                (requestUrl.Scheme == Uri.UriSchemeHttps || requestUrl.Scheme == Uri.UriSchemeHttp))
+            {
+                try
+                {
+                    result.Hops = await AuthorizeRedirectChain.FollowAsync(
+                        httpClient, requestUrl, method == AuthorizeHttpMethod.Post ? "POST" : "GET", response, token);
+                }
+                catch (HttpRequestException ex)
+                {
+                    // The first redirect is still worth showing when a later hop cannot be reached.
+                    _logger.LogWarning(ex, "Could not follow the authorization endpoint's redirects");
+                }
+            }
 
             return Ok(result);
         }

@@ -42,14 +42,15 @@ internal class AccessService : IAccessService
 
     public async Task<AccessCodeRequestResult?> Get(string authorizeQuery, AuthorizeHttpMethod method = AuthorizeHttpMethod.Get)
     {
-        var handler = new HttpClientHandler() { AllowAutoRedirect = false };
+        // Cookies are carried by hand between the hops of the redirect chain, so the handler keeps none.
+        var handler = new HttpClientHandler() { AllowAutoRedirect = false, UseCookies = false };
         var httpClient = new HttpClient(handler);
 #if ANDROID || IOS || MACCATALYST || WINDOWS
-        var response = await httpClient.AuthorizeAsync(authorizeQuery, method, cancellationToken: default);
+        var authorizeUrl = authorizeQuery;
 #else
-        var response = await httpClient
-            .AuthorizeAsync(Base64UrlEncoder.Decode(authorizeQuery), method, cancellationToken: default);
+        var authorizeUrl = Base64UrlEncoder.Decode(authorizeQuery);
 #endif
+        var response = await httpClient.AuthorizeAsync(authorizeUrl, method, cancellationToken: default);
         var cookies = response.Headers.SingleOrDefault(header => header.Key == "Set-Cookie").Value;
 
         try
@@ -73,6 +74,21 @@ internal class AccessService : IAccessService
                 RedirectUrl = response.Headers.Location?.AbsoluteUri,
                 Cookies = cookies
             };
+
+            if (Uri.TryCreate(authorizeUrl, UriKind.Absolute, out var requestUrl) &&
+                (requestUrl.Scheme == Uri.UriSchemeHttps || requestUrl.Scheme == Uri.UriSchemeHttp))
+            {
+                try
+                {
+                    result.Hops = await AuthorizeRedirectChain.FollowAsync(
+                        httpClient, requestUrl, method == AuthorizeHttpMethod.Post ? "POST" : "GET", response);
+                }
+                catch (HttpRequestException ex)
+                {
+                    // The first redirect is still worth showing when a later hop cannot be reached.
+                    _logger.LogWarning(ex, "Could not follow the authorization endpoint's redirects");
+                }
+            }
 
             return result;
         }
