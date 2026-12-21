@@ -31,6 +31,9 @@ public class IdentityProviderService(HttpClient httpClient) : IIdentityProviderS
     public string SignInUrl(string name, string returnPath) =>
         $"IdentityProvider/SignIn?name={Uri.EscapeDataString(name)}&returnPath={Uri.EscapeDataString(returnPath)}";
 
+    public string SignOutUrl(string returnPath) =>
+        $"IdentityProvider/SignOut?returnPath={Uri.EscapeDataString(returnPath)}";
+
     public async Task<IdentityProviderStatus> Current()
     {
         try

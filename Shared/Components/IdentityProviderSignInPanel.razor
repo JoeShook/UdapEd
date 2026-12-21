@@ -5,6 +5,7 @@
 @using UdapEd.Shared.Services
 @inject IIdentityProviderService IdentityProviders
 @inject NavigationManager NavManager
+@implements IDisposable
 
 @* Shown only on a host that is set up with identity providers. *@
 @if (_providers.Count > 0)
@@ -71,8 +72,10 @@
                                data-testid="@($"{TestPrefix}-idp-show-token")">
                         @(_showToken ? "Hide identity token" : "Show identity token")
                     </MudButton>
-                    <MudButton Variant="Variant.Text" Color="Color.Secondary" OnClick="Forget"
-                               data-testid="@($"{TestPrefix}-idp-forget")">Forget</MudButton>
+                    <MudTooltip Text="Forgets the identity token here and signs you out at the identity provider">
+                        <MudButton Variant="Variant.Text" Color="Color.Secondary" OnClick="Forget"
+                                   data-testid="@($"{TestPrefix}-idp-forget")">Forget</MudButton>
+                    </MudTooltip>
                 </div>
 
                 @if (_showToken)
@@ -136,6 +139,7 @@
     private string? _error;
     private bool _send = true;
     private bool _showToken;
+    private CancellationTokenSource? _expiryWatch;
 
     private bool Expired => _signIn?.ExpiresAtUtc is { } expires && expires <= DateTime.UtcNow;
 
@@ -152,7 +156,46 @@
         _signIn = status.SignIn;
         _error = status.Error;
         await Notify();
+        _ = SignOutAtExpiry();
     }
+
+    /// <summary>
+    /// An identity token that has expired is of no more use here, so the sign-in it came from is ended too: this
+    /// app forgets the token and the identity provider ends the user's session. The next sign-in starts fresh.
+    /// </summary>
+    private async Task SignOutAtExpiry()
+    {
+        if (_signIn?.ExpiresAtUtc is not { } expires || string.IsNullOrEmpty(IdentityProviders.SignOutUrl(ReturnPath)))
+        {
+            return;
+        }
+
+        _expiryWatch = new CancellationTokenSource();
+
+        try
+        {
+            var wait = expires - DateTime.UtcNow;
+
+            if (wait > TimeSpan.Zero)
+            {
+                await Task.Delay(wait + TimeSpan.FromSeconds(1), _expiryWatch.Token);
+            }
+
+            await InvokeAsync(SignOut);
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was left, or the sign-in was forgotten first.
+        }
+    }
+
+    private void SignOut()
+    {
+        _expiryWatch?.Cancel();
+        NavManager.NavigateTo(IdentityProviders.SignOutUrl(ReturnPath), forceLoad: true);
+    }
+
+    public void Dispose() => _expiryWatch?.Cancel();
 
     private async Task SignIn(IdentityProviderInfo provider)
     {
@@ -163,6 +206,13 @@
     private async Task Forget()
     {
         await SignInStarting.InvokeAsync();
+
+        if (!string.IsNullOrEmpty(IdentityProviders.SignOutUrl(ReturnPath)))
+        {
+            SignOut();
+            return;
+        }
+
         await IdentityProviders.Forget();
         _signIn = null;
         _error = null;

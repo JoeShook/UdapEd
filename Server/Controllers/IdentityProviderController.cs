@@ -75,6 +75,14 @@ public class IdentityProviderOptions
 
     /// <summary>The community's trust anchor: a file path or a URL of the certificate.</summary>
     public string? UdapAnchor { get; set; }
+
+    /// <summary>
+    /// Whether forgetting a sign-in also ends the user's session at the identity service (OpenID Connect
+    /// RP-Initiated Logout). The service must know this host's /IdentityProvider/SignedOut address to send the
+    /// browser back. Unset: yes for a service this host registers at with UDAP, which registers that address,
+    /// and no for a client_id set up ahead of time.
+    /// </summary>
+    public bool? EndSession { get; set; }
 }
 
 /// <summary>
@@ -118,6 +126,7 @@ public class IdentityProviderController : Controller
     private const string PendingKey = "idp.pending";
     private const string SignInKey = "idp.signin";
     private const string ErrorKey = "idp.error";
+    private const string SignOutKey = "idp.signout";
 
     private const string LogoUri = "https://udaped.fhirlabs.net/_content/UdapEd.Shared/images/UdapEdLogobyDesigner.png";
 
@@ -201,6 +210,59 @@ public class IdentityProviderController : Controller
         HttpContext.Session.Remove(PendingKey);
 
         return NoContent();
+    }
+
+    /// <summary>
+    /// Forgets the sign-in and ends the user's session at the identity service: the browser goes to the service's
+    /// end session endpoint with the identity token as a hint, and the service sends it back to
+    /// <see cref="SignedOut"/>. A service that has no such endpoint, or is not set up for it, is left alone and
+    /// the browser goes straight to <paramref name="returnPath"/>.
+    /// </summary>
+    [HttpGet("SignOut")]
+    public async Task<IActionResult> SignOut([FromQuery] string? returnPath, CancellationToken token)
+    {
+        returnPath = LocalPath(returnPath);
+        var signIn = Read<IdentityProviderSignIn>(SignInKey);
+
+        HttpContext.Session.Remove(SignInKey);
+        HttpContext.Session.Remove(ErrorKey);
+        HttpContext.Session.Remove(PendingKey);
+
+        var provider = signIn == null ? null : _providers.FirstOrDefault(p => p.Name == signIn.Name);
+
+        if (signIn == null || provider == null || !(provider.EndSession ?? UsesUdap(provider)))
+        {
+            return Redirect(returnPath);
+        }
+
+        var discovery = await DiscoverAsync(provider, token);
+
+        if (discovery.IsError || string.IsNullOrEmpty(discovery.EndSessionEndpoint))
+        {
+            _logger.LogInformation("Identity provider {Name} has no end session endpoint; its session is left as it is", provider.Name);
+            return Redirect(returnPath);
+        }
+
+        var pending = new PendingSignOut { State = CryptoRandom.CreateUniqueId(), ReturnPath = returnPath };
+        Write(SignOutKey, pending);
+
+        // An expired identity token is still a valid hint: it says whose session to end.
+        var url = new RequestUrl(discovery.EndSessionEndpoint).CreateEndSessionUrl(
+            idTokenHint: signIn.IdToken,
+            postLogoutRedirectUri: $"{PublicOrigin()}/IdentityProvider/SignedOut",
+            state: pending.State);
+
+        return Redirect(url);
+    }
+
+    /// <summary>Where the identity service sends the browser after it ended the user's session.</summary>
+    [HttpGet("SignedOut")]
+    public IActionResult SignedOut([FromQuery] string? state)
+    {
+        var pending = Read<PendingSignOut>(SignOutKey);
+        HttpContext.Session.Remove(SignOutKey);
+
+        return Redirect(pending != null && !string.IsNullOrEmpty(state) && state == pending.State ? pending.ReturnPath : "/");
     }
 
     /// <summary>Sends the browser to the identity service. <paramref name="returnPath"/> is a path on this host.</summary>
@@ -474,6 +536,12 @@ public class IdentityProviderController : Controller
             builder.WithIssuer(new Uri(_client.SubjectAltName));
         }
 
+        // Where the identity service may send the browser after this app asked it to end the user's session
+        // (OpenID Connect RP-Initiated Logout): one address beside each redirect URI.
+        builder.Build()["post_logout_redirect_uris"] = RedirectUrisFor(provider, redirectUri)
+            .Select(uri => uri[..uri.LastIndexOf('/')] + "/SignedOut")
+            .ToList();
+
         var softwareStatement = builder.BuildSoftwareStatement(_client.SigningAlgorithm);
 
         var content = new StringContent(
@@ -650,6 +718,12 @@ public class IdentityProviderController : Controller
         public string RedirectUri { get; set; } = string.Empty;
         public string ClientId { get; set; } = string.Empty;
         public bool Udap { get; set; }
+    }
+
+    private sealed class PendingSignOut
+    {
+        public string State { get; set; } = string.Empty;
+        public string ReturnPath { get; set; } = "/";
     }
 
     private sealed class UdapRegistration
