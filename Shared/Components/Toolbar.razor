@@ -78,7 +78,7 @@
 @*   $1$ <MudIconButton Icon="@Icons.Material.Filled.MoreVert" Color="Color.Dark" Edge="Edge.End" /> #1# *@
 </MudAppBar>
 
-<MudDrawer @bind-Open="_drawerOpen" Variant="DrawerVariant.Mini" ClipMode="DrawerClipMode.Always" Elevation="0" Class="udaped-drawer">
+<MudDrawer Open="_drawerOpen" OpenChanged="SetDrawerOpen" Variant="DrawerVariant.Mini" ClipMode="DrawerClipMode.Always" Elevation="0" Class="udaped-drawer">
 	<MudDrawerHeader>
 		<MudTooltip Placement="Placement.Bottom" Style="padding-top: 30px">
 			<ChildContent>
@@ -128,9 +128,38 @@
 
     Task ToggleDarkMode() => IsDarkModeChanged.InvokeAsync(!IsDarkMode);
 
-    void DrawerToggle()
+    private const string DrawerKey = "udaped-drawer";
+
+    /// <summary>
+    /// The menu stays as the user left it: the choice is kept in localStorage, so it survives a reload and the
+    /// round trip through an authorization server.
+    /// </summary>
+    protected override async Task OnInitializedAsync()
     {
-        _drawerOpen = !_drawerOpen;
+        try
+        {
+            _drawerOpen = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", DrawerKey) != "closed";
+        }
+        catch (Exception)
+        {
+            // Storage is not available: the menu starts open.
+        }
+    }
+
+    Task DrawerToggle() => SetDrawerOpen(!_drawerOpen);
+
+    async Task SetDrawerOpen(bool open)
+    {
+        _drawerOpen = open;
+
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", DrawerKey, open ? "open" : "closed");
+        }
+        catch (Exception)
+        {
+            // Storage is not available: the choice lasts until the next reload.
+        }
     }
 
     async Task GoToIG()
