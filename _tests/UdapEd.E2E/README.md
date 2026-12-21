@@ -35,13 +35,13 @@ pwsh _tests/UdapEd.E2E/bin/Debug/net10.0/playwright.ps1 install chromium
 ```bash
 # terminal 1
 cd Server
-ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=https://localhost:7041 dotnet run --no-launch-profile
+ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=https://udaped.dev.localhost:7041 dotnet run --no-launch-profile
 
 # terminal 2
-UDAPED_URL=https://localhost:7041 dotnet test _tests/UdapEd.E2E
+UDAPED_URL=https://udaped.dev.localhost:7041 dotnet test _tests/UdapEd.E2E
 ```
 
-PowerShell: `$env:UDAPED_URL="https://localhost:7041"; dotnet test _tests/UdapEd.E2E`
+PowerShell: `$env:UDAPED_URL="https://udaped.dev.localhost:7041"; dotnet test _tests/UdapEd.E2E`
 
 ## Run against the deployed UdapEd
 

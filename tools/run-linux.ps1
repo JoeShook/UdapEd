@@ -7,13 +7,15 @@
     post-quantum key exchange, so the "Require hybrid post-quantum TLS" switch in Settings
     is unavailable there. The Linux image (Server/Dockerfile.gcp) has OpenSSL 3.5 and the
     switch works. This script builds that image from the current checkout and runs it on
-    https://localhost:<Port> with the ASP.NET development certificate.
+    https://udaped.dev.localhost:<Port> with the ASP.NET development certificate, the same
+    address a run from the IDE uses. A *.localhost name resolves to this machine without a hosts
+    file, and the development certificate of the .NET 10 SDK covers *.dev.localhost.
 
     The first run exports the development certificate to ~/.udaped-devcert with a random
     password kept beside it. Press Ctrl+C to stop; the container is removed.
 
 .PARAMETER Port
-    Local HTTPS port. Default 7443.
+    Local HTTPS port. Default 7041.
 
 .PARAMETER NoBuild
     Skip the image build and run the last image built.
@@ -33,7 +35,7 @@
 #>
 [CmdletBinding()]
 param(
-    [int]$Port = 7443,
+    [int]$Port = 7041,
     [switch]$NoBuild,
     [switch]$HybridByDefault,
     [switch]$RequireHybrid
@@ -86,7 +88,7 @@ if ($RequireHybrid)   { $runArgs += @('-e', 'Tls__RequireHybridPqc=true') }
 $runArgs += $image
 
 Write-Host ''
-Write-Host "UdapEd (Linux) on https://localhost:$Port  -  Ctrl+C to stop" -ForegroundColor Green
+Write-Host "UdapEd (Linux) on https://udaped.dev.localhost:$Port  -  Ctrl+C to stop" -ForegroundColor Green
 Write-Host ''
 
 try {

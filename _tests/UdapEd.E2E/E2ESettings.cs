@@ -22,7 +22,7 @@ public static class E2ESettings
     public const string DeployedUdapEdUrl = "https://fhirlabs-udaped-v46zp6zteq-uw.a.run.app";
 
     /// <summary>
-    /// UdapEd under test, e.g. https://localhost:7041 or the deployed UdapEd.
+    /// UdapEd under test, e.g. https://udaped.dev.localhost:7041 or the deployed UdapEd.
     /// The tests are skipped when it is not set.
     /// </summary>
     public static string? UdapEdUrl => Environment.GetEnvironmentVariable("UDAPED_URL")?.TrimEnd('/');
