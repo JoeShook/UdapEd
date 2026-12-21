@@ -17,5 +17,11 @@ public class AccessCodeRequestResult
 
     public string? RedirectUrl { get; set; }
     public IEnumerable<string>? Cookies { get; set; }
+
+    /// <summary>
+    /// The first request and those that follow its redirect at the authorization server, to the first page the
+    /// server shows the user.
+    /// </summary>
+    public List<AuthorizeHop>? Hops { get; set; }
 }
     

@@ -1,0 +1,48 @@
+@using UdapEd.Shared.Model
+@* The requests that follow the first redirect of the authorization endpoint, to the first page the server shows the user. *@
+@if (Hops is { Count: > 1 })
+{
+    <div class="udaped-hops" data-testid="authorize-hops">
+        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">
+            Followed from there, with the cookies the server set, to the first page it shows the user
+        </MudText>
+        <ol>
+            @foreach (var hop in Hops)
+            {
+                var reading = AuthorizeHopReading.Read(hop, AuthorizeEndpoint, IdentityTokenSent);
+                <li data-testid="authorize-hop" data-hop-kind="@reading.Kind.ToString()">
+                    <pre title="@(hop.Location ?? hop.Url)">@reading.Line</pre>
+                    <div class="udaped-hops-note">
+                        @reading.Note
+                        @if (hop.Cookies.Count != 0)
+                        {
+                            <span class="udaped-hops-cookies"> Sets @(hop.Cookies.Count == 1 ? "cookie" : "cookies"): @string.Join(", ", hop.Cookies).</span>
+                        }
+                        @if (hop.NotFollowed != null)
+                        {
+                            <span> @hop.NotFollowed</span>
+                        }
+                    </div>
+                </li>
+            }
+        </ol>
+        @if (UsedUp)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="my-2" data-testid="authorize-hops-used-up">
+                The server finished the request during this look: it had nothing to ask the user. The request is used up, so build or push a new one before the next step.
+            </MudAlert>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public IReadOnlyList<AuthorizeHop>? Hops { get; set; }
+
+    [Parameter] public string? AuthorizeEndpoint { get; set; }
+
+    [Parameter] public bool IdentityTokenSent { get; set; }
+
+    /// <summary>True when a hop after the first sent the browser back to the app with a code.</summary>
+    private bool UsedUp => Hops != null && Hops.Skip(1).Any(hop =>
+        AuthorizeHopReading.Read(hop, AuthorizeEndpoint, IdentityTokenSent).Kind == AuthorizeHopKind.BackToClient);
+}

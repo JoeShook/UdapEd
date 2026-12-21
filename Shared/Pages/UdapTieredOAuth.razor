@@ -107,7 +107,7 @@
                 <SplitPanes StorageKey="tiered-1">
                     <Left>
                         <MudPaper Class="udap-input" Elevation="3">
-                            <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 1)</MudText>
+                            <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 1: the request)</MudText>
                             @if (AppState.AuthorizationCodeRequest != null)
                             {
                                 @if (AuthorizeMethod == AuthorizeHttpMethod.Post)
@@ -130,7 +130,7 @@
                         </MudPaper>
                     </Left>
                     <Right>
-                        <SpecNote Title="Authorization code flow (part 1)" Keys="ssraa:6.1, udap-to:2, ssraa:7.2">
+                        <SpecNote Title="Authorization code flow (part 1: the request)" Keys="ssraa:6.1, udap-to:2, ssraa:7.2">
                             <MudText Typo="Typo.body2">Build of the @AuthorizeVerb request to the Authorization servers "authorize" endpoint.  This is the endpoint discovered in the resource servers metadata.
                               Specifically the authorization_endpoint metadata item. Notice the included "hint" specified by the idp parameter and the "udap" scope.  These are
                               signals to the Resource Holder that UDAP Tiered OAuth for User Authentication is being requested.</MudText>
@@ -169,7 +169,7 @@
                 <SplitPanes StorageKey="tiered-2">
                     <Left>
                         <MudPaper Class="udap-input" Elevation="3">
-                            <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 2)</MudText>
+                            <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 2: the redirects)</MudText>
                             <MudText Typo="Typo.subtitle1">
                                 @LoginRedirectLinkText
                             </MudText>
@@ -196,7 +196,7 @@
                         </MudPaper>
                     </Left>
                     <Right>
-                        <SpecNote Title="Authorization code flow (part 2)" Keys="ssraa:6.2, udap-to:3">
+                        <SpecNote Title="Authorization code flow (part 2: the redirects)" Keys="ssraa:6.2, udap-to:3">
                             <MudText Typo="Typo.body2">The Login Redirect is constructed by the Authorization server in response to GET request to the authorize_endpoint.</MudText>
                             <MudText Typo="Typo.body2">The text on the left captures that redirect rather than following the redirect.
                                 This is just a way for the developer to visualize the interaction.</MudText>
@@ -234,7 +234,7 @@
                     <Left>
                         <PushedAuthorizeRequest Host="this" />
                         <MudPaper Class="udap-input" Elevation="3">
-                            <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 3)</MudText>
+                            <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 3: the response)</MudText>
                             <pre>HTTP/1.1 302 Found</pre>
                             @if (OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || OperatingSystem.IsMacCatalyst() || OperatingSystem.IsWindows())
                             {
@@ -247,7 +247,7 @@
                         </MudPaper>
                     </Left>
                     <Right>
-                        <SpecNote Title="Authorization code flow (part 3)" Keys="udap-to:4, ssraa:7.2.1">
+                        <SpecNote Title="Authorization code flow (part 3: the response)" Keys="udap-to:4, ssraa:7.2.1">
                             <MudText Typo="Typo.body2">The Login Redirect is constructed by the Authorization server in response to @AuthorizeVerb request to the authorize_endpoint.</MudText>
                             <MudText Typo="Typo.body2">This button will launch @AuthorizeVerb request in part 1 and follow the redirect from part 2.</MudText>
                             <MudText Typo="Typo.body2">The 302 response on the left is the redirect from the Authorization server back to this page after successfully entering valid credentials</MudText>

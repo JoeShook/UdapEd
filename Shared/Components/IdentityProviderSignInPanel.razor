@@ -128,6 +128,9 @@
     /// <summary>The sign-in to send, or null when there is none or the user chose not to send it.</summary>
     [Parameter] public EventCallback<IdentityProviderSignIn?> SignInChanged { get; set; }
 
+    /// <summary>Raised before the browser leaves for an identity provider, and before a sign-in is forgotten: a new run begins.</summary>
+    [Parameter] public EventCallback SignInStarting { get; set; }
+
     private List<IdentityProviderInfo> _providers = [];
     private IdentityProviderSignIn? _signIn;
     private string? _error;
@@ -151,13 +154,15 @@
         await Notify();
     }
 
-    private void SignIn(IdentityProviderInfo provider)
+    private async Task SignIn(IdentityProviderInfo provider)
     {
+        await SignInStarting.InvokeAsync();
         NavManager.NavigateTo(IdentityProviders.SignInUrl(provider.Name, ReturnPath), forceLoad: true);
     }
 
     private async Task Forget()
     {
+        await SignInStarting.InvokeAsync();
         await IdentityProviders.Forget();
         _signIn = null;
         _error = null;

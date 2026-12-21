@@ -24,8 +24,8 @@
         </div>
     </div>
     <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mb-2">
-        A request_uri works once. Some servers consume it only when the flow completes, so looking at the redirect here costs nothing;
-        others consume it on this first request, and step @(Host.BuildStepNumber + 2) then needs a new push.
+        A request_uri works once. Some servers consume it only when the flow completes, so looking at the redirects here costs nothing;
+        others consume it on the first request, and step @(Host.BuildStepNumber + 2) then needs a new push.
     </MudText>
 }
 else
