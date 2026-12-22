@@ -25,6 +25,12 @@ public interface IIdentityProviderService
 
     Task<IdentityProviderStatus> Current();
 
+    /// <summary>
+    /// The address that forgets the identity token, ends the user's session at the identity service and comes
+    /// back to <paramref name="returnPath"/>. Empty on a host that cannot do that.
+    /// </summary>
+    string SignOutUrl(string returnPath);
+
     /// <summary>Forgets the identity token. The user's session at the identity service is not ended.</summary>
     Task Forget();
 }
@@ -35,6 +41,7 @@ public class NullIdentityProviderService : IIdentityProviderService
     public Task<List<IdentityProviderInfo>> List() => Task.FromResult(new List<IdentityProviderInfo>());
 
     public string SignInUrl(string name, string returnPath) => string.Empty;
+    public string SignOutUrl(string returnPath) => string.Empty;
 
     public Task<IdentityProviderStatus> Current() => Task.FromResult(new IdentityProviderStatus());
 

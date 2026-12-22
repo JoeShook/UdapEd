@@ -5,6 +5,7 @@
 @using UdapEd.Shared.Services
 @inject IIdentityProviderService IdentityProviders
 @inject NavigationManager NavManager
+@implements IDisposable
 
 @* Shown only on a host that is set up with identity providers. *@
 @if (_providers.Count > 0)
@@ -58,7 +59,7 @@
                     }
                     @if (Expired)
                     {
-                        <span> Sign in again before pushing a request.</span>
+                        <span> Sign in again before pushing a request, or choose Forget to sign out at @_signIn.DisplayName.</span>
                     }
                 </MudAlert>
 
@@ -71,8 +72,10 @@
                                data-testid="@($"{TestPrefix}-idp-show-token")">
                         @(_showToken ? "Hide identity token" : "Show identity token")
                     </MudButton>
-                    <MudButton Variant="Variant.Text" Color="Color.Secondary" OnClick="Forget"
-                               data-testid="@($"{TestPrefix}-idp-forget")">Forget</MudButton>
+                    <MudTooltip Text="Forgets the identity token here and signs you out at the identity provider">
+                        <MudButton Variant="Variant.Text" Color="Color.Secondary" OnClick="Forget"
+                                   data-testid="@($"{TestPrefix}-idp-forget")">Forget</MudButton>
+                    </MudTooltip>
                 </div>
 
                 @if (_showToken)
@@ -90,7 +93,7 @@
                                 <MudText Typo="Typo.caption" Class="d-block"><b>Header</b>: how it is signed, and with which of the identity provider's keys</MudText>
                                 <pre data-testid="@($"{TestPrefix}-idp-token-header")">@parts.Header</pre>
                                 <MudText Typo="Typo.caption" Class="d-block mt-2"><b>Claims</b>: who signed in, who issued the token, and who it was issued to</MudText>
-                                <pre data-testid="@($"{TestPrefix}-idp-token-claims")">@parts.Claims</pre>
+                                <pre data-testid="@($"{TestPrefix}-idp-token-claims")">@((MarkupString)SignedJwtViewer.AddEpochTooltips(Escape(parts.Claims)))</pre>
                                 <MudText Typo="Typo.caption" Class="d-block mt-2"><b>Signature</b>: made by @_signIn.Issuer over the header and claims</MudText>
                                 <pre style="white-space: pre-wrap; word-break: break-all" data-testid="@($"{TestPrefix}-idp-token-signature")">@parts.Signature</pre>
                                 <MudAlert Severity="Severity.Success" Dense="true" Variant="Variant.Outlined" Class="mt-2"
@@ -136,6 +139,7 @@
     private string? _error;
     private bool _send = true;
     private bool _showToken;
+    private CancellationTokenSource? _expiryWatch;
 
     private bool Expired => _signIn?.ExpiresAtUtc is { } expires && expires <= DateTime.UtcNow;
 
@@ -152,7 +156,49 @@
         _signIn = status.SignIn;
         _error = status.Error;
         await Notify();
+        _ = ShowExpiry();
     }
+
+    /// <summary>
+    /// Marks the identity token expired at the moment it expires, and stops sending it. The page stays where it
+    /// is: the next sign-in asks the identity provider for a fresh login, so an old session there is not reused.
+    /// </summary>
+    private async Task ShowExpiry()
+    {
+        if (_signIn?.ExpiresAtUtc is not { } expires)
+        {
+            return;
+        }
+
+        _expiryWatch = new CancellationTokenSource();
+
+        try
+        {
+            var wait = expires - DateTime.UtcNow;
+
+            if (wait > TimeSpan.Zero)
+            {
+                await Task.Delay(wait + TimeSpan.FromSeconds(1), _expiryWatch.Token);
+                await InvokeAsync(async () =>
+                {
+                    await Notify();
+                    StateHasChanged();
+                });
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The page was left, or the sign-in was forgotten first.
+        }
+    }
+
+    private void SignOut()
+    {
+        _expiryWatch?.Cancel();
+        NavManager.NavigateTo(IdentityProviders.SignOutUrl(ReturnPath), forceLoad: true);
+    }
+
+    public void Dispose() => _expiryWatch?.Cancel();
 
     private async Task SignIn(IdentityProviderInfo provider)
     {
@@ -163,6 +209,13 @@
     private async Task Forget()
     {
         await SignInStarting.InvokeAsync();
+
+        if (!string.IsNullOrEmpty(IdentityProviders.SignOutUrl(ReturnPath)))
+        {
+            SignOut();
+            return;
+        }
+
         await IdentityProviders.Forget();
         _signIn = null;
         _error = null;
@@ -177,6 +230,9 @@
     }
 
     private Task Notify() => SignInChanged.InvokeAsync(_send && !Expired ? _signIn : null);
+
+    /// <summary>The text made safe to place in markup. Quotes are kept, so the claim names can still be found.</summary>
+    private static string Escape(string text) => text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
     private sealed record TokenParts(string Header, string Claims, string Signature, string? KeyId);
 
