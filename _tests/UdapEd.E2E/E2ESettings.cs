@@ -58,6 +58,12 @@ public static class E2ESettings
     /// </summary>
     public static bool DataHolderSignsInFromIdentityToken => Environment.GetEnvironmentVariable("UDAPED_DATA_HOLDER_SIGNS_IN") != "0";
 
+    /// <summary>
+    /// The test account to sign in with at the identity provider, by the name on its button (UDAPED_IDP_ACCOUNT).
+    /// Unset: the first one.
+    /// </summary>
+    public static string? IdentityProviderAccount => Environment.GetEnvironmentVariable("UDAPED_IDP_ACCOUNT");
+
     /// <summary>The E2E client certificate's SANs, one per flow, so no flow overwrites another's registration.</summary>
     public static IReadOnlyList<string> CertificateSans => [ClientCredentialsSan, AuthorizationCodeSan, TieredOAuthSan];
 

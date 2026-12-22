@@ -98,8 +98,8 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
 
         // Sign in at the identity provider. The browser leaves UdapEd and comes back to the Consumer page.
         await ui.ByTestId($"consumer-idp-sign-in-{provider}").First.ClickAsync();
-        await ui.SignInWithTestAccountAsync();
-        output.WriteLine("Signed in at the identity provider with a test account");
+        await ui.SignInWithTestAccountAsync(E2ESettings.IdentityProviderAccount);
+        output.WriteLine($"Signed in at the identity provider with {E2ESettings.IdentityProviderAccount ?? "its first test account"}");
 
         var signedIn = ui.ByTestId("consumer-idp-signed-in").First;
         var allow = page.Locator("button[name='Input.Button' i][value='yes']");
