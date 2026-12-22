@@ -1,0 +1,158 @@
+﻿@page "/tools/certificates"
+
+@using UdapEd.Shared.Services.x509
+
+<PageTitle>Certificates | UdapEd</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="mt-4" data-testid="certificates-page">
+    <MudText Typo="Typo.h4">Certificates</MudText>
+    <MudText Typo="Typo.body1" Class="mb-4">
+        Test certificates for the communities on the FhirLabs test servers. They are for testing only: do not use them, or your production certificates, anywhere that matters.
+    </MudText>
+
+    <MudGrid>
+        <MudItem xs="12" md="6">
+            <MudCard Class="mb-4">
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.body1" Color="Color.Primary">Test client certificates.</MudText>
+                        <MudText Typo="Typo.body2">Use these client certificates to experiment with various success and failure scenarios. The p12 files all use the same password of, "udap-test".</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <a href="https://storage.googleapis.com/cert_client_downloads/fhirlabs.net.client.pfx">fhirlabs.net.client.pfx</a><br/>
+                    <a href="https://storage.googleapis.com/cert_client_downloads/fhirlabs.net.ecdsa.client.pfx">fhirlabs.net.ecdsa.client.pfx</a><br/>
+                    <a href="https://storage.googleapis.com/cert_client_downloads/fhirlabs.net.expired.client.pfx">fhirlabs.net.expired.client.pfx</a><br/>
+                    <a href="https://storage.googleapis.com/cert_client_downloads/fhirlabs.net.mismatchBaseUrl.client.pfx">fhirlabs.net.mismatchBaseUrl.client.pfx</a><br/>
+                    <a href="https://storage.googleapis.com/cert_client_downloads/fhirlabs.net.mismatchSan.client.pfx">fhirlabs.net.mismatchSan.client.pfx</a><br/>
+                    <a href="https://storage.googleapis.com/cert_client_downloads/fhirlabs.net.revoked.client.pfx">fhirlabs.net.revoked.client.pfx</a><br/>
+                    <a href="https://storage.googleapis.com/cert_client_downloads/fhirlabs.net.untrusted.client.pfx">fhirlabs.net.untrusted.client.pfx</a><br/>
+                </MudCardContent>
+            </MudCard>
+
+            <MudCard Class="mb-4">
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.body1" Color="Color.Primary">Build FhirLabs Community Certificates</MudText>
+                        <MudText Typo="Typo.body2">Generate your own personal zip package of UDAP test certificates
+                            from the FhirLabs community (<code>udap://fhirlabs.net/</code>). Select up to 10 subject alternative names. The pack will include one RSA and one ECDSA certificate.</MudText>
+                        <MudText Typo="Typo.body2" Class="mt-2">
+                            Trust Anchor: <a href="https://storage.googleapis.com/crl.fhircerts.net/certs/SureFhirLabs_CA.cer" target="_blank">SureFhirLabs_CA.cer</a>
+                        </MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudList T="string">
+                        @foreach (var item in SubjectAltNames)
+                        {
+                            <MudListItem OnClick="@(() => RemoveSubjectAltName(item))" Text=@item Icon="@Icons.Material.Filled.Remove"/>
+                        }
+                    </MudList>
+                    <MudTextField @bind-Value="subjectAltName" Variant="Variant.Outlined"/>
+                    <MudButton OnClick="@(() => AddSubjectAltName())" Color="Color.Error">Add Subject Alt Name</MudButton>
+
+                    <MudText Typo="Typo.body2" Class="mt-3">Valid for</MudText>
+                    <MudRadioGroup T="int" @bind-Value="_validityDays" data-testid="certificate-validity">
+                        @foreach (var days in CertificateValidity.AllowedDays)
+                        {
+                            <MudRadio T="int" Value="@days" Color="Color.Primary" Dense="true" data-testid="@($"certificate-validity-{days}")">@CertificateValidity.Label(days)</MudRadio>
+                        }
+                    </MudRadioGroup>
+                    <MudText Typo="Typo.caption">Test certificates are short-lived, so a key that leaks stops working on its own. Issue a new one when it expires.</MudText>
+
+                    <MudFab HtmlTag="label"
+                            Class="ma-2"
+                            Size="Size.Small"
+                            Color="Color.Primary"
+                            StartIcon="@Icons.Material.Filled.FolderZip"
+                            Label="Download FhirLabs Certificate Pack"
+                            IconSize="Size.Small"
+                            Disabled="@(!SubjectAltNames.Any())"
+                            OnClick="@BuildMyTestCertificatePackage"/>
+                </MudCardContent>
+            </MudCard>
+
+        </MudItem>
+        <MudItem xs="12" md="6">
+            <MudCard Class="mb-4">
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.body1" Color="Color.Primary">Build FhirLabs Mock TEFCA Community Certificates</MudText>
+                        <MudText Typo="Typo.body2">Generate a test certificate for the TEFCA community (<code>tefca://test-community</code>). Choose whether you need a <b>server</b> certificate (for signing UDAP metadata at your FHIR endpoint) or a <b>client</b> certificate (for registration and token requests with a specific exchange purpose).</MudText>
+                        <MudText Typo="Typo.body2" Class="mt-2">
+                            Trust Anchor: <a href="https://storage.googleapis.com/crl.fhircerts.net/certs/TEFCA_Test_CA.cer" target="_blank">TEFCA_Test_CA.cer</a>
+                        </MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudRadioGroup @bind-Value="_tefcaCertType">
+                        <MudRadio Value="@("client")" Color="Color.Primary">Client Certificate</MudRadio>
+                        <MudRadio Value="@("server")" Color="Color.Primary">Server Certificate</MudRadio>
+                    </MudRadioGroup>
+
+                    <MudText Typo="Typo.body2" Class="mt-3">Valid for</MudText>
+                    <MudRadioGroup T="int" @bind-Value="_tefcaValidityDays" data-testid="tefca-certificate-validity">
+                        @foreach (var days in CertificateValidity.AllowedDays)
+                        {
+                            <MudRadio T="int" Value="@days" Color="Color.Primary" Dense="true" data-testid="@($"tefca-certificate-validity-{days}")">@CertificateValidity.Label(days)</MudRadio>
+                        }
+                    </MudRadioGroup>
+                    <MudText Typo="Typo.caption">Test certificates are short-lived, so a key that leaks stops working on its own. Issue a new one when it expires.</MudText>
+
+                    @if (_tefcaCertType == "server")
+                    {
+                        <MudText Typo="Typo.body2" Class="mt-2 mb-1">Add the base URL(s) of your FHIR server. These become the SAN URIs in the certificate. Up to 10 SANs.</MudText>
+                        <MudList T="string">
+                            @foreach (var item in TefcaServerSans)
+                            {
+                                <MudListItem OnClick="@(() => RemoveTefcaServerSan(item))" Text=@item Icon="@Icons.Material.Filled.Remove"/>
+                            }
+                        </MudList>
+                        <MudTextField @bind-Value="_tefcaServerSan"
+                                      Label="FHIR Server Base URL"
+                                      Placeholder="https://myfhirserver.com/fhir/r4"
+                                      Variant="Variant.Outlined"/>
+                        <MudButton OnClick="@AddTefcaServerSan" Color="Color.Error">Add Subject Alt Name</MudButton>
+
+                        <MudFab HtmlTag="label"
+                                Class="ma-2 mt-4"
+                                Size="Size.Small"
+                                Color="Color.Primary"
+                                StartIcon="@Icons.Material.Filled.FolderZip"
+                                Label="Download TEFCA Server Certificate"
+                                IconSize="Size.Small"
+                                Disabled="@(!TefcaCanGenerate)"
+                                OnClick="@BuildTefcaTestCertificatePackage"/>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Class="mt-2">The client certificate will include a SAN URI for every valid TEFCA Exchange Purpose (XP) code, plus one <code>INVALID</code> entry for testing rejection scenarios. Each SAN follows the format <code>&lt;prefix&gt;#&lt;XP-CODE&gt;</code>, per <a href="https://rce.sequoiaproject.org/wp-content/uploads/2026/02/SOP-Facilitated-FHIR-Implementation-2.0-Draft-508.pdf#page=14" target="_blank">TEFCA SOP v2.0 Section 6.11</a>.</MudText>
+                        <MudTextField @bind-Value="_tefcaSanPrefix"
+                                      Label="SAN URI Prefix"
+                                      HelperText="The base URI prepended to each XP code (e.g. urn:oid:2.999)"
+                                      Variant="Variant.Outlined"
+                                      Class="mt-2"/>
+                        <MudText Typo="Typo.caption" Class="mt-2 mb-1"><b>Included SANs:</b></MudText>
+                        <MudList T="string" Dense="true">
+                            @foreach (var san in TefcaClientSans)
+                            {
+                                <MudListItem Dense="true" Icon="@Icons.Material.Filled.Link">
+                                    <MudText Typo="Typo.caption">@san</MudText>
+                                </MudListItem>
+                            }
+                        </MudList>
+
+                        <MudFab HtmlTag="label"
+                                Class="ma-2"
+                                Size="Size.Small"
+                                Color="Color.Primary"
+                                StartIcon="@Icons.Material.Filled.FolderZip"
+                                Label="Download TEFCA Client Certificate"
+                                IconSize="Size.Small"
+                                OnClick="@BuildTefcaTestCertificatePackage"/>
+                    }
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+</MudContainer>
