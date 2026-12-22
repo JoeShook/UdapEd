@@ -1,0 +1,126 @@
+﻿@inject IInfrastructure Infrastructure
+@inject IDiscoveryService DiscoveryService
+@inject ISnackbar Snackbar
+
+<MudPaper Class="pa-6 mt-4" data-testid="settings-client-ip">
+    <MudText Typo="Typo.h6">Client IP</MudText>
+    <MudText Typo="Typo.body2" Color="Color.Primary">@(string.IsNullOrEmpty(_myIp) ? "Not available here." : _myIp)</MudText>
+    <MudText Typo="Typo.caption" Class="d-block">
+        The address servers see for this tool, because every request goes out through its backend.
+        Certification and testing tools that must identify you may ask for it as the "User IP".
+    </MudText>
+</MudPaper>
+
+<MudPaper Class="pa-6 mt-4" data-testid="settings-client-headers">
+    <MudText Typo="Typo.h6">HTTP client headers</MudText>
+    <MudText Typo="Typo.caption" Class="d-block mb-2">
+        Headers added to the requests this tool sends. Some test tools ask for one to identify you.
+    </MudText>
+    <MudTable Items="@Headers" Hover Striped Dense="@true" ReadOnly="@false" CanCancelEdit="@true" Elevation="0"
+              OnCommitEditClick="CommitItem"
+              RowEditCancel="ItemHasBeenCanceled"
+              IsEditRowSwitchingBlocked="@true">
+        <ToolBarContent>
+            <MudSpacer/>
+            <MudTooltip Text="Add">
+                <MudFab StartIcon="@Icons.Material.Filled.Add"
+                        Color="Color.Success"
+                        @onclick="AddRow"
+                        Size="Size.Small"/>
+            </MudTooltip>
+        </ToolBarContent>
+        <HeaderContent>
+            <MudTh>Name</MudTh>
+            <MudTh>Value</MudTh>
+        </HeaderContent>
+        <RowTemplate Context="clientHeader">
+            <MudTd DataLabel="Name">@clientHeader.Name</MudTd>
+            <MudTd DataLabel="Value">@clientHeader.Value</MudTd>
+            <MudTd @onclick:stopPropagation="true">
+                <MudTooltip Text="Delete">
+                    <MudFab HtmlTag="label"
+                            Size="Size.Small"
+                            Color="Color.Warning"
+                            StartIcon="@Icons.Material.Filled.DeleteForever"
+                            class="ma-2"
+                            OnClick="() => RemoveClientHeader(clientHeader)"
+                            Disabled="@_rowInEditMode"/>
+                </MudTooltip>
+            </MudTd>
+        </RowTemplate>
+        <RowEditingTemplate Context="clientHeader">
+            <MudTd DataLabel="Name">
+                <MudTextField @bind-Value="@clientHeader.Name" Required/>
+            </MudTd>
+            <MudTd DataLabel="Value">
+                <MudTextField @bind-Value="@clientHeader.Value" Required/>
+            </MudTd>
+        </RowEditingTemplate>
+    </MudTable>
+</MudPaper>
+
+<MudPaper Class="pa-6 mt-4" data-testid="settings-local-store">
+    <MudText Typo="Typo.h6">Saved state in this browser</MudText>
+    <MudText Typo="Typo.caption" Class="d-block mb-2">
+        UdapEd keeps its state in this browser's local store. Now and then a new version can't read what an older one saved; clearing it resets the app.
+    </MudText>
+    <MudButton Variant="Variant.Filled"
+               Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.DeleteSweep"
+               data-testid="settings-clear-local-store"
+               OnClick="@ClearLocalStore">Clear Local Store</MudButton>
+
+    <MudExpansionPanels Elevation="0" Class="mt-3">
+        <MudExpansionPanel Text="View AppState JSON">
+            <MudPaper Class="pa-2" Style="background-color: #23272f;">
+                <pre style="color: #fff; white-space: pre-wrap; word-break: break-all;">@AppState.GetJson()</pre>
+            </MudPaper>
+        </MudExpansionPanel>
+    </MudExpansionPanels>
+</MudPaper>
+
+@code {
+    [CascadingParameter] public CascadingAppState AppState { get; set; } = null!;
+
+    private string _myIp = string.Empty;
+    private bool _rowInEditMode;
+    private List<ClientHeader> Headers { get; set; } = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _myIp = await Infrastructure.GetMyIp();
+        Headers = AppState.ClientHeaders?.Headers ?? new List<ClientHeader>();
+    }
+
+    private void AddRow()
+    {
+        Headers.Add(new ClientHeader());
+        _rowInEditMode = true;
+    }
+
+    private async Task RemoveClientHeader(ClientHeader clientHeader)
+    {
+        var header = Headers.FirstOrDefault(h => h.Name == clientHeader.Name);
+        if (header != null) Headers.Remove(header);
+        await AppState.SetPropertyAsync(this, nameof(AppState.ClientHeaders), Headers);
+    }
+
+    private async Task CommitItem(object obj)
+    {
+        await AppState.SetPropertyAsync(this, nameof(AppState.ClientHeaders), new ClientHeaders { Headers = Headers });
+        await DiscoveryService.SetClientHeaders(Headers.ToDictionary(h => h.Name, h => h.Value));
+        _rowInEditMode = false;
+    }
+
+    private void ItemHasBeenCanceled(object obj)
+    {
+        Headers.Remove((ClientHeader)obj);
+        _rowInEditMode = false;
+    }
+
+    private async Task ClearLocalStore()
+    {
+        await AppState.ResetStateAsync();
+        Snackbar.Add("Local store cleared.", Severity.Success, config => { config.VisibleStateDuration = 2000; });
+    }
+}
