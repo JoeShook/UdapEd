@@ -12,9 +12,11 @@ using System.Text;
 using Microsoft.AspNetCore.Components;
 using Microsoft.IdentityModel.Tokens;
 using Udap.Client.Messages;
+using Udap.Common.Extensions;
 using UdapEd.Shared.Components;
 using Microsoft.AspNetCore.WebUtilities;
 using UdapEd.Shared.Conformance;
+using UdapEd.Shared.Extensions;
 using UdapEd.Shared.Model;
 using UdapEd.Shared.Services;
 
@@ -424,6 +426,58 @@ public abstract class AuthorizationCodePage : ComponentBase
 
         request.Form = form;
         _checkedParRequest = null;
+    }
+
+    // ---------- sign out at the data holder ----------
+
+    protected internal bool _signOutBusy;
+    protected internal string? _signOutError;
+
+    /// <summary>
+    /// The server ends a session for the app an identity token names, so there is nothing to ask with until a
+    /// token response carried one.
+    /// </summary>
+    protected internal bool CanSignOutAtDataHolder => !string.IsNullOrEmpty(AppState.AccessTokens?.IdentityToken);
+
+    /// <summary>
+    /// Sends the browser to the authorization server's end session endpoint (OpenID Connect RP-Initiated Logout).
+    /// The server sends it back to this page, which the client registered as a post_logout_redirect_uri. The
+    /// tokens held here are kept: ending the session does not revoke them.
+    /// </summary>
+    protected internal async Task SignOutAtDataHolder()
+    {
+        var identityToken = AppState.AccessTokens?.IdentityToken;
+
+        if (string.IsNullOrEmpty(identityToken))
+        {
+            return;
+        }
+
+        _signOutError = null;
+        _signOutBusy = true;
+
+        try
+        {
+            // The same address the page sends as redirect_uri.
+            var returnAddress = DataHolderSession.ReturnAddress(NavManager.Uri.RemoveQueryParameters().ToPlatformScheme());
+            var result = await AccessService.GetDataHolderSignOutUrl(identityToken, returnAddress);
+
+            if (string.IsNullOrEmpty(result.Url))
+            {
+                _signOutError = result.Error ?? "Could not find where the server ends a session.";
+                return;
+            }
+
+            NavManager.NavigateTo(result.Url, forceLoad: true);
+        }
+        catch (Exception ex)
+        {
+            _signOutError = ex.Message;
+        }
+        finally
+        {
+            _signOutBusy = false;
+        }
     }
 
     // ---------- display ----------

@@ -124,6 +124,39 @@ public class AuthorizationCodeTests(BrowserFixture browser, ITestOutputHelper ou
             output.WriteLine(pushed
                 ? "Received an access token after a pushed authorization request"
                 : "Received an access token for the authorization_code registration");
+
+            // Sign out at the data holder: the server ends the login session and sends the browser back to this
+            // page, which the registration named in post_logout_redirect_uris. A deploy without the button, or a
+            // token response without an identity token, leaves this out.
+            var signOut = ui.ByTestId("b2b-data-holder-sign-out").First;
+
+            if (await signOut.CountAsync() > 0 && await signOut.IsEnabledAsync())
+            {
+                var visited = new List<string>();
+                page.FrameNavigated += (_, frame) =>
+                {
+                    if (frame == page.MainFrame)
+                    {
+                        visited.Add(frame.Url.Split('?')[0]);
+                    }
+                };
+
+                await signOut.ClickAsync();
+                await page.WaitForURLAsync(
+                    url => url.Contains("/udapBusinessToBusiness") && !url.Contains("code="),
+                    new PageWaitForURLOptions { Timeout = 120_000 });
+                await ui.ByTestId("client-select").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
+
+                output.WriteLine($"Signed out at the data holder by way of {string.Join(" -> ", visited)}");
+                Assert.Contains(visited, url => !url.StartsWith(E2ESettings.UdapEdUrl!, StringComparison.OrdinalIgnoreCase));
+                await Assertions.Expect(ui.ByTestId("b2b-data-holder-sign-out-error")).ToHaveCountAsync(0);
+            }
+            else
+            {
+                output.WriteLine(await signOut.CountAsync() == 0
+                    ? "No sign-out button on this deploy"
+                    : "The token response had no identity token, so sign out at the data holder is not offered");
+            }
         }
         catch
         {

@@ -404,6 +404,14 @@ internal class AccessService : IAccessService
             request);
     }
 
+    public Task<DataHolderSignOutResult> GetDataHolderSignOutUrl(string identityToken, string postLogoutRedirectUri)
+    {
+        return Task.FromResult(new DataHolderSignOutResult
+        {
+            Error = "Signing out at the data holder is not supported in this app. Use UdapEd in a browser."
+        });
+    }
+
     public Task<bool> DeleteAccessToken()
     {
         SecureStorage.Default.Remove(UdapEdConstants.TOKEN);

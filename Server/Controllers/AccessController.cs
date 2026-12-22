@@ -10,6 +10,7 @@
 using System.Net;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using Duende.IdentityModel.Client;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
@@ -405,6 +406,69 @@ public class AccessController : Controller
             string.IsNullOrEmpty(community) ? null : community,
             request,
             token));
+    }
+
+    /// <summary>
+    /// Where the browser goes to end the user's login session at the data holder (OpenID Connect RP-Initiated
+    /// Logout). The identity token is not validated: its <c>iss</c> only says whose discovery document to read,
+    /// and the token goes along as a hint for that server to judge.
+    /// </summary>
+    [HttpPost("DataHolderSignOutUrl")]
+    public async Task<IActionResult> DataHolderSignOutUrl(
+        [FromBody] DataHolderSignOutRequest request,
+        CancellationToken token)
+    {
+        var issuer = DataHolderSession.ReadIssuer(request.IdentityToken);
+
+        if (issuer == null)
+        {
+            return Ok(new DataHolderSignOutResult
+            {
+                Error = "The identity token has no iss claim, so there is no server to ask."
+            });
+        }
+
+        if (!DataHolderSession.IsWebAddress(issuer))
+        {
+            return Ok(new DataHolderSignOutResult
+            {
+                Error = $"The identity token's iss, {issuer}, is not a web address."
+            });
+        }
+
+        if (!Uri.TryCreate(request.PostLogoutRedirectUri, UriKind.Absolute, out _))
+        {
+            return Ok(new DataHolderSignOutResult { Error = "There is no address for the server to send the browser back to." });
+        }
+
+        var discovery = await _httpClient.GetDiscoveryDocumentAsync(new DiscoveryDocumentRequest
+        {
+            Address = issuer,
+            Policy = { ValidateEndpoints = false }
+        }, token);
+
+        if (discovery.IsError)
+        {
+            _logger.LogInformation("Data holder {Issuer} discovery failed: {Error}", issuer, discovery.Error);
+
+            return Ok(new DataHolderSignOutResult
+            {
+                Error = $"Could not read {issuer}'s OpenID Connect discovery document: {discovery.Error}"
+            });
+        }
+
+        if (!DataHolderSession.IsWebAddress(discovery.EndSessionEndpoint))
+        {
+            return Ok(new DataHolderSignOutResult
+            {
+                Error = $"{issuer} has no end_session_endpoint in its OpenID Connect discovery document, so it cannot be asked to end your session."
+            });
+        }
+
+        return Ok(new DataHolderSignOutResult
+        {
+            Url = DataHolderSession.BuildUrl(discovery.EndSessionEndpoint!, request.IdentityToken!, request.PostLogoutRedirectUri!)
+        });
     }
 
     [HttpDelete]

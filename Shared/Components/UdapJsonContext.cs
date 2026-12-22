@@ -18,6 +18,8 @@ namespace UdapEd.Shared.Components;
 [JsonSerializable(typeof(PushedAuthorizationBuildModel))]
 [JsonSerializable(typeof(PushedAuthorizationRequestModel))]
 [JsonSerializable(typeof(PushedAuthorizationResult))]
+[JsonSerializable(typeof(DataHolderSignOutRequest))]
+[JsonSerializable(typeof(DataHolderSignOutResult))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(KeyValuePair<string, string>))]
 public partial class UdapJsonContext : JsonSerializerContext
