@@ -86,6 +86,13 @@ public class RegistrationDocument
     [JsonPropertyName(UdapConstants.RegistrationDocumentValues.RedirectUris)]
     public ICollection<string>? RedirectUris { get; set; }
 
+    /// <summary>
+    /// Where the server may send the browser after the client asked it to end the user's session
+    /// (OpenID Connect RP-Initiated Logout 1.0, section 3.1).
+    /// </summary>
+    [JsonPropertyName("post_logout_redirect_uris")]
+    public ICollection<string>? PostLogoutRedirectUris { get; set; }
+
     // /// <summary>
     // /// URL string that references a logo for the client.  If present, the
     // /// server SHOULD display this image to the end-user during approval.

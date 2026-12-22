@@ -46,4 +46,11 @@ public interface IAccessService
         PushedAuthorizationRequestModel request,
         string? metadataUrl,
         string? community);
+
+    /// <summary>
+    /// Where to send the browser to end the user's login session at the data holder (OpenID Connect RP-Initiated
+    /// Logout): the end session endpoint of the server that issued <paramref name="identityToken"/>, with the
+    /// token as a hint and <paramref name="postLogoutRedirectUri"/> as the address to come back to.
+    /// </summary>
+    Task<DataHolderSignOutResult> GetDataHolderSignOutUrl(string identityToken, string postLogoutRedirectUri);
 }

@@ -679,6 +679,14 @@ public partial class UdapRegistration : IAsyncDisposable
 
             var request = dcrBuilder.Build();
 
+            if (!cancelRegistration)
+            {
+                // Where the server may send the browser after this app asked it to end the user's session
+                // (OpenID Connect RP-Initiated Logout). The builder has no method for the field, so it is set
+                // on the document, and the signing side copies it into the statement.
+                DataHolderSession.AddPostLogoutRedirectUris(request, redirectUrls);
+            }
+
             if (DPoPEnabled)
             {
                 request["dpop_enabled"] = true;

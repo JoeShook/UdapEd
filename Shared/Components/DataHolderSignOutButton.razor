@@ -1,0 +1,30 @@
+@using UdapEd.Shared.Pages
+
+@if (Host.IsAuthorizationCodeFlow && Host.AppState.AccessTokens is { IsError: false, AccessToken.Length: > 0 })
+{
+    <div class="d-flex flex-wrap align-center gap-2 mt-3">
+        <MudTooltip Text="Ends your login session at the data holder. The tokens held here are kept.">
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Secondary"
+                       ButtonType="ButtonType.Button"
+                       Disabled="@(Host._signOutBusy || !Host.CanSignOutAtDataHolder)"
+                       OnClick="Host.SignOutAtDataHolder"
+                       data-testid="@($"{Host.TestPrefix}-data-holder-sign-out")">Sign out at the data holder</MudButton>
+        </MudTooltip>
+        @if (!Host.CanSignOutAtDataHolder)
+        {
+            <MudText Typo="Typo.caption" data-testid="@($"{Host.TestPrefix}-data-holder-sign-out-help")">
+                The server needs an identity token to know which app is asking. Request the openid scope to get one.
+            </MudText>
+        }
+    </div>
+    @if (Host._signOutError != null)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2" data-testid="@($"{Host.TestPrefix}-data-holder-sign-out-error")">@Host._signOutError</MudAlert>
+    }
+}
+
+@code {
+    /// <summary>The page this button belongs to. It owns the state; this component only draws it.</summary>
+    [Parameter, EditorRequired] public AuthorizationCodePage Host { get; set; } = null!;
+}

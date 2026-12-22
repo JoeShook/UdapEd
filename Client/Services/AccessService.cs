@@ -153,6 +153,25 @@ public class AccessService : IAccessService
         return await result.Content.ReadFromJsonAsync(UdapJsonContext.UdapDefault.PushedAuthorizationResult);
     }
 
+    public async Task<DataHolderSignOutResult> GetDataHolderSignOutUrl(string identityToken, string postLogoutRedirectUri)
+    {
+        var result = await _httpClient.PostAsJsonAsync(
+            "Access/DataHolderSignOutUrl",
+            new DataHolderSignOutRequest { IdentityToken = identityToken, PostLogoutRedirectUri = postLogoutRedirectUri },
+            UdapJsonContext.UdapDefault.DataHolderSignOutRequest);
+
+        if (!result.IsSuccessStatusCode)
+        {
+            return new DataHolderSignOutResult
+            {
+                Error = $"UdapEd could not ask the server: {(int)result.StatusCode} {await result.Content.ReadAsStringAsync()}"
+            };
+        }
+
+        return await result.Content.ReadFromJsonAsync(UdapJsonContext.UdapDefault.DataHolderSignOutResult)
+               ?? new DataHolderSignOutResult { Error = "No response." };
+    }
+
     public async Task<bool> DeleteAccessToken()
     {
         var result = await _httpClient.DeleteAsync("Access");
