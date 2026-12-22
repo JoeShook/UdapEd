@@ -9,31 +9,17 @@
 
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
-using Microsoft.JSInterop;
-using MudBlazor;
-using UdapEd.Shared.Components;
-using UdapEd.Shared.Model;
-using UdapEd.Shared.Services;
 
 namespace UdapEd.Shared.Pages;
 
 public partial class Index
 {
-    [CascadingParameter] public CascadingAppState AppState { get; set; } = null!;
-    [Inject] ISnackbar Snackbar { get; set; } = null!;
-    [Inject] IJSRuntime JSRuntime { get; set; } = null!;
-
     private ErrorBoundary? ErrorBoundary { get; set; }
-    private string _myIp = string.Empty;
     private string _fhirLabsCommunityList = string.Empty;
-    private bool _rowInEditMode;
 
     protected override async Task OnInitializedAsync()
     {
-        _myIp = await Infrastructure.GetMyIp();
-
         await GetCommunities();
-        Headers = AppState.ClientHeaders?.Headers ?? new List<ClientHeader>();
     }
 
     protected override void OnParametersSet()
@@ -45,45 +31,5 @@ public partial class Index
     {
         var html = await DiscoveryService.GetFhirLabsCommunityList();
         _fhirLabsCommunityList = System.Text.RegularExpressions.Regex.Replace(html, @"<style[\s\S]*?</style>", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-    }
-
-    private List<ClientHeader> Headers { get; set; } = new();
-
-    private void AddRow()
-    {
-        Headers.Add(new ClientHeader());
-        _rowInEditMode = true;
-    }
-
-    private async Task RemoveClientHeader(ClientHeader clientHeader)
-    {
-        var header = Headers.FirstOrDefault(h => h.Name == clientHeader.Name);
-        if (header != null) Headers.Remove(header);
-        await AppState.SetPropertyAsync(this, nameof(AppState.ClientHeaders), Headers);
-    }
-
-    private async Task CommitItem(object obj)
-    {
-        await AppState.SetPropertyAsync(this, nameof(AppState.ClientHeaders), new ClientHeaders { Headers = Headers });
-        await DiscoveryService.SetClientHeaders(Headers.ToDictionary(h => h.Name, h => h.Value));
-        _rowInEditMode = false;
-    }
-
-    private void ItemHasBeenCanceled(object obj)
-    {
-        Headers.Remove((ClientHeader)obj);
-        _rowInEditMode = false;
-    }
-
-    private void Callback(string obj)
-    {
-        throw new NotImplementedException();
-    }
-
-    // Clears a named entry from the browser's local storage
-    private async Task ClearLocalStore()
-    {
-        await AppState.ResetStateAsync();
-        Snackbar.Add("Local store cleared.", Severity.Success, config => { config.VisibleStateDuration = 2000; });
     }
 }
