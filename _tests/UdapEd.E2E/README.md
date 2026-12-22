@@ -98,6 +98,8 @@ authorization server instead of creating another, so repeated runs do not accumu
 | `UDAPED_CERT_ISSUER_URL` | the deployed UdapEd | UdapEd that issues the E2E certificate |
 | `UDAPED_HEADED` | `0` | `1` shows the browser |
 | `UDAPED_SLOWMO` | `0` | milliseconds between browser actions, for watching a run |
+| `UDAPED_IDP_ACCOUNT` | first account | test account to sign in with at the identity provider, by the name on its button |
+| `UDAPED_IDP_REFUSED_ACCOUNT` | unset | test account the data holder must refuse for its assurance level (acr), for example `Bob`; unset skips that check |
 
 ## When a test fails
 

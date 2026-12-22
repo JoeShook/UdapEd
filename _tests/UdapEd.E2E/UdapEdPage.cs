@@ -235,11 +235,19 @@ public sealed class UdapEdPage(IPage page)
     /// <summary>
     /// Signs in on an authorization server or IdP sign-in page with its first test account. Handles both page styles:
     /// the SecuredControls one-click account buttons, and Udap.UI's fill-in buttons followed by Login.
+    /// With <paramref name="account"/>, the test account whose button shows that name instead of the first.
     /// </summary>
-    public async Task SignInWithTestAccountAsync()
+    public async Task SignInWithTestAccountAsync(string? account = null)
     {
         var oneClick = Page.Locator("button.sc-account");
         var fillIn = Page.Locator("[data-test-account='true']");
+        if (!string.IsNullOrEmpty(account))
+        {
+            var named = new LocatorFilterOptions { HasTextRegex = new Regex(Regex.Escape(account), RegexOptions.IgnoreCase) };
+            oneClick = oneClick.Filter(named);
+            fillIn = fillIn.Filter(named);
+        }
+
         await oneClick.Or(fillIn).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
 
         if (await oneClick.CountAsync() > 0)

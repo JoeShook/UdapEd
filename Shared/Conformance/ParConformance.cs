@@ -159,6 +159,19 @@ public static class ParConformance
                 ? "This assertion carries none. A server that requires one (hl7-b2b, for example) rejects the request here, before the user is sent to log in"
                 : $"Signed into this assertion: {string.Join(", ", names)}. The token request that follows must not repeat them"));
 
+        var identityToken = JwtInspection.Parse((extensions?[UserIdTokenExtension.Name] as System.Text.Json.Nodes.JsonObject)?.String("id_token"));
+        if (identityToken != null)
+        {
+            var acr = identityToken.Payload.String("acr");
+            var issuer = identityToken.Payload.String("iss") ?? "an unnamed issuer";
+            checks.Add(new ConformanceCheck("ssraa:5.2.1",
+                $"The identity token in {UserIdTokenExtension.Name} states the user's assurance level (acr)",
+                CheckOutcome.Info,
+                acr == null
+                    ? $"The token from {issuer} has no acr claim. A data holder that requires an assurance level from this identity service refuses the request here"
+                    : $"acr is {acr}, from {issuer}. A data holder may accept this identity service only at certain levels, and refuses the request here when the token states another"));
+        }
+
         return checks;
     }
 

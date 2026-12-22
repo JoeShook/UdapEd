@@ -72,8 +72,38 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
     /// trusts the identity provider signs the user in from the token; any other shows its sign-in page, which
     /// <paramref name="mustNotSignInAgain"/> turns into a failure.
     /// </summary>
-    private async Task PushIdentityTokenAndGetAccessTokenAsync(IPage page, bool mustNotSignInAgain)
+    /// <summary>
+    /// The data holder accepts the identity provider only at certain assurance levels (acr). A user below them is
+    /// refused at the push, before the browser is sent anywhere.
+    /// </summary>
+    [E2EFact]
+    public async Task Identity_Token_Below_The_Required_Assurance_Level_Is_Refused_At_The_Push()
     {
+        if (string.IsNullOrEmpty(E2ESettings.RefusedIdentityProviderAccount))
+        {
+            output.WriteLine("UDAPED_IDP_REFUSED_ACCOUNT is not set: no account is expected to be refused.");
+            return;
+        }
+
+        var page = await browser.NewPageAsync();
+
+        try
+        {
+            await PushIdentityTokenAndGetAccessTokenAsync(page, mustNotSignInAgain: false,
+                account: E2ESettings.RefusedIdentityProviderAccount, refusedWith: "acr is not accepted");
+        }
+        catch
+        {
+            await BrowserFixture.SaveTraceAsync(page, nameof(Identity_Token_Below_The_Required_Assurance_Level_Is_Refused_At_The_Push));
+            throw;
+        }
+    }
+
+    private async Task PushIdentityTokenAndGetAccessTokenAsync(IPage page, bool mustNotSignInAgain,
+        string? account = null, string? refusedWith = null)
+    {
+        account ??= E2ESettings.IdentityProviderAccount;
+
         var ui = new UdapEdPage(page);
 
         // The identity providers are part of the host's configuration. A UdapEd without any (or one built
@@ -98,8 +128,8 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
 
         // Sign in at the identity provider. The browser leaves UdapEd and comes back to the Consumer page.
         await ui.ByTestId($"consumer-idp-sign-in-{provider}").First.ClickAsync();
-        await ui.SignInWithTestAccountAsync();
-        output.WriteLine("Signed in at the identity provider with a test account");
+        await ui.SignInWithTestAccountAsync(account);
+        output.WriteLine($"Signed in at the identity provider with {account ?? "its first test account"}");
 
         var signedIn = ui.ByTestId("consumer-idp-signed-in").First;
         var allow = page.Locator("button[name='Input.Button' i][value='yes']");
@@ -155,6 +185,16 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
                          $"{identity.RootElement.GetProperty("iss").GetString()}");
 
         await ui.ByTestId("consumer-par-push").First.ClickAsync();
+
+        if (refusedWith != null)
+        {
+            var refusal = await ui.WaitForTextAsync("consumer-par-response-error", refusedWith);
+            await Assertions.Expect(ui.ByTestId("consumer-par-request-uri")).ToHaveCountAsync(0);
+            output.WriteLine($"The server refused the pushed request: {refusal.Trim()} " +
+                             $"(acr {(identity.RootElement.TryGetProperty("acr", out var acr) ? acr.GetString() : "absent")})");
+            return;
+        }
+
         var requestUri = await ui.WaitForTextAsync("consumer-par-request-uri", "urn:ietf:params:oauth:request_uri:");
         output.WriteLine($"Pushed the authorization request; the server answered with {requestUri.Trim()}");
 
