@@ -17,6 +17,35 @@ public partial class Certificates
 {
     [Inject] IInfrastructure Infrastructure { get; set; } = null!;
     [Inject] IFileSaveService FileSaveService { get; set; } = null!;
+    [Inject] MudBlazor.ISnackbar Snackbar { get; set; } = null!;
+
+    /// <summary>Which kind of certificate is open; none shows the cards.</summary>
+    [Parameter] public string? Kind { get; set; }
+
+    /// <summary>One card on the page: a kind of test certificate this tool hands out, or will.</summary>
+    private sealed record CertificateKind(
+        string Key, string Profile, string Title, string Summary, string Community, string[] Algorithms, bool Available = true);
+
+    private static readonly CertificateKind[] Kinds =
+    [
+        new("ssraa", "SSRAA", "FhirLabs community",
+            "Build your own client certificates for the standard test community: one RSA and one ECDSA, with the subject alternative names you choose.",
+            "udap://fhirlabs.net/", ["RSA", "ECDSA"]),
+        new("tefca", "TEFCA mock", "Mock TEFCA community",
+            "Build a server certificate for your FHIR endpoint, or a client certificate that carries every exchange purpose code.",
+            "tefca://test-community", ["RSA"]),
+        new("ready-made", "SSRAA", "Ready-made test certificates",
+            "Download fixed client certificates for success and failure cases: expired, revoked, untrusted, mismatched names.",
+            "udap://fhirlabs.net/", ["RSA", "ECDSA"]),
+        new("ssraa-pqc", "SSRAA · post-quantum", "FhirLabs post-quantum community",
+            "Client certificates signed with ML-DSA under a post-quantum certificate authority.",
+            "udap://pqc.fhirlabs", ["ML-DSA-87"], Available: false),
+        new("tefca-pqc", "TEFCA mock · post-quantum", "Mock TEFCA post-quantum community",
+            "The mock TEFCA server and client certificates, signed with ML-DSA under a post-quantum certificate authority.",
+            "Community name to come", ["ML-DSA-87"], Available: false)
+    ];
+
+    private CertificateKind? Selected => Kinds.FirstOrDefault(k => string.Equals(k.Key, Kind, StringComparison.OrdinalIgnoreCase));
 
     private string subjectAltName = "";
     private List<string> SubjectAltNames { get; set; } = new List<string>();
@@ -46,6 +75,10 @@ public partial class Certificates
     private async Task BuildMyTestCertificatePackage()
     {
         byte[] zipFile = await Infrastructure.BuildMyTestCertificatePackage(SubjectAltNames, _validityDays);
+        if (NothingBuilt(zipFile))
+        {
+            return;
+        }
 
         // Delegate saving to a platform-specific service
         await FileSaveService.SaveAsync("UdapEdCertificatePack.zip", zipFile, "application/zip");
@@ -98,9 +131,25 @@ public partial class Certificates
             : TefcaServerSans;
 
         byte[] zipFile = await Infrastructure.BuildTefcaTestCertificatePackage(sans, _tefcaValidityDays);
+        if (NothingBuilt(zipFile))
+        {
+            return;
+        }
         var filename = _tefcaCertType == "client"
             ? "TefcaMockClientCertificatePack.zip"
             : "TefcaMockServerCertificatePack.zip";
         await FileSaveService.SaveAsync(filename, zipFile, "application/zip");
+    }
+
+    /// <summary>The server answers a failed build with nothing; say so, and do not save an empty file.</summary>
+    private bool NothingBuilt(byte[] zipFile)
+    {
+        if (zipFile.Length > 0)
+        {
+            return false;
+        }
+
+        Snackbar.Add("The certificates could not be built. Nothing was downloaded.", MudBlazor.Severity.Error);
+        return true;
     }
 }
