@@ -331,7 +331,10 @@ public class IdentityProviderController : Controller
             state: pending.State,
             nonce: pending.Nonce,
             codeChallenge: Base64UrlEncoder.Encode(SHA256.HashData(Encoding.ASCII.GetBytes(pending.CodeVerifier))),
-            codeChallengeMethod: OidcConstants.CodeChallengeMethods.Sha256);
+            codeChallengeMethod: OidcConstants.CodeChallengeMethods.Sha256,
+            // The user signs in each time. A session left at the identity service from an earlier sign-in, which
+            // outlives the identity token by hours, is not picked up again.
+            prompt: OidcConstants.PromptModes.Login);
 
         return Redirect(url);
     }

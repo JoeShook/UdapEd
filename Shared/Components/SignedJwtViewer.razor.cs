@@ -206,7 +206,11 @@ public partial class SignedJwtViewer : ComponentBase
         _ => claim
     };
 
-    private static string AddEpochTooltips(string html)
+    /// <summary>
+    /// Wraps each nbf, iat and exp number in <paramref name="html"/> so that hovering shows it as a date, in UTC
+    /// and local time. An exp in the past is marked expired.
+    /// </summary>
+    internal static string AddEpochTooltips(string html)
     {
         return EpochClaimRegex.Replace(html, match =>
         {
