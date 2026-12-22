@@ -64,6 +64,12 @@ public static class E2ESettings
     /// </summary>
     public static string? IdentityProviderAccount => Environment.GetEnvironmentVariable("UDAPED_IDP_ACCOUNT");
 
+    /// <summary>
+    /// A test account at the identity provider whose assurance level the data holder does not accept
+    /// (UDAPED_IDP_REFUSED_ACCOUNT, for example Bob). Unset: the test that expects the refusal has nothing to check.
+    /// </summary>
+    public static string? RefusedIdentityProviderAccount => Environment.GetEnvironmentVariable("UDAPED_IDP_REFUSED_ACCOUNT");
+
     /// <summary>The E2E client certificate's SANs, one per flow, so no flow overwrites another's registration.</summary>
     public static IReadOnlyList<string> CertificateSans => [ClientCredentialsSan, AuthorizationCodeSan, TieredOAuthSan];
 

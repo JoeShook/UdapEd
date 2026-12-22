@@ -310,6 +310,34 @@ public class ParConformanceTests
         checks.ShouldContain(c => c.Outcome == CheckOutcome.Info && c.Detail!.Contains("carries none"));
     }
 
+    [Fact]
+    public void Request_ShowsTheIdentityTokensAssuranceLevel()
+    {
+        var token = new JsonObject { ["iss"] = "https://idp.example.org", ["acr"] = "http://idmanagement.gov/ns/assurance/ial/2" };
+
+        var checks = ParConformance.EvaluateRequest(Request(identityTokenClaims: token), ParEndpoint, TokenEndpoint);
+
+        checks.ShouldContain(c => c.Outcome == CheckOutcome.Info && c.Requirement.Contains("assurance level") &&
+                                  c.Detail!.Contains("ial/2") && c.Detail.Contains("https://idp.example.org"));
+        checks.ShouldAllBe(c => UdapEd.Shared.Spec.SpecCatalog.Find(c.SpecKey) != null);
+    }
+
+    [Fact]
+    public void Request_SaysWhenTheIdentityTokenHasNoAssuranceLevel()
+    {
+        var checks = ParConformance.EvaluateRequest(
+            Request(identityTokenClaims: new JsonObject { ["iss"] = "https://idp.example.org" }), ParEndpoint, TokenEndpoint);
+
+        checks.ShouldContain(c => c.Outcome == CheckOutcome.Info && c.Detail!.Contains("no acr claim"));
+    }
+
+    [Fact]
+    public void Request_SaysNothingAboutAssuranceWithoutAnIdentityToken()
+    {
+        ParConformance.EvaluateRequest(Request(), ParEndpoint, TokenEndpoint)
+            .ShouldNotContain(c => c.Requirement.Contains("assurance level"));
+    }
+
     // ---------- response checks ----------
 
     [Fact]
@@ -428,6 +456,7 @@ public class ParConformanceTests
         string issuer = ClientId,
         int lifetimeSeconds = 300,
         bool withExtensions = true,
+        JsonObject? identityTokenClaims = null,
         string? without = null,
         KeyValuePair<string, string>? extra = null)
     {
@@ -457,6 +486,12 @@ public class ParConformanceTests
         if (withExtensions)
         {
             claims["extensions"] = new JsonObject { ["hl7-b2b"] = new JsonObject { ["version"] = "1" } };
+        }
+
+        if (identityTokenClaims != null)
+        {
+            ((JsonObject)claims["extensions"]!)[UserIdTokenExtension.Name] =
+                new JsonObject { ["version"] = "1", ["id_token"] = Jwt(identityTokenClaims) };
         }
 
         return PushedAuthorizationWire.Assemble(model, Jwt(claims));
