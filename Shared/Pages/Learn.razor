@@ -98,5 +98,14 @@
         _loading = false;
     }
 
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Each player keeps its position in this browser. Asking again for one already set up does nothing.
+        foreach (var video in _videos)
+        {
+            await Js.InvokeVoidAsync("udapEdLearn.remember", $"learn-video-{video.Id}", video.Id);
+        }
+    }
+
     private async Task Seek(string id, int seconds) => await Js.InvokeVoidAsync("udapEdLearn.seek", id, seconds);
 }
