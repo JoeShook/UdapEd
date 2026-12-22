@@ -1,7 +1,10 @@
 @page "/settings"
 @inject IInfrastructure Infrastructure
 
-<MudContainer MaxWidth="MaxWidth.Small" class="mt-4">
+@* Two columns on a wide screen: what the user switches on the left, what the app reports and keeps on the right. *@
+<MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" class="mt-4">
+  <MudGrid Spacing="4">
+   <MudItem xs="12" md="6" Class="settings-column">
     <MudPaper Class="pa-6">
         <MudText Typo="Typo.h5" Class="mb-2">Settings</MudText>
         <MudSwitch T="bool" @bind-Value="_enableCompression"
@@ -63,10 +66,16 @@
             </MudSimpleTable>
         </MudPaper>
     }
+   </MudItem>
+   <MudItem xs="12" md="6" Class="settings-column">
     <ClientRequestSettings />
+   </MudItem>
+  </MudGrid>
 </MudContainer>
 
 <style>
+    /* The cards in a column are spaced by their own top margin; the first one starts at the top of the column. */
+    .settings-column > .mud-paper:first-child { margin-top: 0 !important; }
     /* 58px: the width of a MudSwitch track plus its gap, so the text lines up with the switch label. */
     .settings-switch-detail { margin: 0 0 8px 58px; }
     .settings-switch-detail ul { margin: 4px 0 0; padding-left: 18px; list-style: disc; }

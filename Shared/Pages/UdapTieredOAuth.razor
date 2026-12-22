@@ -110,22 +110,8 @@
                             <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 1: the request)</MudText>
                             @if (AppState.AuthorizationCodeRequest != null)
                             {
-                                @if (AuthorizeMethod == AuthorizeHttpMethod.Post)
-                                {
-                                    <pre>POST /authorize HTTP/1.1</pre>
-                                    <pre>Host: @AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint</pre>
-                                    <pre>Content-Type: application/x-www-form-urlencoded</pre>
-                                    <pre>&nbsp;</pre>
-                                }
-                                else
-                                {
-                                    <pre>GET /authorize?</pre>
-                                }
+                                <AuthorizeRequestHead Method="@AuthorizeMethod" Endpoint="@AuthorizeEndpoint" />
                                 @RequestInputs
-                                @if (AuthorizeMethod == AuthorizeHttpMethod.Get)
-                                {
-                                    <pre>Host: @AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint</pre>
-                                }
                             }
                         </MudPaper>
                     </Left>

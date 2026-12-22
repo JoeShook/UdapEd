@@ -9,6 +9,10 @@
         </div>
     </TitleContent>
     <ChildContent>
+        @if (Identity != null)
+        {
+            <div class="px-4 pt-2">@Identity</div>
+        }
         <MudCardActions>
             <MudGrid Justify="Justify.FlexStart">
                 <MudItem md="3" sm="6" xs="12">
@@ -209,6 +213,9 @@
 
     /// <summary>The page's editable fields for the authorization request parameters, shown as the top of the form body.</summary>
     [Parameter] public RenderFragment? RequestParameters { get; set; }
+
+    /// <summary>What the page adds about the user's identity, shown first: it is decided before the request is built.</summary>
+    [Parameter] public RenderFragment? Identity { get; set; }
 
     private void OnPkceChanged(bool enabled)
     {

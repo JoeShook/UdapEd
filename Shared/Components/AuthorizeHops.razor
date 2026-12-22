@@ -1,10 +1,12 @@
 @using UdapEd.Shared.Model
-@* The requests that follow the first redirect of the authorization endpoint, to the first page the server shows the user. *@
+@* The requests that follow the first redirect of the authorization endpoint, to the first page the server shows the user.
+   Drawn in the step that runs the request, because that is where the browser follows them. *@
 @if (Hops is { Count: > 1 })
 {
     <div class="udaped-hops" data-testid="authorize-hops">
         <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">
-            Followed from there, with the cookies the server set, to the first page it shows the user
+            What the browser goes through when this runs: the server's redirects, to the first page it shows the user.
+            UdapEd looked ahead in the step above, with the cookies the server set; your browser has not been there yet.
         </MudText>
         <ol>
             @foreach (var hop in Hops)

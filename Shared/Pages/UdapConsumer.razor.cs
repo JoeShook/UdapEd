@@ -61,6 +61,21 @@ public partial class UdapConsumer
         }
     }
 
+    /// <summary>
+    /// Back from the identity provider: the sign-in sits inside the PAR step, so that step is opened, unless
+    /// the page is already further along (a request was pushed, or the server sent a code back).
+    /// </summary>
+    private void OnIdentitySignInReturned()
+    {
+        var query = QueryHelpers.ParseQuery(NavManager.ToAbsoluteUri(NavManager.Uri).Query);
+
+        if (Par.Result == null && !query.ContainsKey("code"))
+        {
+            _stepParExpanded = true;
+            StateHasChanged();
+        }
+    }
+
     private async Task OnIdentitySignInChanged(IdentityProviderSignIn? signIn)
     {
         _identitySignIn = signIn;

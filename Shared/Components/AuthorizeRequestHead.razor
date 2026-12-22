@@ -1,0 +1,31 @@
+@using Udap.Client.Messages
+@* The first lines of the request to the authorization endpoint, written as HTTP sends them: the request line,
+   then the Host header, which names the server only. The parameters follow, drawn by the caller. *@
+@if (Method == AuthorizeHttpMethod.Post)
+{
+    <pre>POST @(Path) HTTP/1.1</pre>
+    <pre>Host: @HostName</pre>
+    <pre>Content-Type: application/x-www-form-urlencoded</pre>
+    <pre>&nbsp;</pre>
+    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">The form body, one parameter a line:</MudText>
+}
+else
+{
+    <pre>GET @(Path)?{parameters} HTTP/1.1</pre>
+    <pre>Host: @HostName</pre>
+    <pre>&nbsp;</pre>
+    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">{parameters}, the query string in the address, one parameter a line:</MudText>
+}
+
+@code {
+    [Parameter] public AuthorizeHttpMethod Method { get; set; }
+
+    /// <summary>The authorization endpoint's address. A query string on it is ignored.</summary>
+    [Parameter] public string? Endpoint { get; set; }
+
+    private Uri? Address => Uri.TryCreate(Endpoint, UriKind.Absolute, out var uri) ? uri : null;
+
+    private string Path => Address?.AbsolutePath ?? "/authorize";
+
+    private string HostName => Address?.Authority ?? Endpoint ?? string.Empty;
+}

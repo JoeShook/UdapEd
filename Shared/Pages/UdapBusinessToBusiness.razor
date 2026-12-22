@@ -241,22 +241,8 @@
                                   <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 1: the request)</MudText>
                                   @if (AppState.AuthorizationCodeRequest != null)
                                   {
-                                      @if (AuthorizeMethod == AuthorizeHttpMethod.Post)
-                                      {
-                                          <pre>POST /authorize HTTP/1.1</pre>
-                                          <pre>Host: @AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint</pre>
-                                          <pre>Content-Type: application/x-www-form-urlencoded</pre>
-                                          <pre>&nbsp;</pre>
-                                      }
-                                      else
-                                      {
-                                          <pre>GET /authorize?</pre>
-                                      }
+                                      <AuthorizeRequestHead Method="@AuthorizeMethod" Endpoint="@AuthorizeEndpoint" />
                                       @RequestInputs
-                                      @if (AuthorizeMethod == AuthorizeHttpMethod.Get)
-                                      {
-                                          <pre>Host: @AppState.MetadataVerificationModel?.UdapServerMetaData?.AuthorizationEndpoint</pre>
-                                      }
                                   }
                               </MudPaper>
                           </Left>
@@ -313,8 +299,6 @@
                                               @reading.Detail
                                           </MudAlert>
                                       }
-                                      <AuthorizeHops Hops="@AppState.AccessCodeRequestResult?.Hops" AuthorizeEndpoint="@AuthorizeEndpoint"
-                                                     IdentityTokenSent="@IdentityTokenSent" />
                                   }
                                   @if (AppState.AccessCodeRequestResult?.IsError == true &&
                                        AppState.AccessCodeRequestResult.Message != null)
@@ -336,7 +320,7 @@
                           <Right>
                               <SpecNote Title="Authorization code flow (part 2: the redirects)" Keys="ssraa:5.1, ssraa:7.2">
                                   <pre>The Login Redirect is constructed by the Authorization server in response to GET request to the authorize_endpoint.</pre>
-                                  <pre>The text on the left is what the server answers, fetched by UdapEd and not by your browser: the first redirect, then each one after it at the same server, up to the first page the server would show you. Nothing is clicked there, and the cookies are thrown away.</pre>
+                                  <pre>The text on the left is what the server answers, fetched by UdapEd and not by your browser: the redirect, shown without following it. Nothing is clicked there, and the cookies are thrown away. Where that redirect leads at the same server is listed in the next step, where your browser follows it.</pre>
                               </SpecNote>
                           </Right>
                       </SplitPanes>
@@ -370,6 +354,14 @@
                       <SplitPanes StorageKey="b2b-4">
                           <Left>
                               <PushedAuthorizeRequest Host="this" />
+                              @if (AppState.AccessCodeRequestResult?.Hops is { Count: > 1 })
+                              {
+                                  <MudPaper Class="udap-input mb-3" Elevation="3" data-testid="@($"{TestPrefix}-authorize-redirects")">
+                                      <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 2: the redirects the browser follows)</MudText>
+                                      <AuthorizeHops Hops="@AppState.AccessCodeRequestResult?.Hops" AuthorizeEndpoint="@AuthorizeEndpoint"
+                                                     IdentityTokenSent="@IdentityTokenSent" />
+                                  </MudPaper>
+                              }
                               <MudPaper Class="udap-input" Elevation="3">
                                   <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 3: the response)</MudText>
                                   <pre>HTTP/1.1 302 Found</pre>
