@@ -196,27 +196,36 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
     {
         while (await _periodicTimer.WaitForNextTickAsync())
         {
-            if (_checkServerSession)
+            // A check that fails, such as a request that times out after the computer slept,
+            // must not escape: an exception out of an async void method stops the whole app.
+            try
             {
-                var userSuppliedCertificate = AppState.UdapClientCertificateInfo?.UserSuppliedCertificate;
-                var clientCertificateLoadStatus = await RegisterService.ClientCertificateLoadStatus();
-
-                if (clientCertificateLoadStatus != null)
+                if (_checkServerSession)
                 {
-                    clientCertificateLoadStatus.UserSuppliedCertificate = userSuppliedCertificate ?? false;
-                }
+                    var userSuppliedCertificate = AppState.UdapClientCertificateInfo?.UserSuppliedCertificate;
+                    var clientCertificateLoadStatus = await RegisterService.ClientCertificateLoadStatus();
 
-                await AppState.SetPropertyAsync(this, nameof(AppState.UdapClientCertificateInfo),
-                    clientCertificateLoadStatus);
+                    if (clientCertificateLoadStatus != null)
+                    {
+                        clientCertificateLoadStatus.UserSuppliedCertificate = userSuppliedCertificate ?? false;
+                    }
 
-                if (clientCertificateLoadStatus is { UserSuppliedCertificate: true })
-                {
-                    SetCertLoadedColor(clientCertificateLoadStatus.CertLoaded, ref CertLoadedColor);
+                    await AppState.SetPropertyAsync(this, nameof(AppState.UdapClientCertificateInfo),
+                        clientCertificateLoadStatus);
+
+                    if (clientCertificateLoadStatus is { UserSuppliedCertificate: true })
+                    {
+                        SetCertLoadedColor(clientCertificateLoadStatus.CertLoaded, ref CertLoadedColor);
+                    }
+                    else
+                    {
+                        SetCertLoadedColor(clientCertificateLoadStatus?.CertLoaded, ref PrePackagedCertLoadedColor);
+                    }
                 }
-                else
-                {
-                    SetCertLoadedColor(clientCertificateLoadStatus?.CertLoaded, ref PrePackagedCertLoadedColor);
-                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Certificate status check failed; trying again at the next tick. {ex.Message}");
             }
         }
     }

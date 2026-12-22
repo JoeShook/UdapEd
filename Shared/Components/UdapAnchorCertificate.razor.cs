@@ -181,19 +181,28 @@ public partial class UdapAnchorCertificate: ComponentBase, IDisposable
     {
         while (await _periodicTimer.WaitForNextTickAsync())
         {
-            if (_checkServerSession)
+            // A check that fails, such as a request that times out after the computer slept,
+            // must not escape: an exception out of an async void method stops the whole app.
+            try
             {
-                var certViewModel = await DiscoveryService.AnchorCertificateLoadStatus();
-                await AppState.SetPropertyAsync(this, nameof(AppState.UdapAnchorCertificateInfo), certViewModel);
+                if (_checkServerSession)
+                {
+                    var certViewModel = await DiscoveryService.AnchorCertificateLoadStatus();
+                    await AppState.SetPropertyAsync(this, nameof(AppState.UdapAnchorCertificateInfo), certViewModel);
 
-                if (certViewModel is { UserSuppliedCertificate: true })
-                {
-                    SetCertLoadedColor(certViewModel.CertLoaded, ref AnchorLoadedColor);
+                    if (certViewModel is { UserSuppliedCertificate: true })
+                    {
+                        SetCertLoadedColor(certViewModel.CertLoaded, ref AnchorLoadedColor);
+                    }
+                    else
+                    {
+                        SetCertLoadedColor(certViewModel?.CertLoaded, ref PrePackagedAnchorLoadedColor);
+                    }
                 }
-                else
-                {
-                    SetCertLoadedColor(certViewModel?.CertLoaded, ref PrePackagedAnchorLoadedColor);
-                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Certificate status check failed; trying again at the next tick. {ex.Message}");
             }
         }
     }
