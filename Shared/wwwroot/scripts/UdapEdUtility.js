@@ -302,5 +302,34 @@ window.udapEdLearn = {
     video.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     var playing = video.play();
     if (playing && playing.catch) playing.catch(function () { });
+  },
+
+  // Keeps a player's position in this browser, so leaving the page and coming back picks up where it was.
+  remember: function (id, key) {
+    var video = document.getElementById(id);
+    if (!video || video.dataset.remembered) return;
+    video.dataset.remembered = '1';
+    var name = 'udaped.learn.position.' + key;
+    var read = function () { try { return parseFloat(localStorage.getItem(name)); } catch (e) { return NaN; } };
+    var write = function (value) {
+      try { if (value === null) localStorage.removeItem(name); else localStorage.setItem(name, String(value)); } catch (e) { }
+    };
+
+    var restore = function () {
+      var saved = read();
+      // Not from the very end: there a viewer would rather start over.
+      if (saved > 0 && (!isFinite(video.duration) || saved < video.duration - 5)) video.currentTime = saved;
+    };
+    if (video.readyState >= 1) restore();
+    else video.addEventListener('loadedmetadata', restore, { once: true });
+
+    var last = -10;
+    var save = function () { if (video.currentTime > 0) write(Math.floor(video.currentTime)); };
+    video.addEventListener('timeupdate', function () {
+      if (Math.abs(video.currentTime - last) >= 2) { last = video.currentTime; save(); }
+    });
+    video.addEventListener('pause', save);
+    video.addEventListener('seeked', save);
+    video.addEventListener('ended', function () { write(null); });
   }
 };
