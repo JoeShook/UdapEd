@@ -13,24 +13,10 @@
         }
         else
         {
-            @if (Host.AuthorizeMethod == AuthorizeHttpMethod.Post)
-            {
-                <pre>POST /authorize HTTP/1.1</pre>
-                <pre>Host: @Endpoint</pre>
-                <pre>Content-Type: application/x-www-form-urlencoded</pre>
-                <pre>&nbsp;</pre>
-            }
-            else
-            {
-                <pre>GET /authorize?</pre>
-            }
+            <AuthorizeRequestHead Method="@Host.AuthorizeMethod" Endpoint="@Endpoint" />
             @foreach (var parameter in Parameters)
             {
                 <pre style="white-space: pre-wrap; word-break: break-all;">@parameter</pre>
-            }
-            @if (Host.AuthorizeMethod == AuthorizeHttpMethod.Get)
-            {
-                <pre>Host: @Endpoint</pre>
             }
             <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mt-2">
                 This is all the browser carries: the client_id and the reference the push returned.

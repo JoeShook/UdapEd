@@ -125,8 +125,10 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
         output.WriteLine($"Registered client_id {clientId} for {E2ESettings.AuthorizationCodeSan}");
 
         await ui.NavigateAsync("udapConsumer", "client-select");
+        await ui.SelectAsync("client-select", clientId);
 
         // Sign in at the identity provider. The browser leaves UdapEd and comes back to the Consumer page.
+        await ShowIdentitySignInAsync(ui, provider);
         await ui.ByTestId($"consumer-idp-sign-in-{provider}").First.ClickAsync();
         await ui.SignInWithTestAccountAsync(account);
         output.WriteLine($"Signed in at the identity provider with {account ?? "its first test account"}");
@@ -252,8 +254,8 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
 
         // The page reloaded on the way back and the identity provider sign-in was reported again. The pushed
         // request is the record of what was sent, so it is still there (and the flow diagram still marks it done).
-        await ui.ByTestId("consumer-idp-signed-in").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
         await ui.ExpandAsync("consumer-step-par");
+        await ui.ByTestId("consumer-idp-signed-in").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
         await ui.WaitForTextAsync("consumer-par-request-uri", requestUri.Trim());
 
         // Exchange the code for tokens.
@@ -319,6 +321,7 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
             output.WriteLine("Built the pushed request before signing in");
 
             // Now sign in at the identity provider; the browser leaves UdapEd and comes back.
+            await ShowIdentitySignInAsync(ui, provider);
             await ui.ByTestId($"consumer-idp-sign-in-{provider}").First.ClickAsync();
             await ui.SignInWithTestAccountAsync();
             var signedIn = ui.ByTestId("consumer-idp-signed-in").First;
@@ -379,21 +382,26 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
             await page.GotoAsync($"{E2ESettings.UdapEdUrl}/IdentityProvider/SignIn?name={Uri.EscapeDataString(provider)}&returnPath=/udapConsumer");
             await ui.SignInWithTestAccountAsync();
 
+            // Back on the Consumer page. The sign-in is shown inside the PAR step, and this browser has no
+            // client to push with, so the page is only known to be back by its client selection.
             var allow = page.Locator("button[name='Input.Button' i][value='yes']");
-            var signedIn = ui.ByTestId("consumer-idp-signed-in").First;
-            await allow.Or(signedIn).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
+            var back = ui.ByTestId("client-select").First;
+            await allow.Or(back).First.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
             if (await allow.IsVisibleAsync())
             {
                 await allow.ClickAsync();
             }
 
-            await signedIn.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
+            await back.WaitForAsync(new LocatorWaitForOptions { Timeout = 120_000 });
             await Assertions.Expect(ui.ByTestId("consumer-idp-error")).ToHaveCountAsync(0);
 
-            // The card on the page.
-            var card = await ui.ByTestId("consumer-idp").First.InnerTextAsync();
-            Assert.DoesNotContain("registr", card, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("software statement", card, StringComparison.OrdinalIgnoreCase);
+            // The sign-in on the page, where it is shown.
+            if (await ui.ByTestId("consumer-idp").CountAsync() > 0)
+            {
+                var card = await ui.ByTestId("consumer-idp").First.InnerTextAsync();
+                Assert.DoesNotContain("registr", card, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("software statement", card, StringComparison.OrdinalIgnoreCase);
+            }
 
             // What the host holds for this browser session.
             var response = await page.APIRequest.GetAsync($"{E2ESettings.UdapEdUrl}/IdentityProvider/Current");
@@ -424,9 +432,10 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
                 "The identity token has already expired.");
             output.WriteLine($"The identity token is from {token.GetProperty("iss").GetString()}, issued to {clientId}");
 
-            // The panel shows the token as header, claims and signature, and says the signature was checked.
+            // Where the sign-in is shown, the token is there as header, claims and signature, with a note that
+            // the signature was checked. (Inside the PAR step it is not shown here: this browser has no client.)
             var showToken = ui.ByTestId("consumer-idp-show-token").First;
-            if (E2ESettings.StrictHooks || await showToken.CountAsync() > 0)
+            if (await showToken.CountAsync() > 0)
             {
                 await showToken.ClickAsync();
                 await Assertions.Expect(ui.ByTestId("consumer-idp-token-header").First).ToContainTextAsync("\"alg\"");
@@ -451,6 +460,34 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
     }
 
     /// <summary>The name of the first identity provider the UdapEd under test offers, or null when it offers none.</summary>
+    /// <summary>
+    /// Brings the identity provider sign-in into view: PAR on, its step open, and the User identity switch on.
+    /// On a deploy from before the sign-in moved into the PAR step it is a card at the top of the page, and
+    /// there is no switch to turn.
+    /// </summary>
+    private static async Task ShowIdentitySignInAsync(UdapEdPage ui, string provider)
+    {
+        var parSwitch = ui.CheckBoxOf("authorize-par-switch");
+        await Assertions.Expect(parSwitch).ToBeEnabledAsync();
+        if (!await parSwitch.IsCheckedAsync())
+        {
+            await parSwitch.EvaluateAsync("e => e.click()");
+        }
+
+        await ui.ExpandAsync("consumer-step-par");
+
+        var signIn = ui.ByTestId($"consumer-idp-sign-in-{provider}").First;
+        var identitySwitch = ui.CheckBoxOf("consumer-idp-switch");
+        await signIn.Or(identitySwitch).First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Attached, Timeout = 60_000 });
+
+        if (await identitySwitch.CountAsync() > 0 && !await identitySwitch.IsCheckedAsync())
+        {
+            await identitySwitch.EvaluateAsync("e => e.click()");
+        }
+
+        await signIn.WaitForAsync(new LocatorWaitForOptions { Timeout = 60_000 });
+    }
+
     private static async Task<string?> FirstIdentityProviderAsync(IPage page)
     {
         var response = await page.APIRequest.GetAsync($"{E2ESettings.UdapEdUrl}/IdentityProvider");

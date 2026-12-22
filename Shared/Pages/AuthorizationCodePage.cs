@@ -698,7 +698,7 @@ public abstract class AuthorizationCodePage : ComponentBase
                         ViaLabel = "redirect",
                         Label = "sign in",
                         Status = FlowStatus.Done,
-                        Step = "Sign-in panel above"
+                        Step = $"Panel {BuildStepNumber} below, User identity"
                     });
 
                     legs.Add(new FlowLeg(FlowLane.IdentityService, FlowLane.Client, FlowChannel.Back, "Identity token",

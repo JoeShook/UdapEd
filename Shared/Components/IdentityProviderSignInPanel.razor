@@ -5,23 +5,41 @@
 @using UdapEd.Shared.Services
 @inject IIdentityProviderService IdentityProviders
 @inject NavigationManager NavManager
+@inject IJSRuntime JSRuntime
 @implements IDisposable
 
-@* Shown only on a host that is set up with identity providers. *@
+@* The user's identity, sent with a pushed authorization request. It lives inside the PAR step, because the
+   identity token travels only in a pushed request. Off, the page is plain SSRAA with PAR. Shown only on a host
+   that is set up with identity providers. *@
 @if (_providers.Count > 0)
 {
-    <MudCard Class="mt-2" Elevation="1" data-testid="@($"{TestPrefix}-idp")">
-        <MudCardHeader>
-            <div class="d-flex align-center">
-                <MudIcon Icon="@Icons.Material.Filled.VerifiedUser" Class="mr-2" Color="Color.Primary" />
-                <MudText Typo="Typo.h6">Sign in with an identity provider (optional)</MudText>
-            </div>
-        </MudCardHeader>
-        <MudCardContent>
-            <MudText Typo="Typo.body2" Class="mb-2">
+    <MudPaper Class="pa-3 mb-3" Outlined="true" data-testid="@($"{TestPrefix}-idp")">
+        <div class="d-flex flex-wrap align-center gap-2">
+            <MudIcon Icon="@Icons.Material.Filled.VerifiedUser" Color="Color.Primary" />
+            <MudText Typo="Typo.subtitle1"><b>User identity</b></MudText>
+            <MudTooltip Text="A draft proposal, not part of SSRAA: the app sends an identity token from an identity service in the pushed request.">
+                <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined"
+                         data-testid="@($"{TestPrefix}-idp-draft")">Draft proposal</MudChip>
+            </MudTooltip>
+            <MudSpacer />
+            <MudSwitch T="bool" Value="_on" ValueChanged="OnSwitched" Color="Color.Primary"
+                       Label="@($"Send the user's identity with this request ({UserIdTokenExtension.Name})")"
+                       data-testid="@($"{TestPrefix}-idp-switch")" />
+        </div>
+
+        @if (!_on)
+        {
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1">
+                Off: the user signs in at the data holder, as SSRAA describes. On: the user signs in at an identity
+                service first, and the data holder gets the identity token in the pushed request.
+            </MudText>
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="my-2">
                 A consumer app can have the user prove who they are at an identity service first, then carry the
                 identity token to the data holder. This app signs in with OpenID Connect (authorization code with PKCE)
-                and keeps the identity token for the pushed authorization request.
+                and puts the identity token in this pushed request's client assertion.
             </MudText>
 
             @if (_error != null)
@@ -64,9 +82,6 @@
                 </MudAlert>
 
                 <div class="d-flex flex-wrap align-center gap-2">
-                    <MudCheckBox T="bool" Value="_send" ValueChanged="OnSendChanged" Dense="true"
-                                 Label="@($"Send it to the data holder in the pushed request ({UserIdTokenExtension.Name})")"
-                                 data-testid="@($"{TestPrefix}-idp-send")" />
                     <MudSpacer />
                     <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="@(() => _showToken = !_showToken)"
                                data-testid="@($"{TestPrefix}-idp-show-token")">
@@ -106,16 +121,9 @@
                         </div>
                     </MudPaper>
                 }
-
-                @if (!ParAvailable)
-                {
-                    <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Outlined" Class="mt-2">
-                        The identity token travels in a pushed authorization request. Turn on PAR below to send it.
-                    </MudAlert>
-                }
             }
-        </MudCardContent>
-    </MudCard>
+        }
+    </MudPaper>
 }
 
 @code {
@@ -125,19 +133,19 @@
     /// <summary>The path to come back to after sign-in.</summary>
     [Parameter] public string ReturnPath { get; set; } = "/";
 
-    /// <summary>True when the page is set to push its authorization request.</summary>
-    [Parameter] public bool ParAvailable { get; set; }
-
     /// <summary>The sign-in to send, or null when there is none or the user chose not to send it.</summary>
     [Parameter] public EventCallback<IdentityProviderSignIn?> SignInChanged { get; set; }
 
     /// <summary>Raised before the browser leaves for an identity provider, and before a sign-in is forgotten: a new run begins.</summary>
     [Parameter] public EventCallback SignInStarting { get; set; }
 
+    /// <summary>Raised when the page loads with a sign-in, or with a sign-in that failed: the user just came back from an identity provider.</summary>
+    [Parameter] public EventCallback Returned { get; set; }
+
     private List<IdentityProviderInfo> _providers = [];
     private IdentityProviderSignIn? _signIn;
     private string? _error;
-    private bool _send = true;
+    private bool _on;
     private bool _showToken;
     private CancellationTokenSource? _expiryWatch;
 
@@ -155,7 +163,20 @@
         var status = await IdentityProviders.Current();
         _signIn = status.SignIn;
         _error = status.Error;
+
+        // The switch is as the user left it in this browser. A sign-in that is already there is sent unless
+        // they switched it off.
+        var stored = await Stored();
+        var returned = _signIn != null || _error != null;
+        _on = stored == "on" || (returned && stored != "off");
+
         await Notify();
+
+        if (_on && returned)
+        {
+            await Returned.InvokeAsync();
+        }
+
         _ = ShowExpiry();
     }
 
@@ -202,6 +223,7 @@
 
     private async Task SignIn(IdentityProviderInfo provider)
     {
+        await Store("on");
         await SignInStarting.InvokeAsync();
         NavManager.NavigateTo(IdentityProviders.SignInUrl(provider.Name, ReturnPath), forceLoad: true);
     }
@@ -223,13 +245,41 @@
         await Notify();
     }
 
-    private async Task OnSendChanged(bool send)
+    private async Task OnSwitched(bool on)
     {
-        _send = send;
+        _on = on;
+        await Store(on ? "on" : "off");
         await Notify();
     }
 
-    private Task Notify() => SignInChanged.InvokeAsync(_send && !Expired ? _signIn : null);
+    private Task Notify() => SignInChanged.InvokeAsync(_on && !Expired ? _signIn : null);
+
+    private const string SwitchKey = "udaped-user-identity";
+
+    /// <summary>The switch as the user left it in this browser, so it survives the trip to the identity provider and back.</summary>
+    private async Task<string?> Stored()
+    {
+        try
+        {
+            return await JSRuntime.InvokeAsync<string?>("localStorage.getItem", SwitchKey);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private async Task Store(string value)
+    {
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", SwitchKey, value);
+        }
+        catch (Exception)
+        {
+            // Storage is unavailable; the switch is then decided by whether there is a sign-in.
+        }
+    }
 
     /// <summary>The text made safe to place in markup. Quotes are kept, so the claim names can still be found.</summary>
     private static string Escape(string text) => text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
