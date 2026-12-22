@@ -188,7 +188,7 @@ public class IdentityProviderSignInTests(BrowserFixture browser, ITestOutputHelp
 
         if (refusedWith != null)
         {
-            var refusal = await ui.WaitForTextAsync("consumer-par-error", refusedWith);
+            var refusal = await ui.WaitForTextAsync("consumer-par-response-error", refusedWith);
             await Assertions.Expect(ui.ByTestId("consumer-par-request-uri")).ToHaveCountAsync(0);
             output.WriteLine($"The server refused the pushed request: {refusal.Trim()} " +
                              $"(acr {(identity.RootElement.TryGetProperty("acr", out var acr) ? acr.GetString() : "absent")})");
