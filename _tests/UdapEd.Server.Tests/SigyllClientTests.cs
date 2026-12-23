@@ -411,7 +411,8 @@ public class SigyllClientTests : IDisposable
         });
 
         client.IsConfigured.ShouldBeFalse();
-        client.BaseAddress.ShouldBeNull();
+        // The address is shown as soon as there is one, before the client id that switches the connection on.
+        client.BaseAddress.ShouldBe(baseAddress == "https://sigyll.example" ? "https://sigyll.example/" : null);
         var failure = await Should.ThrowAsync<SigyllException>(() => client.GetProfilesAsync());
         failure.Step.ShouldBe(SigyllSteps.Setup);
 

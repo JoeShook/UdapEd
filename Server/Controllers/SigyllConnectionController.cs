@@ -30,18 +30,46 @@ public class SigyllConnectionController(IOptions<AccountOptions> options) : Cont
             : null;
 
     [HttpGet]
-    public ActionResult<SigyllConnectionStatus> Status()
+    public async Task<ActionResult<SigyllConnectionStatus>> Status(CancellationToken token)
     {
         if (Sigyll is not { } sigyll)
         {
             return NotFound();
         }
 
+        return await StatusOf(sigyll, token);
+    }
+
+    /// <summary>Saves which Sigyll this UdapEd calls and the client id that Sigyll's portal gave it.</summary>
+    [HttpPut]
+    public async Task<ActionResult<SigyllConnectionStatus>> Save([FromBody] SigyllConnectionSettings settings, CancellationToken token)
+    {
+        if (Sigyll is not { } sigyll)
+        {
+            return NotFound();
+        }
+
+        var store = HttpContext.RequestServices.GetRequiredService<StoredSigyllSettings>();
+        var who = User.FindFirst("email")?.Value ?? User.FindFirst("sub")?.Value ?? "administrator";
+
+        if (await store.SaveAsync(settings.BaseAddress, settings.ClientId, who, token) is { } problem)
+        {
+            return BadRequest(problem);
+        }
+
+        return await StatusOf(sigyll, token);
+    }
+
+    private static async Task<SigyllConnectionStatus> StatusOf(SigyllClient sigyll, CancellationToken token)
+    {
+        await sigyll.LoadAsync(token);
+
         return new SigyllConnectionStatus
         {
+            Available = true,
             Configured = sigyll.IsConfigured,
             BaseAddress = sigyll.BaseAddress,
-            ClientId = sigyll.IsConfigured ? sigyll.ClientId : null
+            ClientId = string.IsNullOrEmpty(sigyll.ClientId) ? null : sigyll.ClientId
         };
     }
 

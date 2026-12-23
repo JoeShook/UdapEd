@@ -27,6 +27,21 @@ public class SigyllConnectionService(HttpClient http) : ISigyllConnectionService
             : new SigyllConnectionStatus();
     }
 
+    public async Task<SigyllConnectionStatus> SaveAsync(SigyllConnectionSettings settings)
+    {
+        using var response = await http.PutAsJsonAsync(Connection, settings);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var reason = await response.Content.ReadAsStringAsync();
+            throw new InvalidOperationException(response.StatusCode == System.Net.HttpStatusCode.BadRequest && !string.IsNullOrWhiteSpace(reason)
+                ? reason.Trim('"')
+                : $"The server answered {(int)response.StatusCode}.");
+        }
+
+        return (await response.Content.ReadFromJsonAsync<SigyllConnectionStatus>())!;
+    }
+
     public async Task<SigyllConnectionResult> TestAsync()
     {
         using var response = await http.PostAsync($"{Connection}/test", null);

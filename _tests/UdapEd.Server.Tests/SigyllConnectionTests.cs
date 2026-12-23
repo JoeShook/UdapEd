@@ -38,7 +38,7 @@ public class SigyllConnectionTests(DatabaseFixture fixture) : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await using var command = NpgsqlDataSource.Create(fixture.OwnerConnectionString).CreateCommand("DELETE FROM udaped.api_client_key");
+        await using var command = NpgsqlDataSource.Create(fixture.OwnerConnectionString).CreateCommand("DELETE FROM udaped.api_client_key; DELETE FROM udaped.sigyll_connection");
         await command.ExecuteNonQueryAsync();
     }
 
@@ -150,6 +150,76 @@ public class SigyllConnectionTests(DatabaseFixture fixture) : IAsyncLifetime
         result.FailedStep.ShouldBe("setup");
         _sigyll.TokenRequests.ShouldBe(0);
         _vault.Stored.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AnAdministratorSavesWhichSigyllToCallAndItIsUsedAtOnce()
+    {
+        var server = Server(settings: false);
+        using var admin = Admin(server);
+        _sigyll.Grants.Add(("udap://test-community", "UDAP client"));
+
+        // Only an administrator saves.
+        var settings = new SigyllConnectionSettings { BaseAddress = FakeSigyll.Address, ClientId = _sigyll.ClientId };
+        (await server.Visitor().PutAsJsonAsync(Connection, settings)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await server.SignedIn("someone").PutAsJsonAsync(Connection, settings)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        // The address alone can be saved; UdapEd still calls nothing.
+        var addressOnly = await (await admin.PutAsJsonAsync(Connection, new SigyllConnectionSettings { BaseAddress = FakeSigyll.Address + "/" }))
+            .Content.ReadFromJsonAsync<SigyllConnectionStatus>();
+        addressOnly!.Available.ShouldBeTrue();
+        addressOnly.Configured.ShouldBeFalse();
+        addressOnly.BaseAddress.ShouldBe("https://sigyll.example/");
+        addressOnly.ClientId.ShouldBeNull();
+        (await Test(admin)).FailedStep.ShouldBe("setup");
+        _sigyll.TokenRequests.ShouldBe(0);
+
+        var saved = await (await admin.PutAsJsonAsync(Connection, settings)).Content.ReadFromJsonAsync<SigyllConnectionStatus>();
+        saved!.Configured.ShouldBeTrue();
+        saved.ClientId.ShouldBe(_sigyll.ClientId);
+
+        var key = (await (await admin.PostAsync(Keys, null)).Content.ReadFromJsonAsync<ApiClientKey>())!;
+        (await admin.PostAsync($"{Keys}/{key.KeyId}/confirm", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        _sigyll.RegisteredKeys.Add(key.PublicJwk);
+
+        (await Test(admin)).Worked.ShouldBeTrue();
+
+        // Another server on the same database, as another instance would be, has it too.
+        var other = Server(settings: false);
+        (await Admin(other).GetFromJsonAsync<SigyllConnectionStatus>(Connection))!.BaseAddress.ShouldBe("https://sigyll.example/");
+    }
+
+    [Fact]
+    public async Task WhatWasSavedReplacesTheServersOwnSettings()
+    {
+        var server = Server();
+        using var admin = Admin(server);
+
+        (await admin.PutAsJsonAsync(Connection, new SigyllConnectionSettings { BaseAddress = "https://other-sigyll.example", ClientId = "api-other" }))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var status = await admin.GetFromJsonAsync<SigyllConnectionStatus>(Connection);
+        status!.BaseAddress.ShouldBe("https://other-sigyll.example/");
+        status.ClientId.ShouldBe("api-other");
+    }
+
+    [Theory]
+    [InlineData("", "api-x")]
+    [InlineData("sigyll.example", "api-x")]
+    [InlineData("ftp://sigyll.example", "api-x")]
+    [InlineData("https://sigyll.example/?a=b", "api-x")]
+    [InlineData("https://user@sigyll.example", "api-x")]
+    [InlineData("https://sigyll.example", "api x")]
+    public async Task AnAddressOrClientIdThatCannotBeRightIsRefusedAndNothingIsSaved(string address, string clientId)
+    {
+        var server = Server(settings: false);
+        using var admin = Admin(server);
+
+        var refused = await admin.PutAsJsonAsync(Connection, new SigyllConnectionSettings { BaseAddress = address, ClientId = clientId });
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).ShouldNotBeNullOrWhiteSpace();
+
+        (await admin.GetFromJsonAsync<SigyllConnectionStatus>(Connection))!.BaseAddress.ShouldBeNull();
     }
 
     private static async Task<SigyllConnectionResult> Test(HttpClient admin)
