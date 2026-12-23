@@ -69,6 +69,32 @@
        Alt="UDAP Icon"
        @onclick="@GoToUdapOrg" />
    </MudTooltip>
+   @if (_account.SignInAvailable)
+   {
+       @if (_account.SignedIn)
+       {
+           <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true">
+               <ActivatorContent>
+                   <MudButton Variant="Variant.Text" Color="Color.Inherit" StartIcon="@Icons.Material.Outlined.AccountCircle"
+                              data-testid="toolbar-account">@_account.DisplayName.TrimForDisplay(24, "...")</MudButton>
+               </ActivatorContent>
+               <ChildContent>
+                   @if (!string.IsNullOrEmpty(_account.Email))
+                   {
+                       <MudMenuItem Disabled="true">@_account.Email</MudMenuItem>
+                   }
+                   <MudMenuItem Href="account/sign-out" ForceLoad="true" data-testid="toolbar-sign-out">Sign out</MudMenuItem>
+               </ChildContent>
+           </MudMenu>
+       }
+       else
+       {
+           <MudTooltip Text="Sign in to keep your servers, registrations and preferences with your account">
+               <MudButton Variant="Variant.Text" Color="Color.Inherit" StartIcon="@Icons.Material.Outlined.Login"
+                          OnClick="SignIn" data-testid="toolbar-sign-in">Sign in</MudButton>
+           </MudTooltip>
+       }
+   }
    <MudTooltip Text="@(IsDarkMode ? "Switch to light theme" : "Switch to dark theme")">
        <MudIconButton Icon="@(IsDarkMode ? Icons.Material.Outlined.LightMode : Icons.Material.Outlined.DarkMode)"
                       Color="Color.Inherit" OnClick="ToggleDarkMode" aria-label="Toggle dark theme" />
@@ -105,6 +131,14 @@
     [Parameter] public bool IsDarkMode { get; set; }
     [Parameter] public EventCallback<bool> IsDarkModeChanged { get; set; }
     [Inject] IDialogService DialogService { get; set; } = null!;
+    [Inject] IAccountService AccountService { get; set; } = null!;
+    [Inject] NavigationManager Nav { get; set; } = null!;
+
+    private AccountInfo _account = new();
+
+    /// <summary>Signing in leaves the app and comes back to the page the person was on.</summary>
+    private void SignIn() =>
+        Nav.NavigateTo($"account/sign-in?returnUrl={Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri))}", forceLoad: true);
     bool _drawerOpen = true;
 
     private CertificateStatusViewModel? Anchor => AppState.UdapAnchorCertificateInfo;
@@ -136,6 +170,7 @@
     /// </summary>
     protected override async Task OnInitializedAsync()
     {
+        _account = await AccountService.GetAccountAsync();
         try
         {
             _drawerOpen = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", DrawerKey) != "closed";

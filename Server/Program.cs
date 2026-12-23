@@ -22,6 +22,7 @@ using Udap.Client.Configuration;
 using Microsoft.Extensions.Http;
 using Udap.Common.Certificates;
 using UdapEd.Server;
+using UdapEd.Server.Accounts;
 using UdapEd.Server.Data;
 using UdapEd.Server.Extensions;
 using UdapEd.Server.Rest;
@@ -302,6 +303,9 @@ builder.Services.AddResponseCompression(options =>
 // UdapEd's own database is optional. Without it, everything stays in the browser, as it always has.
 var hasDatabase = builder.AddUdapEdDatabase();
 
+// Signing in to UdapEd itself is optional too. Without the "Accounts" settings everyone is a visitor.
+var hasAccounts = builder.AddUdapEdAccounts();
+
 var dataProtection = builder.Services.AddDataProtection()
     .SetApplicationName("UdapEd"); // Use a consistent app name across instances
 
@@ -314,6 +318,11 @@ var app = builder.Build();
 
 OutboundTls.HttpContextAccessor = app.Services.GetRequiredService<IHttpContextAccessor>();
 app.Lifetime.ApplicationStopping.Register(HybridPqcForwarder.Stop);
+
+if (hasAccounts)
+{
+    app.UseForwardedHeaders();
+}
 
 app.UseSerilogRequestLogging();
 app.UseResponseCompression();
@@ -339,6 +348,8 @@ app.UseRouting();
 app.UseRateLimiter(); //after routing
 
 app.UseSession();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapRazorPages();
 app.MapControllers().RequireRateLimiting(RateLimitExtensions.Policy);
 
