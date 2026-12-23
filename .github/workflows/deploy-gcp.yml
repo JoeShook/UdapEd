@@ -291,7 +291,8 @@ jobs:
       env:
         IMAGE: ${{ needs.build.outputs.image }}
       # The service has a second container, the Cloud SQL proxy, so the server's container is named.
-      run: gcloud run deploy "$SERVICE" --container "$CONTAINER" --image "$IMAGE" --region "$GCP_REGION" --project "$GCP_PROJECT" --quiet
+      # gcloud reads every flag after --container as that container's, so the service's own come first.
+      run: gcloud run deploy "$SERVICE" --region "$GCP_REGION" --project "$GCP_PROJECT" --quiet --container "$CONTAINER" --image "$IMAGE"
 
     # udaped.fhirlabs.net is behind Cloud CDN, which caches index.html and static files for up to an hour.
     - name: Clear the CDN cache
