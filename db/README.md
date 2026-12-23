@@ -19,6 +19,12 @@ dotnet run --project tools/apphost/UdapEd.AppHost
 starts PostgreSQL in a container that is kept between runs, runs Flyway, then starts UdapEd.Server with the
 connection string. The AppHost is for Windows development only and is not part of `UdapEd.sln`.
 
+When the accounts server's source is in the folder `securedcontrols-accounts` beside this repository, the
+AppHost starts it too, at `https://accounts.dev.localhost:7300`, with its own database in the same container,
+and UdapEd has sign-in. The first account is `admin@udaped.dev.localhost`, an administrator. Its setup
+password is made on the first run and shown in the dashboard under Parameters as `accounts-setup-password`;
+the first sign-in asks for a new one. The names are in the AppHost's `appsettings.json` under `LocalAccounts`.
+
 ## Tests
 
 `_tests/UdapEd.Server.Tests` starts PostgreSQL and Flyway in containers, so it needs Docker.
