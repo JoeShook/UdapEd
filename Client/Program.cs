@@ -52,6 +52,7 @@ builder.Services.AddScoped<IPlatformResourceLoader, WasmPlatformResourceLoader>(
 builder.Services.AddSingleton<IMainPageService, NullMainPageService>();
 builder.Services.AddScoped<IFileSaveService, FileSaveService>();
 builder.Services.AddSingleton<IAccountService, AccountService>();
+builder.Services.AddSingleton<IAdminService, AdminService>();
 
 // Add this so that the resolve() extension will be available when including in FhirPath
 Hl7.FhirPath.FhirPathCompiler.DefaultSymbolTable.AddFhirExtensions();

@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using UdapEd.Server.Admin;
 
 namespace UdapEd.Server.Data;
 
@@ -39,6 +40,15 @@ public static class UdapEdDatabase
 
         builder.Services.AddSingleton(_ => new UdapEdDataSource(NpgsqlDataSource.Create(connectionString)));
         builder.Services.AddSingleton<ProfileStore>();
+
+        // Where private keys go: Secret Manager when a secret is named, files on a developer's machine, else nowhere.
+        var keySecret = builder.Configuration.GetSection(SigyllApiOptions.Section).Get<SigyllApiOptions>()?.KeySecret;
+        builder.Services.AddHttpClient(nameof(SecretManagerKeyVault));
+        builder.Services.AddSingleton<IPrivateKeyVault>(services =>
+            !string.IsNullOrWhiteSpace(keySecret)
+                ? new SecretManagerKeyVault(services.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(SecretManagerKeyVault)), keySecret.Trim().TrimEnd('/'))
+                : builder.Environment.IsDevelopment() ? new DevelopmentFileKeyVault() : new NoPrivateKeyVault());
+        builder.Services.AddSingleton<ApiClientKeyService>();
         builder.Services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(services =>
             new ConfigureOptions<KeyManagementOptions>(options =>
                 options.XmlRepository = new PostgresXmlRepository(services.GetRequiredService<UdapEdDataSource>())));

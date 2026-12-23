@@ -1,0 +1,168 @@
+#region (c) 2026 Joseph Shook. All rights reserved.
+// /*
+//  Authors:
+//     Joseph Shook   Joseph.Shook@Surescripts.com
+//
+//  See LICENSE in the project root for license information.
+// */
+#endregion
+
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json.Serialization;
+
+namespace UdapEd.Server.Admin;
+
+/// <summary>
+/// Where the private half of a key pair is kept. UdapEd's pages never read it back; only the code that
+/// signs with it does.
+/// </summary>
+public interface IPrivateKeyVault
+{
+    /// <summary>Null when a key can be kept here; otherwise why not.</summary>
+    string? Problem { get; }
+
+    /// <summary>Stores the key and returns the reference to find it by.</summary>
+    Task<string> StoreAsync(string pem, CancellationToken token = default);
+
+    Task<string> ReadAsync(string reference, CancellationToken token = default);
+
+    /// <summary>Makes the stored key unusable. It is disabled, not destroyed.</summary>
+    Task DisableAsync(string reference, CancellationToken token = default);
+}
+
+/// <summary>Settings, section <c>SigyllApi</c>.</summary>
+public class SigyllApiOptions
+{
+    public const string Section = "SigyllApi";
+
+    /// <summary>
+    /// The Secret Manager secret that holds the client key, one version per key:
+    /// <c>projects/{project}/secrets/{name}</c>. The secret is made once by an operator; UdapEd's service
+    /// account may add, read and disable versions of this one secret and nothing else.
+    /// </summary>
+    public string? KeySecret { get; set; }
+}
+
+/// <summary>Used when nothing is configured outside development: nothing can be stored.</summary>
+public sealed class NoPrivateKeyVault : IPrivateKeyVault
+{
+    public string? Problem => "This UdapEd has no key vault configured (SigyllApi:KeySecret).";
+
+    public Task<string> StoreAsync(string pem, CancellationToken token = default) => throw new InvalidOperationException(Problem);
+
+    public Task<string> ReadAsync(string reference, CancellationToken token = default) => throw new InvalidOperationException(Problem);
+
+    public Task DisableAsync(string reference, CancellationToken token = default) => throw new InvalidOperationException(Problem);
+}
+
+/// <summary>
+/// For a developer's machine only: files under the user's local application data. Not registered outside the
+/// Development environment.
+/// </summary>
+public sealed class DevelopmentFileKeyVault : IPrivateKeyVault
+{
+    private readonly string _folder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UdapEd", "dev-keys");
+
+    public string? Problem => null;
+
+    public async Task<string> StoreAsync(string pem, CancellationToken token = default)
+    {
+        Directory.CreateDirectory(_folder);
+        var name = Guid.NewGuid().ToString("N") + ".pem";
+        await File.WriteAllTextAsync(Path.Combine(_folder, name), pem, token);
+        return "dev-file:" + name;
+    }
+
+    public Task<string> ReadAsync(string reference, CancellationToken token = default) =>
+        File.ReadAllTextAsync(PathOf(reference), token);
+
+    public Task DisableAsync(string reference, CancellationToken token = default)
+    {
+        var path = PathOf(reference);
+
+        if (File.Exists(path))
+        {
+            File.Move(path, path + ".disabled", overwrite: true);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private string PathOf(string reference) =>
+        Path.Combine(_folder, Path.GetFileName(reference["dev-file:".Length..]));
+}
+
+/// <summary>
+/// Google Secret Manager over its REST API, signed in as the service account the server runs as (the
+/// metadata server gives the token). Each key is a version of one secret.
+/// </summary>
+public sealed class SecretManagerKeyVault(HttpClient http, string secret) : IPrivateKeyVault
+{
+    private const string Api = "https://secretmanager.googleapis.com/v1/";
+    private const string TokenUrl = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token";
+
+    public string? Problem => null;
+
+    public async Task<string> StoreAsync(string pem, CancellationToken token = default)
+    {
+        using var request = await Request(HttpMethod.Post, $"{secret}:addVersion", token);
+        request.Content = JsonContent.Create(new { payload = new { data = Convert.ToBase64String(Encoding.UTF8.GetBytes(pem)) } });
+        using var response = await http.SendAsync(request, token);
+        await Check(response, "store the key");
+
+        return (await response.Content.ReadFromJsonAsync<Version>(token))!.Name;
+    }
+
+    public async Task<string> ReadAsync(string reference, CancellationToken token = default)
+    {
+        using var request = await Request(HttpMethod.Get, $"{Mine(reference)}:access", token);
+        using var response = await http.SendAsync(request, token);
+        await Check(response, "read the key");
+
+        return Encoding.UTF8.GetString(Convert.FromBase64String((await response.Content.ReadFromJsonAsync<Access>(token))!.Payload.Data));
+    }
+
+    public async Task DisableAsync(string reference, CancellationToken token = default)
+    {
+        using var request = await Request(HttpMethod.Post, $"{Mine(reference)}:disable", token);
+        request.Content = JsonContent.Create(new { });
+        using var response = await http.SendAsync(request, token);
+        await Check(response, "disable the key");
+    }
+
+    /// <summary>A reference is only followed when it is a version of this vault's own secret.</summary>
+    private string Mine(string reference) =>
+        reference.StartsWith(secret + "/versions/", StringComparison.Ordinal) && !reference.Contains("..")
+            ? reference
+            : throw new InvalidOperationException("The key reference does not belong to this vault.");
+
+    private async Task<HttpRequestMessage> Request(HttpMethod method, string path, CancellationToken token)
+    {
+        using var ask = new HttpRequestMessage(HttpMethod.Get, TokenUrl);
+        ask.Headers.Add("Metadata-Flavor", "Google");
+        using var answer = await http.SendAsync(ask, token);
+        await Check(answer, "sign in to the key vault");
+        var access = (await answer.Content.ReadFromJsonAsync<MetadataToken>(token))!.AccessToken;
+
+        var request = new HttpRequestMessage(method, Api + path);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
+        return request;
+    }
+
+    // The vault's answer can name the secret but never holds key material on a failure; still, only the
+    // status goes into the message.
+    private static Task Check(HttpResponseMessage response, string what) => response.IsSuccessStatusCode
+        ? Task.CompletedTask
+        : throw new InvalidOperationException($"Could not {what}: the key vault answered {(int)response.StatusCode}.");
+
+    private sealed record Version([property: JsonPropertyName("name")] string Name);
+
+    private sealed record Access([property: JsonPropertyName("payload")] Payload Payload);
+
+    private sealed record Payload([property: JsonPropertyName("data")] string Data);
+
+    private sealed record MetadataToken([property: JsonPropertyName("access_token")] string AccessToken);
+}

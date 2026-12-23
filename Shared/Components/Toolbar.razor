@@ -83,6 +83,10 @@
                    {
                        <MudMenuItem Disabled="true">@_account.Email</MudMenuItem>
                    }
+                   @if (_account.IsAdmin)
+                   {
+                       <MudMenuItem Href="admin/sigyll-client" data-testid="toolbar-admin-sigyll">Sigyll API client key</MudMenuItem>
+                   }
                    <MudMenuItem Href="account/sign-out" ForceLoad="true" data-testid="toolbar-sign-out">Sign out</MudMenuItem>
                </ChildContent>
            </MudMenu>
