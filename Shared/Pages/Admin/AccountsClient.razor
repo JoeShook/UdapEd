@@ -1,0 +1,10 @@
+@page "/admin/accounts-client"
+
+<ClientKeyPanel Purpose="@IAdminService.AccountsKeys"
+                Title="Accounts sign-in key"
+                Where="on the accounts server"
+                Introduction="UdapEd signs people in through the accounts server. With a key, UdapEd proves to that server which app it is by signing each request for tokens with a private key. Without one it is a public app and sends no proof. No secret is shared either way. The key pair is made here, on UdapEd's server. The private key goes straight into the key vault and is never shown or downloaded."
+                RegisterStep="Copy this public key. On the accounts server open Administration, then Apps, then UdapEd. Choose &quot;Signs with its own key&quot;, paste the key into &quot;Public keys&quot; and save. If a key is already there, keep it and add this one beside it as a JWK Set: {&quot;keys&quot;: [ the old key, this key ]}."
+                ConfirmStep="When the accounts server has it, confirm."
+                WhileWaiting="Sign-in keeps working in between. While a new key waits here, UdapEd tries it first, then the key in use, then no key at all, and takes the first the accounts server accepts. You stay signed in while you do this."
+                Footer="If people cannot sign in after a change: on the accounts server set the UdapEd app back to &quot;Public&quot;. UdapEd then signs in without a key, and you can start again here." />

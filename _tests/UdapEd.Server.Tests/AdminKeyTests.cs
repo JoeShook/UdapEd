@@ -52,7 +52,9 @@ public sealed class MemoryVault : IPrivateKeyVault
 public class AdminKeyTests(DatabaseFixture fixture) : IAsyncLifetime
 {
     private const string Url = "api/admin/sigyll-keys";
+    private const string AccountsUrl = "api/admin/accounts-keys";
     private readonly MemoryVault _vault = new();
+    private readonly MemoryVault _accountsVault = new();
     private WebApplicationFactory<Program> _factory = null!;
 
     public async Task InitializeAsync()
@@ -64,8 +66,12 @@ public class AdminKeyTests(DatabaseFixture fixture) : IAsyncLifetime
         _factory = ServerFactory.Create(fixture.RuntimeConnectionString, accounts: true).WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
-                services.RemoveAll<IPrivateKeyVault>();
-                services.AddSingleton<IPrivateKeyVault>(_vault);
+                services.RemoveAll<PrivateKeyVaults>();
+                services.AddSingleton(new PrivateKeyVaults(new Dictionary<string, IPrivateKeyVault>
+                {
+                    [ApiClientKeyService.Sigyll] = _vault,
+                    [ApiClientKeyService.Accounts] = _accountsVault
+                }));
             }));
     }
 
@@ -162,5 +168,118 @@ public class AdminKeyTests(DatabaseFixture fixture) : IAsyncLifetime
         var keys = (await admin.GetFromJsonAsync<ApiClientKeys>(Url))!.Keys;
         keys.Single().KeyId.ShouldBe(first.KeyId);
         _vault.Disabled.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task TheAccountsKeyIsAKeyOfItsOwnInAVaultOfItsOwn()
+    {
+        (await _factory.Visitor().GetAsync(AccountsUrl)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await _factory.SignedIn("someone").PostAsync(AccountsUrl, null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        using var admin = Admin();
+
+        var response = await admin.PostAsync(AccountsUrl, null);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var body = await response.Content.ReadAsStringAsync();
+        var key = JsonSerializer.Deserialize<ApiClientKey>(body, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+        key.State.ShouldBe("new");
+        key.Algorithm.ShouldBe("ES384");
+        body.ShouldNotContain("PRIVATE");
+        body.ShouldNotContain("memory/");
+
+        // Its private half went to the accounts vault and nowhere else.
+        _accountsVault.Stored.Count.ShouldBe(1);
+        _vault.Stored.ShouldBeEmpty();
+
+        using var jwk = JsonDocument.Parse(key.PublicJwk);
+        jwk.RootElement.EnumerateObject().Select(p => p.Name).ShouldBe(["kty", "crv", "x", "y", "kid", "alg", "use"], ignoreOrder: true);
+        using var stored = ECDsa.Create();
+        stored.ImportFromPem(_accountsVault.Stored.Values.Single());
+        WebEncoders.Base64UrlEncode(stored.ExportParameters(false).Q.X!).ShouldBe(jwk.RootElement.GetProperty("x").GetString());
+
+        // The two kinds do not see each other's keys, and each can have one waiting.
+        (await admin.GetFromJsonAsync<ApiClientKeys>(AccountsUrl))!.Keys.Single().KeyId.ShouldBe(key.KeyId);
+        (await admin.GetFromJsonAsync<ApiClientKeys>(Url))!.Keys.ShouldBeEmpty();
+        (await admin.PostAsync($"{Url}/{key.KeyId}/confirm", null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await admin.DeleteAsync($"{Url}/{key.KeyId}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await admin.PostAsync(Url, null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await admin.PostAsync(AccountsUrl, null)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+
+        // There is no third kind.
+        (await admin.GetAsync("api/admin/other-keys")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await admin.PostAsync("api/admin/other-keys", null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task SignInTriesAWaitingKeyFirstThenTheKeyInUseAndNeverARetiredOne()
+    {
+        using var admin = Admin();
+        var service = _factory.Services.GetRequiredService<ApiClientKeyService>();
+
+        // No key: nothing to sign with, so UdapEd signs in as a public client.
+        (await service.SigningKeysAsync(ApiClientKeyService.Accounts)).ShouldBeEmpty();
+
+        // A key for the other service is not one to sign in with.
+        (await admin.PostAsync(Url, null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await service.SigningKeysAsync(ApiClientKeyService.Accounts)).ShouldBeEmpty();
+
+        // The first key waits: it is tried, because the accounts server may already have it.
+        var first = (await (await admin.PostAsync(AccountsUrl, null)).Content.ReadFromJsonAsync<ApiClientKey>())!;
+        (await service.SigningKeysAsync(ApiClientKeyService.Accounts)).Select(k => k.KeyId).ShouldBe([first.KeyId]);
+
+        (await admin.PostAsync($"{AccountsUrl}/{first.KeyId}/confirm", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await service.SigningKeysAsync(ApiClientKeyService.Accounts)).Select(k => k.KeyId).ShouldBe([first.KeyId]);
+
+        // A replacement waits beside the key in use: the new one first.
+        var second = (await (await admin.PostAsync(AccountsUrl, null)).Content.ReadFromJsonAsync<ApiClientKey>())!;
+        var both = await service.SigningKeysAsync(ApiClientKeyService.Accounts);
+        both.Select(k => k.KeyId).ShouldBe([second.KeyId, first.KeyId]);
+        both.ShouldAllBe(k => k.Pem.Contains("PRIVATE KEY"));
+
+        // Confirmed: the first is retired, disabled in the vault, and no longer tried.
+        (await admin.PostAsync($"{AccountsUrl}/{second.KeyId}/confirm", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await service.SigningKeysAsync(ApiClientKeyService.Accounts)).Select(k => k.KeyId).ShouldBe([second.KeyId]);
+        _accountsVault.Disabled.Count.ShouldBe(1);
+        _vault.Disabled.ShouldBeEmpty();
+
+        // A discarded key is not tried either.
+        var third = (await (await admin.PostAsync(AccountsUrl, null)).Content.ReadFromJsonAsync<ApiClientKey>())!;
+        (await admin.DeleteAsync($"{AccountsUrl}/{third.KeyId}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await service.SigningKeysAsync(ApiClientKeyService.Accounts)).Select(k => k.KeyId).ShouldBe([second.KeyId]);
+    }
+
+    [Fact]
+    public async Task AKeyTheVaultWillNotGiveIsLeftOutSoSignInFallsBackToWhatStillWorks()
+    {
+        using var admin = Admin();
+        var service = _factory.Services.GetRequiredService<ApiClientKeyService>();
+
+        var first = (await (await admin.PostAsync(AccountsUrl, null)).Content.ReadFromJsonAsync<ApiClientKey>())!;
+        await admin.PostAsync($"{AccountsUrl}/{first.KeyId}/confirm", null);
+        var firstReference = _accountsVault.Stored.Keys.Single();
+        var second = (await (await admin.PostAsync(AccountsUrl, null)).Content.ReadFromJsonAsync<ApiClientKey>())!;
+
+        // The vault refuses the waiting key, as it would if the secret's permissions were wrong.
+        _accountsVault.Disabled.Add(_accountsVault.Stored.Keys.Single(reference => reference != firstReference));
+
+        (await service.SigningKeysAsync(ApiClientKeyService.Accounts)).Select(k => k.KeyId).ShouldBe([first.KeyId]);
+
+        // It refuses every key: sign-in goes on without one.
+        _accountsVault.Disabled.UnionWith(_accountsVault.Stored.Keys);
+
+        (await service.SigningKeysAsync(ApiClientKeyService.Accounts)).ShouldBeEmpty();
+        second.State.ShouldBe("new");
+    }
+
+    [Fact]
+    public void WithADatabaseTheSignInHandlerSignsItsTokenRequests()
+    {
+        var options = _factory.Services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectOptions>>()
+            .Get(UdapEd.Server.Accounts.AccountSetup.ProviderScheme);
+
+        options.BackchannelHttpHandler.ShouldBeOfType<UdapEd.Server.Accounts.SignedTokenRequests>();
+        options.ClientSecret.ShouldBeNull();
+        options.UsePkce.ShouldBeTrue();
     }
 }

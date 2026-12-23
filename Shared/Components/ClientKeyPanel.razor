@@ -1,0 +1,176 @@
+@inject IAccountService AccountService
+@inject IAdminService AdminService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+@* One kind of key UdapEd signs with as a client of another service: make a key pair, show its public half,
+   and confirm it once the other service has it. For an administrator of this UdapEd. The server decides who
+   that is; this only shows what it returns. The private half never comes here. *@
+<MudContainer MaxWidth="MaxWidth.Large" class="mt-4">
+    <MudPaper Class="pa-6">
+        <MudText Typo="Typo.h5" Class="mb-2">@Title</MudText>
+
+        @if (_account is not { IsAdmin: true })
+        {
+            <MudAlert Severity="Severity.Info" data-testid="admin-not-admin">
+                @(_account == null ? "Checking who is signed in." : "This page is for an administrator of this UdapEd. Sign in with an administrator account.")
+            </MudAlert>
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="mb-3">@Introduction</MudText>
+
+            @if (_problem != null)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mb-3" data-testid="admin-key-problem">@_problem</MudAlert>
+            }
+
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Create" Disabled="@(_busy || !_available || Waiting != null)"
+                       data-testid="admin-key-create">@(Current == null ? "Make a key pair" : "Make a replacement key pair")</MudButton>
+
+            @if (Waiting is { } waiting)
+            {
+                <MudPaper Outlined="true" Class="pa-4 mt-4" data-testid="admin-key-new">
+                    <MudText Typo="Typo.subtitle1">New key, not in use yet</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block mb-2">Made @waiting.CreatedAt.ToLocalTime().ToString("g") by @waiting.CreatedBy</MudText>
+                    <MudText Typo="Typo.body2">1. @RegisterStep</MudText>
+                    <pre class="mt-2 mb-2" style="white-space: pre-wrap; word-break: break-all;" data-testid="admin-key-public-jwk">@Pretty(waiting.PublicJwk)</pre>
+                    <MudText Typo="Typo.body2" Class="mb-2">2. @ConfirmStep @(Current == null ? "" : "The key in use now is then retired and can no longer sign.")</MudText>
+                    @if (WhileWaiting != null)
+                    {
+                        <MudText Typo="Typo.body2" Class="mb-2" data-testid="admin-key-while-waiting">@WhileWaiting</MudText>
+                    }
+                    <MudButton Variant="Variant.Filled" Color="Color.Success" OnClick="@(() => Confirm(waiting))" Disabled="_busy" data-testid="admin-key-confirm">It is registered: use this key</MudButton>
+                    <MudButton Variant="Variant.Text" Color="Color.Error" Class="ml-2" OnClick="@(() => Discard(waiting))" Disabled="_busy" data-testid="admin-key-discard">Discard it</MudButton>
+                </MudPaper>
+            }
+
+            @if (Current is { } current)
+            {
+                <MudPaper Outlined="true" Class="pa-4 mt-4" data-testid="admin-key-current">
+                    <MudText Typo="Typo.subtitle1">Key in use</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block mb-2">@current.Algorithm, key id @current.KeyId, in use since @current.ConfirmedAt?.ToLocalTime().ToString("g")</MudText>
+                    <pre style="white-space: pre-wrap; word-break: break-all;">@Pretty(current.PublicJwk)</pre>
+                </MudPaper>
+            }
+
+            @if (_keys.Any(k => k.State == "retired"))
+            {
+                <MudText Typo="Typo.subtitle2" Class="mt-4">Retired keys</MudText>
+                @foreach (var key in _keys.Where(k => k.State == "retired"))
+                {
+                    <MudText Typo="Typo.caption" Class="d-block">@key.KeyId, retired @key.RetiredAt?.ToLocalTime().ToString("g")</MudText>
+                }
+            }
+
+            @if (Footer != null)
+            {
+                <MudText Typo="Typo.body2" Class="mt-4" data-testid="admin-key-footer">@Footer</MudText>
+            }
+        }
+    </MudPaper>
+</MudContainer>
+
+@code {
+    /// <summary>Which kind of key: <see cref="IAdminService.SigyllKeys"/> or <see cref="IAdminService.AccountsKeys"/>.</summary>
+    [Parameter, EditorRequired] public string Purpose { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+
+    /// <summary>What the key is for, and where its private half goes.</summary>
+    [Parameter, EditorRequired] public string Introduction { get; set; } = string.Empty;
+
+    /// <summary>Step 1, above the public key: where to register it.</summary>
+    [Parameter, EditorRequired] public string RegisterStep { get; set; } = string.Empty;
+
+    /// <summary>Step 2: when to confirm.</summary>
+    [Parameter, EditorRequired] public string ConfirmStep { get; set; } = string.Empty;
+
+    /// <summary>What goes on between making the key and confirming it, when that needs saying.</summary>
+    [Parameter] public string? WhileWaiting { get; set; }
+
+    /// <summary>Shown under everything else, for example how to undo.</summary>
+    [Parameter] public string? Footer { get; set; }
+
+    /// <summary>The other service's name, for the short messages: "Register its public key in ...".</summary>
+    [Parameter, EditorRequired] public string Where { get; set; } = string.Empty;
+
+    private AccountInfo? _account;
+    private List<ApiClientKey> _keys = [];
+    private bool _available;
+    private string? _problem;
+    private bool _busy;
+
+    private ApiClientKey? Waiting => _keys.FirstOrDefault(k => k.State == "new");
+    private ApiClientKey? Current => _keys.FirstOrDefault(k => k.State == "current");
+
+    protected override async Task OnInitializedAsync()
+    {
+        _account = await AccountService.GetAccountAsync();
+
+        if (_account.IsAdmin)
+        {
+            await Load();
+        }
+    }
+
+    private async Task Load()
+    {
+        try
+        {
+            var keys = await AdminService.GetKeysAsync(Purpose);
+            _keys = keys.Keys;
+            _available = keys.Available;
+            _problem = keys.Problem;
+        }
+        catch (Exception ex)
+        {
+            _problem = $"The keys could not be read: {ex.Message}";
+        }
+    }
+
+    private Task Create() => Do(() => AdminService.CreateKeyAsync(Purpose), $"A new key pair was made. Register its public key {Where}.");
+
+    private Task Confirm(ApiClientKey key) => Do(() => AdminService.ConfirmKeyAsync(Purpose, key.KeyId), "The new key is now in use.");
+
+    private async Task Discard(ApiClientKey key)
+    {
+        if (await DialogService.ShowMessageBoxAsync("Discard the new key?", "It was never in use. Its private key is disabled in the vault.", yesText: "Discard", cancelText: "Keep") == true)
+        {
+            await Do(() => AdminService.DiscardKeyAsync(Purpose, key.KeyId), "The new key was discarded.");
+        }
+    }
+
+    private async Task Do(Func<Task> action, string done)
+    {
+        _busy = true;
+
+        try
+        {
+            await action();
+            Snackbar.Add(done, Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            await Load();
+            _busy = false;
+        }
+    }
+
+    private static string Pretty(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return JsonSerializer.Serialize(document.RootElement, new JsonSerializerOptions { WriteIndented = true });
+        }
+        catch (JsonException)
+        {
+            return json;
+        }
+    }
+}

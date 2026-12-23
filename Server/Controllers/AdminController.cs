@@ -24,40 +24,42 @@ namespace UdapEd.Server.Controllers;
 [ResponseCache(NoStore = true)]
 public class AdminController(IOptions<AccountOptions> options) : ControllerBase
 {
-    private ApiClientKeyService? Keys =>
-        User.Identity?.IsAuthenticated == true && User.IsInRole(options.Value.AdminRole)
+    /// <summary>The key service, for an administrator asking about a kind of key there is. Null for anyone and anything else.</summary>
+    private ApiClientKeyService? KeysFor(string purpose) =>
+        User.Identity?.IsAuthenticated == true && User.IsInRole(options.Value.AdminRole) && ApiClientKeyService.Purposes.Contains(purpose)
             ? HttpContext.RequestServices.GetService<ApiClientKeyService>()
             : null;
 
     private string Who => User.FindFirst("email")?.Value ?? User.FindFirst("sub")?.Value ?? "unknown";
 
-    [HttpGet("sigyll-keys")]
-    public async Task<ActionResult<ApiClientKeys>> List(CancellationToken token)
+    /// <summary>The keys of one kind, <c>sigyll-keys</c> or <c>accounts-keys</c>. Any other name does not exist.</summary>
+    [HttpGet("{purpose}-keys")]
+    public async Task<ActionResult<ApiClientKeys>> List(string purpose, CancellationToken token)
     {
-        if (Keys is not { } keys)
+        if (KeysFor(purpose) is not { } keys)
         {
             return NotFound();
         }
 
         return new ApiClientKeys
         {
-            Available = keys.Problem == null,
-            Problem = keys.Problem,
-            Keys = await keys.ListAsync(ApiClientKeyService.Sigyll, token)
+            Available = keys.ProblemFor(purpose) == null,
+            Problem = keys.ProblemFor(purpose),
+            Keys = await keys.ListAsync(purpose, token)
         };
     }
 
-    [HttpPost("sigyll-keys")]
-    public async Task<ActionResult<ApiClientKey>> Create(CancellationToken token)
+    [HttpPost("{purpose}-keys")]
+    public async Task<ActionResult<ApiClientKey>> Create(string purpose, CancellationToken token)
     {
-        if (Keys is not { } keys)
+        if (KeysFor(purpose) is not { } keys)
         {
             return NotFound();
         }
 
         try
         {
-            return await keys.CreateAsync(ApiClientKeyService.Sigyll, Who, token);
+            return await keys.CreateAsync(purpose, Who, token);
         }
         catch (InvalidOperationException ex)
         {
@@ -65,25 +67,25 @@ public class AdminController(IOptions<AccountOptions> options) : ControllerBase
         }
     }
 
-    [HttpPost("sigyll-keys/{keyId}/confirm")]
-    public async Task<IActionResult> Confirm(string keyId, CancellationToken token)
+    [HttpPost("{purpose}-keys/{keyId}/confirm")]
+    public async Task<IActionResult> Confirm(string purpose, string keyId, CancellationToken token)
     {
-        if (Keys is not { } keys)
+        if (KeysFor(purpose) is not { } keys)
         {
             return NotFound();
         }
 
-        return await keys.ConfirmAsync(ApiClientKeyService.Sigyll, keyId, token) ? NoContent() : NotFound();
+        return await keys.ConfirmAsync(purpose, keyId, token) ? NoContent() : NotFound();
     }
 
-    [HttpDelete("sigyll-keys/{keyId}")]
-    public async Task<IActionResult> Discard(string keyId, CancellationToken token)
+    [HttpDelete("{purpose}-keys/{keyId}")]
+    public async Task<IActionResult> Discard(string purpose, string keyId, CancellationToken token)
     {
-        if (Keys is not { } keys)
+        if (KeysFor(purpose) is not { } keys)
         {
             return NotFound();
         }
 
-        return await keys.DiscardAsync(ApiClientKeyService.Sigyll, keyId, token) ? NoContent() : NotFound();
+        return await keys.DiscardAsync(purpose, keyId, token) ? NoContent() : NotFound();
     }
 }
