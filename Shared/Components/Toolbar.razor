@@ -73,11 +73,10 @@
    {
        @if (_account.SignedIn)
        {
-           <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true">
-               <ActivatorContent>
-                   <MudButton Variant="Variant.Text" Color="Color.Inherit" StartIcon="@Icons.Material.Outlined.AccountCircle"
-                              data-testid="toolbar-account">@_account.DisplayName.TrimForDisplay(24, "...")</MudButton>
-               </ActivatorContent>
+           <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true"
+                    Label="@_account.DisplayName.TrimForDisplay(24, "...")" Variant="Variant.Text" Color="Color.Inherit"
+                    StartIcon="@Icons.Material.Outlined.AccountCircle" EndIcon="@Icons.Material.Filled.ArrowDropDown"
+                    data-testid="toolbar-account">
                <ChildContent>
                    @if (!string.IsNullOrEmpty(_account.Email))
                    {
@@ -88,7 +87,7 @@
                        <MudMenuItem Href="admin/sigyll-client" data-testid="toolbar-admin-sigyll">Sigyll API client key</MudMenuItem>
                        <MudMenuItem Href="admin/accounts-client" data-testid="toolbar-admin-accounts">Accounts sign-in key</MudMenuItem>
                    }
-                   <MudMenuItem Href="account/sign-out" ForceLoad="true" data-testid="toolbar-sign-out">Sign out</MudMenuItem>
+                   <MudMenuItem OnClick="SignOut" Icon="@Icons.Material.Outlined.Logout" data-testid="toolbar-sign-out">Sign out</MudMenuItem>
                </ChildContent>
            </MudMenu>
        }
@@ -142,6 +141,9 @@
     private AccountInfo _account = new();
 
     /// <summary>Signing in leaves the app and comes back to the page the person was on.</summary>
+    // A full page load: the address is the server's, not a page of this app.
+    private void SignOut() => Nav.NavigateTo("account/sign-out", forceLoad: true);
+
     private void SignIn() =>
         Nav.NavigateTo($"account/sign-in?returnUrl={Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri))}", forceLoad: true);
     bool _drawerOpen = true;
