@@ -39,6 +39,13 @@ env:
   GCP_PROJECT: udap-idp
   GCP_REGION: us-west1
   SERVICE: fhirlabs-udaped
+  CONTAINER: fhirlabs.udaped-1
+  DB_INSTANCE: udap-idp:us-west1:udap-pg
+  DB_NAME: udaped
+  DB_MIGRATE_SA: udaped-migrate@udap-idp.iam.gserviceaccount.com
+  # The login the server itself uses: its service account, as Cloud SQL names it.
+  DB_RUNTIME_LOGIN: 288013792534-compute@developer
+  SQL_PROXY_VERSION: v2.18.2
   DEPLOYED_URL: https://fhirlabs-udaped-v46zp6zteq-uw.a.run.app
   CDN_URL_MAP: fhirlabs-net-lb
   CDN_HOST: udaped.fhirlabs.net
@@ -219,8 +226,9 @@ jobs:
         docker push "$IMAGE"
 
   # ---------------------------------------------------------------------------
-  # Deploy the image the build job tested. Only the image changes; the service
-  # keeps its settings (scaling, secrets, network, environment variables).
+  # Bring the database up to date, then deploy the image the build job tested.
+  # Only the image changes; the service keeps its settings (scaling, secrets,
+  # network, environment variables, the Cloud SQL proxy container).
   # ---------------------------------------------------------------------------
   deploy:
     needs: [prepare, build]
@@ -241,12 +249,35 @@ jobs:
         echo "::warning::Forced deploy: the regression tests were skipped."
         echo "### :warning: Forced deploy, regression tests skipped" >> "$GITHUB_STEP_SUMMARY"
 
+    # Before the sign-in to Google: the checkout empties the folder the credentials are written to.
+    - uses: actions/checkout@v4
+
     - uses: google-github-actions/auth@v2
       with:
         workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
         service_account: ${{ vars.GCP_DEPLOY_SA }}
 
     - uses: google-github-actions/setup-gcloud@v2
+
+    # The tables first, then the server that expects them (db/README.md). Flyway signs in to the database
+    # as the migration service account through the Cloud SQL proxy; there is no database password.
+    - name: Bring the database up to date
+      run: |
+        curl -fsSL -o cloud-sql-proxy "https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/$SQL_PROXY_VERSION/cloud-sql-proxy.linux.amd64"
+        chmod +x cloud-sql-proxy
+        ./cloud-sql-proxy --address 0.0.0.0 --port 5432 --auto-iam-authn \
+          --impersonate-service-account "$DB_MIGRATE_SA" "$DB_INSTANCE" > sql-proxy.log 2>&1 &
+        proxy=$!
+        docker run --rm --add-host host.docker.internal:host-gateway \
+          -v "$PWD/db/migration:/flyway/sql:ro" \
+          -e FLYWAY_URL="jdbc:postgresql://host.docker.internal:5432/$DB_NAME" \
+          -e FLYWAY_USER="${DB_MIGRATE_SA%.gserviceaccount.com}" \
+          -e FLYWAY_PASSWORD=unused-the-proxy-signs-in \
+          -e FLYWAY_DEFAULT_SCHEMA=flyway \
+          -e FLYWAY_PLACEHOLDERS_RUNTIMELOGIN="$DB_RUNTIME_LOGIN" \
+          -e FLYWAY_CONNECT_RETRIES=10 \
+          flyway/flyway:11 migrate || { cat sql-proxy.log; kill $proxy; exit 1; }
+        kill $proxy
 
     - name: Note the revision serving now
       id: previous
@@ -259,7 +290,8 @@ jobs:
     - name: Deploy the tested image
       env:
         IMAGE: ${{ needs.build.outputs.image }}
-      run: gcloud run deploy "$SERVICE" --image "$IMAGE" --region "$GCP_REGION" --project "$GCP_PROJECT" --quiet
+      # The service has a second container, the Cloud SQL proxy, so the server's container is named.
+      run: gcloud run deploy "$SERVICE" --container "$CONTAINER" --image "$IMAGE" --region "$GCP_REGION" --project "$GCP_PROJECT" --quiet
 
     # udaped.fhirlabs.net is behind Cloud CDN, which caches index.html and static files for up to an hour.
     - name: Clear the CDN cache

@@ -323,6 +323,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<IMainPageService, UdapEdAppMaui.Services.MainPageService>();
         builder.Services.AddSingleton<IFileSaveService, FileSaveService>();
         builder.Services.AddSingleton<IAccountService, NullAccountService>();
+        builder.Services.AddSingleton<IAdminService, NullAdminService>();
 
 #if WINDOWS && !DEBUG
         // Fire-and-forget: check GitHub Releases for a newer Velopack release and
