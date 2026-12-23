@@ -37,7 +37,7 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, PrivateKeyVau
     /// <summary>Every kind of key there is.</summary>
     public static readonly IReadOnlyList<string> Purposes = [Sigyll, Accounts];
 
-    private const string Columns = "key_id, algorithm, public_jwk::text, state, created_at, created_by, confirmed_at, retired_at";
+    private const string Columns = "key_id, algorithm, public_jwk::text, state, created_at, created_by, confirmed_at, retired_at, expires_at";
 
     /// <summary>Null when a key of this kind can be kept; otherwise why not.</summary>
     public string? ProblemFor(string purpose) => vaults.For(purpose).Problem;
@@ -57,20 +57,54 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, PrivateKeyVau
                 KeyId = reader.GetString(0),
                 Algorithm = reader.GetString(1),
                 PublicJwk = reader.GetString(2),
+                PublicPem = PemOf(reader.GetString(2)),
                 State = reader.GetString(3),
                 CreatedAt = reader.GetFieldValue<DateTimeOffset>(4),
                 CreatedBy = reader.GetString(5),
                 ConfirmedAt = reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6),
-                RetiredAt = reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7)
+                RetiredAt = reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7),
+                ExpiresAt = reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8)
             });
         }
 
         return keys;
     }
 
-    /// <summary>Makes a key pair. Refused while another new key is still waiting to be confirmed or discarded.</summary>
-    public async Task<ApiClientKey> CreateAsync(string purpose, string createdBy, CancellationToken token = default)
+    /// <summary>The public key of a P-384 JWK as a PEM block. Empty when the JWK is not one.</summary>
+    private static string PemOf(string jwk)
     {
+        try
+        {
+            using var document = JsonDocument.Parse(jwk);
+            using var key = ECDsa.Create(new ECParameters
+            {
+                Curve = ECCurve.NamedCurves.nistP384,
+                Q = new ECPoint
+                {
+                    X = WebEncoders.Base64UrlDecode(document.RootElement.GetProperty("x").GetString()!),
+                    Y = WebEncoders.Base64UrlDecode(document.RootElement.GetProperty("y").GetString()!)
+                }
+            });
+
+            return key.ExportSubjectPublicKeyInfoPem();
+        }
+        catch (Exception exception) when (exception is JsonException or KeyNotFoundException or CryptographicException or FormatException or ArgumentException)
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// Makes a key pair. Refused while another new key is still waiting to be confirmed or discarded, and when
+    /// the date it is to be replaced by is not in the future.
+    /// </summary>
+    public async Task<ApiClientKey> CreateAsync(string purpose, string createdBy, CancellationToken token = default, DateTimeOffset? expiresAt = null)
+    {
+        if (expiresAt <= DateTimeOffset.UtcNow)
+        {
+            throw new ArgumentException("The date the key expires must be in the future.", nameof(expiresAt));
+        }
+
         if ((await ListAsync(purpose, token)).Any(k => k.State == "new"))
         {
             throw new InvalidOperationException("A new key is already waiting. Confirm or discard it first.");
@@ -95,13 +129,14 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, PrivateKeyVau
         try
         {
             await using var command = database.Source.CreateCommand(
-                "INSERT INTO udaped.api_client_key (key_id, purpose, algorithm, public_jwk, vault_reference, created_by) VALUES ($1, $2, $3, $4, $5, $6)");
+                "INSERT INTO udaped.api_client_key (key_id, purpose, algorithm, public_jwk, vault_reference, created_by, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)");
             command.Parameters.AddWithValue(keyId);
             command.Parameters.AddWithValue(purpose);
             command.Parameters.AddWithValue(Algorithm);
             command.Parameters.Add(new NpgsqlParameter { Value = jwk, NpgsqlDbType = NpgsqlDbType.Jsonb });
             command.Parameters.AddWithValue(reference);
             command.Parameters.AddWithValue(createdBy);
+            command.Parameters.Add(new NpgsqlParameter { Value = (object?)expiresAt?.ToUniversalTime() ?? DBNull.Value, NpgsqlDbType = NpgsqlDbType.TimestampTz });
             await command.ExecuteNonQueryAsync(token);
         }
         catch

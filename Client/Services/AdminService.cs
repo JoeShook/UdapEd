@@ -20,9 +20,10 @@ public class AdminService(HttpClient http) : IAdminService
     public async Task<ApiClientKeys> GetKeysAsync(string purpose) =>
         await http.GetFromJsonAsync<ApiClientKeys>(Keys(purpose)) ?? new ApiClientKeys();
 
-    public async Task<ApiClientKey> CreateKeyAsync(string purpose)
+    public async Task<ApiClientKey> CreateKeyAsync(string purpose, DateTimeOffset? expiresAt = null)
     {
-        using var response = await http.PostAsync(Keys(purpose), null);
+        var address = expiresAt is { } expires ? $"{Keys(purpose)}?expires={Uri.EscapeDataString(expires.ToUniversalTime().ToString("O"))}" : Keys(purpose);
+        using var response = await http.PostAsync(address, null);
         await Check(response);
         return (await response.Content.ReadFromJsonAsync<ApiClientKey>())!;
     }

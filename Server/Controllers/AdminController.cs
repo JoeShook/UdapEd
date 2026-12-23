@@ -49,8 +49,9 @@ public class AdminController(IOptions<AccountOptions> options) : ControllerBase
         };
     }
 
+    /// <summary>Makes a key pair. <paramref name="expires"/> is optional: the date it is to be replaced by.</summary>
     [HttpPost("{purpose}-keys")]
-    public async Task<ActionResult<ApiClientKey>> Create(string purpose, CancellationToken token)
+    public async Task<ActionResult<ApiClientKey>> Create(string purpose, [FromQuery] DateTimeOffset? expires, CancellationToken token)
     {
         if (KeysFor(purpose) is not { } keys)
         {
@@ -59,7 +60,11 @@ public class AdminController(IOptions<AccountOptions> options) : ControllerBase
 
         try
         {
-            return await keys.CreateAsync(purpose, Who, token);
+            return await keys.CreateAsync(purpose, Who, token, expires);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(ex.Message.Split(" (Parameter")[0]);
         }
         catch (InvalidOperationException ex)
         {

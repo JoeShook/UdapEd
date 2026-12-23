@@ -25,16 +25,33 @@
                 <MudAlert Severity="Severity.Warning" Class="mb-3" data-testid="admin-key-problem">@_problem</MudAlert>
             }
 
-            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Create" Disabled="@(_busy || !_available || Waiting != null)"
-                       data-testid="admin-key-create">@(Current == null ? "Make a key pair" : "Make a replacement key pair")</MudButton>
+            <div class="d-flex align-end flex-wrap gap-4">
+                <MudDatePicker @bind-Date="_expires" Label="Expires (optional)" Clearable="true" MinDate="DateTime.Today.AddDays(1)"
+                               HelperText="UdapEd warns from this date. Empty: no date." Style="max-width: 260px;"
+                               Disabled="@(_busy || !_available || Waiting != null)" data-testid="admin-key-expires" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Create" Disabled="@(_busy || !_available || Waiting != null)"
+                           data-testid="admin-key-create">@(Current == null ? "Make a key pair" : "Make a replacement key pair")</MudButton>
+            </div>
+
+            @if (_keys.Any(k => k.State != "retired"))
+            {
+                <div class="d-flex align-center gap-3 mt-4">
+                    <MudText Typo="Typo.body2">Show the public key as</MudText>
+                    <MudToggleGroup T="string" @bind-Value="_format" Color="Color.Primary" Size="Size.Small" data-testid="admin-key-format">
+                        <MudToggleItem Value="@("jwk")" data-testid="admin-key-format-jwk">JWK</MudToggleItem>
+                        <MudToggleItem Value="@("jwks")" data-testid="admin-key-format-jwks">JWK Set</MudToggleItem>
+                        <MudToggleItem Value="@("pem")" data-testid="admin-key-format-pem">PEM</MudToggleItem>
+                    </MudToggleGroup>
+                </div>
+            }
 
             @if (Waiting is { } waiting)
             {
                 <MudPaper Outlined="true" Class="pa-4 mt-4" data-testid="admin-key-new">
                     <MudText Typo="Typo.subtitle1">New key, not in use yet</MudText>
-                    <MudText Typo="Typo.caption" Class="d-block mb-2">Made @waiting.CreatedAt.ToLocalTime().ToString("g") by @waiting.CreatedBy</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block mb-2">Made @waiting.CreatedAt.ToLocalTime().ToString("g") by @waiting.CreatedBy@Expiry(waiting)</MudText>
                     <MudText Typo="Typo.body2">1. @RegisterStep</MudText>
-                    <pre class="mt-2 mb-2" style="white-space: pre-wrap; word-break: break-all;" data-testid="admin-key-public-jwk">@Pretty(waiting.PublicJwk)</pre>
+                    <pre class="mt-2 mb-2" style="white-space: pre-wrap; word-break: break-all;" data-testid="admin-key-public-jwk">@Shown(waiting)</pre>
                     <MudText Typo="Typo.body2" Class="mb-2">2. @ConfirmStep @(Current == null ? "" : "The key in use now is then retired and can no longer sign.")</MudText>
                     @if (WhileWaiting != null)
                     {
@@ -49,8 +66,12 @@
             {
                 <MudPaper Outlined="true" Class="pa-4 mt-4" data-testid="admin-key-current">
                     <MudText Typo="Typo.subtitle1">Key in use</MudText>
-                    <MudText Typo="Typo.caption" Class="d-block mb-2">@current.Algorithm, key id @current.KeyId, in use since @current.ConfirmedAt?.ToLocalTime().ToString("g")</MudText>
-                    <pre style="white-space: pre-wrap; word-break: break-all;">@Pretty(current.PublicJwk)</pre>
+                    <MudText Typo="Typo.caption" Class="d-block mb-2">@current.Algorithm, key id @current.KeyId, in use since @current.ConfirmedAt?.ToLocalTime().ToString("g")@Expiry(current)</MudText>
+                    @if (ExpiryWarning(current) is { } warning)
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2" data-testid="admin-key-expiring">@warning</MudAlert>
+                    }
+                    <pre style="white-space: pre-wrap; word-break: break-all;" data-testid="admin-key-current-public">@Shown(current)</pre>
                 </MudPaper>
             }
 
@@ -100,6 +121,8 @@
     private bool _available;
     private string? _problem;
     private bool _busy;
+    private DateTime? _expires;
+    private string _format = "jwk";
 
     private ApiClientKey? Waiting => _keys.FirstOrDefault(k => k.State == "new");
     private ApiClientKey? Current => _keys.FirstOrDefault(k => k.State == "current");
@@ -129,7 +152,31 @@
         }
     }
 
-    private Task Create() => Do(() => AdminService.CreateKeyAsync(Purpose), $"A new key pair was made. Register its public key {Where}.");
+    private async Task Create()
+    {
+        // The chosen day counts in full: the key expires at the end of it, in the administrator's own time.
+        DateTimeOffset? expires = _expires is { } day ? new DateTimeOffset(DateTime.SpecifyKind(day.Date.AddDays(1), DateTimeKind.Local)) : null;
+        await Do(() => AdminService.CreateKeyAsync(Purpose, expires), $"A new key pair was made. Register its public key {Where}.");
+        _expires = null;
+    }
+
+    /// <summary>The public key in the form chosen: one JWK, a set holding it, or a PEM block.</summary>
+    private string Shown(ApiClientKey key) => _format switch
+    {
+        "pem" when key.PublicPem.Length > 0 => key.PublicPem,
+        "jwks" => Pretty($$"""{"keys":[{{key.PublicJwk}}]}"""),
+        _ => Pretty(key.PublicJwk)
+    };
+
+    private static string Expiry(ApiClientKey key) =>
+        key.ExpiresAt is { } expires ? $", expires {expires.ToLocalTime():g}" : ", no expiry date";
+
+    private static string? ExpiryWarning(ApiClientKey key) => key.ExpiresAt switch
+    {
+        { } expires when expires <= DateTimeOffset.Now => "This key is past the date set for it. UdapEd still signs with it. Make a replacement key pair.",
+        { } expires when expires <= DateTimeOffset.Now.AddDays(30) => $"This key expires in {Math.Max(1, (int)(expires - DateTimeOffset.Now).TotalDays)} days. Make a replacement key pair.",
+        _ => null
+    };
 
     private Task Confirm(ApiClientKey key) => Do(() => AdminService.ConfirmKeyAsync(Purpose, key.KeyId), "The new key is now in use.");
 

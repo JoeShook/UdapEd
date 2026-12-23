@@ -120,6 +120,51 @@ public class AdminKeyTests(DatabaseFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheSamePublicKeyComesAsAPemBlockToo()
+    {
+        using var admin = Admin();
+        var key = (await (await admin.PostAsync(Url, null)).Content.ReadFromJsonAsync<ApiClientKey>())!;
+
+        key.PublicPem.ShouldStartWith("-----BEGIN PUBLIC KEY-----");
+        key.ExpiresAt.ShouldBeNull();
+
+        using var fromPem = ECDsa.Create();
+        fromPem.ImportFromPem(key.PublicPem);
+        using var jwk = JsonDocument.Parse(key.PublicJwk);
+        WebEncoders.Base64UrlEncode(fromPem.ExportParameters(false).Q.X!).ShouldBe(jwk.RootElement.GetProperty("x").GetString());
+        WebEncoders.Base64UrlEncode(fromPem.ExportParameters(false).Q.Y!).ShouldBe(jwk.RootElement.GetProperty("y").GetString());
+
+        // It verifies what the private key in the vault signs.
+        using var stored = ECDsa.Create();
+        stored.ImportFromPem(_vault.Stored.Values.Single());
+        var data = "signed"u8.ToArray();
+        fromPem.VerifyData(data, stored.SignData(data, HashAlgorithmName.SHA384), HashAlgorithmName.SHA384).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AKeyCanBeGivenADateToExpireWhichMustBeInTheFuture()
+    {
+        using var admin = Admin();
+        var expires = DateTimeOffset.UtcNow.AddDays(90);
+
+        (await admin.PostAsync($"{Url}?expires={Uri.EscapeDataString(DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O"))}", null))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        _vault.Stored.ShouldBeEmpty();
+
+        var response = await admin.PostAsync($"{Url}?expires={Uri.EscapeDataString(expires.ToString("O"))}", null);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var key = (await response.Content.ReadFromJsonAsync<ApiClientKey>())!;
+        key.ExpiresAt.ShouldNotBeNull();
+        (key.ExpiresAt.Value - expires).Duration().ShouldBeLessThan(TimeSpan.FromSeconds(1));
+
+        // The date stays with the key once it is in use; it does not stop the key signing.
+        (await admin.PostAsync($"{Url}/{key.KeyId}/confirm", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var current = (await admin.GetFromJsonAsync<ApiClientKeys>(Url))!.Keys.Single();
+        current.State.ShouldBe("current");
+        current.ExpiresAt.ShouldNotBeNull();
+    }
+
+    [Fact]
     public async Task ASecondNewKeyIsRefusedWhileOneIsWaiting()
     {
         using var admin = Admin();
