@@ -12,6 +12,7 @@ using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -44,6 +45,13 @@ public static class ServerFactory
             {
                 services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, TestSignIn>(TestSignIn.Scheme, _ => { });
                 services.PostConfigure<AuthenticationOptions>(options => options.DefaultAuthenticateScheme = TestSignIn.Scheme);
+
+                if (connectionString == null)
+                {
+                    // Without a database the server keeps its data protection keys in /var/keys, which a test
+                    // machine may not let it write to. Keys that live only in memory are enough here.
+                    services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
+                }
             });
         });
 
