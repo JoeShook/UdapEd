@@ -50,6 +50,18 @@ public class AccountController(IOptions<AccountOptions> options) : Controller
         return Challenge(new AuthenticationProperties { RedirectUri = LocalOrHome(returnUrl) }, AccountSetup.ProviderScheme);
     }
 
+    /// <summary>To the provider's page for creating an account. The new account then signs in here as usual.</summary>
+    [HttpGet("account/sign-up")]
+    public IActionResult SignUp()
+    {
+        if (!_options.Enabled)
+        {
+            return NotFound();
+        }
+
+        return Redirect(_options.Authority!.TrimEnd('/') + "/" + _options.SignUpPath.TrimStart('/'));
+    }
+
     [HttpGet("account/sign-out")]
     public IActionResult SignOutOfUdapEd()
     {

@@ -12,6 +12,8 @@ using UdapEd.Shared.Services.x509;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
+using UdapEd.Server.Accounts;
 using UdapEd.Server.Extensions;
 using UdapEd.Shared;
 using UdapEd.Shared.Extensions;
@@ -25,12 +27,18 @@ public class InfrastructureController : Controller
 {
     private readonly IInfrastructure _infrastructure;
     private readonly ILogger<InfrastructureController> _logger;
+    private readonly AccountOptions _accounts;
 
-    public InfrastructureController(IInfrastructure infrastructure, ILogger<InfrastructureController> logger)
+    public InfrastructureController(IInfrastructure infrastructure, ILogger<InfrastructureController> logger, IOptions<AccountOptions> accounts)
     {
         _infrastructure = infrastructure;
         _logger = logger;
+        _accounts = accounts.Value;
     }
+
+    // Where UdapEd signs people in, the certificate packs of the Certificates page are for people who are
+    // signed in. A server without sign-in hands them out as before.
+    private bool MustSignInFirst => _accounts.Enabled && User.Identity?.IsAuthenticated != true;
 
     // A request that names no length gets the default; one that names a length that is not offered is refused.
     private bool TryValidity(int? requested, out int days, out IActionResult? refusal)
@@ -46,6 +54,11 @@ public class InfrastructureController : Controller
     [HttpGet("BuildMyTestCertificatePackage")]
     public async Task<IActionResult> BuildMyTestCertificatePackage(List<string> subjAltNames, int? validityDays, CancellationToken token)
     {
+        if (MustSignInFirst)
+        {
+            return Unauthorized("Sign in to build certificates.");
+        }
+
         if (!TryValidity(validityDays, out var days, out var refusal))
         {
             return refusal!;
@@ -68,6 +81,11 @@ public class InfrastructureController : Controller
     [HttpGet("BuildTefcaTestCertificatePackage")]
     public async Task<IActionResult> BuildTefcaTestCertificatePackage(List<string> subjAltNames, int? validityDays, CancellationToken token)
     {
+        if (MustSignInFirst)
+        {
+            return Unauthorized("Sign in to build certificates.");
+        }
+
         if (!TryValidity(validityDays, out var days, out var refusal))
         {
             return refusal!;

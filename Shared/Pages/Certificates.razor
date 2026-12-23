@@ -11,7 +11,31 @@
         Test certificates for the communities on the FhirLabs test servers. They are for testing only: do not use them, or your production certificates, anywhere that matters.
     </MudText>
 
-    @if (Selected == null)
+    @if (_account == null)
+    {
+        @* Who is signed in is not known yet: show neither the certificates nor the sign-in card. *@
+    }
+    else if (NeedsSignIn)
+    {
+        <MudCard Elevation="2" Class="udaped-cert-sign-in" Style="max-width: 560px" data-testid="certificates-sign-in">
+            <MudCardContent>
+                <div class="d-flex align-center mb-2">
+                    <MudIcon Icon="@Icons.Material.Outlined.Lock" Color="Color.Primary" Class="mr-2" />
+                    <MudText Typo="Typo.h6">Sign in to get certificates</MudText>
+                </div>
+                <MudText Typo="Typo.body2">
+                    Test certificates are handed out to people with an account. Sign in, or create an account if you do not have one yet. The rest of UdapEd works without one.
+                </MudText>
+            </MudCardContent>
+            <MudCardActions Class="pa-4 pt-0">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Outlined.Login"
+                           OnClick="SignIn" data-testid="certificates-sign-in-button">Sign in</MudButton>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="ml-2"
+                           OnClick="CreateAccount" data-testid="certificates-create-account">Create an account</MudButton>
+            </MudCardActions>
+        </MudCard>
+    }
+    else if (Selected == null)
     {
         <MudGrid data-testid="certificates-cards">
             @foreach (var kind in Kinds)

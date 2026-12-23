@@ -44,6 +44,9 @@ public class AccountOptions
     /// </summary>
     public string? KeySecret { get; set; }
 
+    /// <summary>The provider's page for creating an account, under <see cref="Authority"/>.</summary>
+    public string SignUpPath { get; set; } = "Account/Register";
+
     /// <summary>The role, as the provider names it, that makes an account an administrator of this UdapEd.</summary>
     public string AdminRole { get; set; } = "admin";
 
