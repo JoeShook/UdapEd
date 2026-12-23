@@ -9,7 +9,8 @@
             Which Sigyll this UdapEd calls, and the client id that Sigyll's portal shows for UdapEd once the public key
             above is registered there. The address can be saved first and the client id added later.
         </MudText>
-        <MudTextField @bind-Value="_address" Label="Sigyll's address" Placeholder="https://sigyll.securedcontrols.net"
+        <MudTextField @bind-Value="_address" Label="Sigyll's address" Placeholder="@SuggestedAddress"
+                      OnKeyDown="FillSuggestedAddress" HelperText="@(string.IsNullOrEmpty(_address) ? "Press Tab to use the address shown." : null)"
                       Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" data-testid="sigyll-connection-address" />
         <MudTextField @bind-Value="_clientId" Label="UdapEd's client id at that Sigyll" Placeholder="api-..."
                       Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" data-testid="sigyll-connection-client-id" />
@@ -83,10 +84,21 @@
     private SigyllConnectionResult? _result;
     private string? _failure;
     private bool _busy;
+    private const string SuggestedAddress = "https://sigyll.securedcontrols.net";
+
     private string? _address;
     private string? _clientId;
     private string? _saveMessage;
     private bool _saveFailed;
+
+    /// <summary>Tab in the empty address field takes the address shown as its hint.</summary>
+    private void FillSuggestedAddress(KeyboardEventArgs key)
+    {
+        if (key is { Key: "Tab", ShiftKey: false } && string.IsNullOrWhiteSpace(_address))
+        {
+            _address = SuggestedAddress;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {

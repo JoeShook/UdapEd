@@ -51,7 +51,10 @@
                     <MudText Typo="Typo.subtitle1">New key, not in use yet</MudText>
                     <MudText Typo="Typo.caption" Class="d-block mb-2">Made @waiting.CreatedAt.ToLocalTime().ToString("g") by @waiting.CreatedBy@Expiry(waiting)</MudText>
                     <MudText Typo="Typo.body2">1. @RegisterStep</MudText>
-                    <pre class="mt-2 mb-2" style="white-space: pre-wrap; word-break: break-all;" data-testid="admin-key-public-jwk">@Shown(waiting)</pre>
+                    <div class="d-flex align-start gap-2 mt-2 mb-2">
+                        <pre class="flex-grow-1" style="white-space: pre-wrap; word-break: break-all;" data-testid="admin-key-public-jwk">@Shown(waiting)</pre>
+                        <span data-testid="admin-key-copy"><CopyToClipboard HoverText="Copy the public key" CopyText="@Shown(waiting)" /></span>
+                    </div>
                     <MudText Typo="Typo.body2" Class="mb-2">2. @ConfirmStep @(Current == null ? "" : "The key in use now is then retired and can no longer sign.")</MudText>
                     @if (WhileWaiting != null)
                     {
@@ -71,7 +74,10 @@
                     {
                         <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2" data-testid="admin-key-expiring">@warning</MudAlert>
                     }
-                    <pre style="white-space: pre-wrap; word-break: break-all;" data-testid="admin-key-current-public">@Shown(current)</pre>
+                    <div class="d-flex align-start gap-2">
+                        <pre class="flex-grow-1" style="white-space: pre-wrap; word-break: break-all;" data-testid="admin-key-current-public">@Shown(current)</pre>
+                        <span data-testid="admin-key-current-copy"><CopyToClipboard HoverText="Copy the public key" CopyText="@Shown(current)" /></span>
+                    </div>
                 </MudPaper>
             }
 
