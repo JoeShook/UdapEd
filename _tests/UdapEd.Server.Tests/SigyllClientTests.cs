@@ -1,0 +1,519 @@
+#region (c) 2026 Joseph Shook. All rights reserved.
+// /*
+//  Authors:
+//     Joseph Shook   Joseph.Shook@Surescripts.com
+//
+//  See LICENSE in the project root for license information.
+// */
+#endregion
+
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using UdapEd.Server.Sigyll;
+
+namespace UdapEd.Server.Tests;
+
+/// <summary>A client key made for one test, with its public half as UdapEd's key page shows it.</summary>
+public sealed class TestSigningKey : ISigyllSigningKey, IDisposable
+{
+    private readonly ECDsa _key;
+
+    public TestSigningKey(ECCurve? curve = null)
+    {
+        _key = ECDsa.Create(curve ?? ECCurve.NamedCurves.nistP384);
+        var point = _key.ExportParameters(false).Q;
+        var name = _key.KeySize == 256 ? "P-256" : "P-384";
+        var x = WebEncoders.Base64UrlEncode(point.X!);
+        var y = WebEncoders.Base64UrlEncode(point.Y!);
+        KeyId = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes($$"""{"crv":"{{name}}","kty":"EC","x":"{{x}}","y":"{{y}}"}""")));
+        PublicJwk = $$"""{"kty":"EC","crv":"{{name}}","x":"{{x}}","y":"{{y}}","kid":"{{KeyId}}","use":"sig"}""";
+    }
+
+    public string KeyId { get; }
+
+    public string PublicJwk { get; }
+
+    /// <summary>When set, there is no key in use.</summary>
+    public bool Missing { get; set; }
+
+    public int Reads { get; private set; }
+
+    public string Pem => _key.ExportPkcs8PrivateKeyPem();
+
+    public Task<(string KeyId, string Pem)?> CurrentAsync(CancellationToken token = default)
+    {
+        Reads++;
+        return Task.FromResult<(string, string)?>(Missing ? null : (KeyId, Pem));
+    }
+
+    public void Dispose() => _key.Dispose();
+}
+
+/// <summary>Keeps what was logged, so a test can read it.</summary>
+public sealed class ListLogger<T> : ILogger<T>
+{
+    public List<string> Lines { get; } = [];
+
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+        Lines.Add($"{logLevel}: {formatter(state, exception)} {exception}");
+}
+
+public sealed class OneHandlerFactory(HttpMessageHandler handler) : IHttpClientFactory
+{
+    public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+}
+
+/// <summary>
+/// The Sigyll client against a stand-in that checks every assertion and proof as Sigyll does. No database and
+/// no network.
+/// </summary>
+public class SigyllClientTests : IDisposable
+{
+    private readonly FakeSigyll _sigyll = new();
+    private readonly TestSigningKey _key = new();
+    private readonly ListLogger<SigyllClient> _log = new();
+
+    public SigyllClientTests()
+    {
+        _sigyll.RegisteredKeys.Add(_key.PublicJwk);
+        _sigyll.Grants.Add(("udap://test-community", "UDAP client"));
+    }
+
+    public void Dispose() => _key.Dispose();
+
+    private SigyllClient Client(Action<SigyllConnectionOptions>? change = null, ISigyllSigningKey? key = null)
+    {
+        var options = new SigyllConnectionOptions { BaseAddress = FakeSigyll.Address, ClientId = _sigyll.ClientId };
+        change?.Invoke(options);
+
+        return new SigyllClient(new OneHandlerFactory(_sigyll), Options.Create(options), key ?? _key, _log, _sigyll.Clock);
+    }
+
+    [Fact]
+    public async Task ItGetsATokenAndCallsTheApi()
+    {
+        using var client = Client();
+
+        var profiles = await client.GetProfilesAsync();
+
+        var profile = profiles.ShouldHaveSingleItem();
+        profile.TrustDomain.ShouldBe("udap://test-community");
+        profile.Profile.ShouldBe("UDAP client");
+        profile.SanTypes.ShouldBe(["uri", "dns"]);
+        profile.MaxValidityDays.ShouldBe(365);
+        profile.ServerMadeKey.ShouldBeTrue();
+        profile.KeyAlgorithms.ShouldContain("ECDSA-P384");
+        _sigyll.Refusals.ShouldBeEmpty();
+        _sigyll.TokenRequests.ShouldBe(1);
+        _sigyll.ApiCalls.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task TheAssertionIsWhatSigyllAsksFor()
+    {
+        using var client = Client();
+
+        await client.GetProfilesAsync();
+
+        // The stand-in has already checked the signature against the registered public key, and the audience.
+        var assertion = _sigyll.Assertions.ShouldHaveSingleItem();
+        assertion.Alg.ShouldBe("ES384");
+        assertion.Typ.ShouldBe("client-authentication+jwt");
+        assertion.Kid.ShouldBe(_key.KeyId);
+        assertion.Issuer.ShouldBe(_sigyll.ClientId);
+        assertion.Subject.ShouldBe(_sigyll.ClientId);
+        assertion.Audiences.ShouldBe([FakeSigyll.Issuer]);
+        assertion.Id.ShouldNotBeNullOrEmpty();
+        (assertion.ValidTo - _sigyll.Clock.Now.UtcDateTime).ShouldBeInRange(TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
+    public async Task EveryRequestCarriesANewProofFromOneKeyThatIsNotTheClientKey()
+    {
+        using var client = Client();
+
+        await client.GetProfilesAsync();
+        await client.ListCertificatesAsync(status: "issued", limit: 10);
+
+        _sigyll.Refusals.ShouldBeEmpty();
+        _sigyll.Proofs.Count.ShouldBe(3);
+        _sigyll.Proofs.Select(p => p.Id).Distinct().Count().ShouldBe(3);
+        _sigyll.Proofs.ShouldAllBe(p => p.Typ == "dpop+jwt" && p.Alg == "ES256");
+        _sigyll.Proofs.Select(p => p.GetHeaderValue<System.Text.Json.JsonElement>("jwk").GetProperty("x").GetString()).Distinct().Count().ShouldBe(1);
+        _sigyll.Proofs[0].GetHeaderValue<System.Text.Json.JsonElement>("jwk").GetProperty("crv").GetString().ShouldBe("P-256");
+
+        // The proof for the token request has no token to name; the ones for the API do. The address has no query.
+        _sigyll.Proofs[0].TryGetPayloadValue<string>("ath", out _).ShouldBeFalse();
+        _sigyll.Proofs[0].GetPayloadValue<string>("htu").ShouldBe("https://sigyll.example/connect/token");
+        _sigyll.Proofs[0].GetPayloadValue<string>("htm").ShouldBe("POST");
+        _sigyll.Proofs[2].GetPayloadValue<string>("ath").ShouldNotBeNullOrEmpty();
+        _sigyll.Proofs[2].GetPayloadValue<string>("htu").ShouldBe("https://sigyll.example/api/v1/certificates");
+        _sigyll.Proofs[2].GetPayloadValue<string>("htm").ShouldBe("GET");
+        _sigyll.LastQuery.ShouldBe("?status=issued&limit=10");
+    }
+
+    [Fact]
+    public async Task ATokenIsKeptAndAskedForAgainShortlyBeforeItEnds()
+    {
+        using var client = Client();
+
+        await client.GetProfilesAsync();
+        await client.GetProfilesAsync();
+        _sigyll.Clock.Now += TimeSpan.FromMinutes(8);
+        await client.GetProfilesAsync();
+        _sigyll.TokenRequests.ShouldBe(1);
+
+        // A minute before the ten are up, the token is no longer used.
+        _sigyll.Clock.Now += TimeSpan.FromSeconds(61);
+        await client.GetProfilesAsync();
+        _sigyll.TokenRequests.ShouldBe(2);
+        _sigyll.ApiCalls.ShouldBe(4);
+        _sigyll.Refusals.ShouldBeEmpty();
+
+        await client.GetProfilesAsync();
+        _sigyll.TokenRequests.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task A401GetsANewTokenAndTheCallIsSentOnceMore()
+    {
+        using var client = Client();
+        await client.GetProfilesAsync();
+
+        _sigyll.ForgetTokens();
+        var profiles = await client.GetProfilesAsync();
+
+        profiles.Count.ShouldBe(1);
+        _sigyll.TokenRequests.ShouldBe(2);
+        _sigyll.ApiCalls.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task ASecond401IsTheAnswer()
+    {
+        using var client = Client();
+        _sigyll.InFront = request => request.RequestUri!.AbsolutePath.StartsWith("/api/")
+            ? _sigyll.Problem(401, "invalid-dpop-proof", "The DPoP proof's htu must be the request's address, https://sigyll.example/api/v1/profiles.", null)
+            : null;
+
+        var failure = await Should.ThrowAsync<SigyllException>(() => client.GetProfilesAsync());
+
+        failure.Step.ShouldBe(SigyllSteps.Api);
+        failure.Status.ShouldBe(401);
+        failure.Error.ShouldBe("invalid-dpop-proof");
+        failure.Message.ShouldContain("htu must be the request's address");
+        _sigyll.TokenRequests.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task AKeyThatIsNotRegisteredFailsAtTheTokenStepWithSigyllsWords()
+    {
+        using var stranger = new TestSigningKey();
+        using var client = Client(key: stranger);
+
+        var failure = await Should.ThrowAsync<SigyllException>(() => client.GetProfilesAsync());
+
+        failure.Step.ShouldBe(SigyllSteps.Token);
+        failure.Status.ShouldBe(401);
+        failure.Error.ShouldBe("invalid_client");
+        failure.Message.ShouldContain("not registered for the client");
+        _sigyll.ApiCalls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ASignatureFromAnotherKeyUnderTheRegisteredKeyIdIsRefused()
+    {
+        using var stranger = new TestSigningKey();
+        using var client = Client(key: new Borrowed(_key.KeyId, stranger.Pem));
+
+        var failure = await Should.ThrowAsync<SigyllException>(() => client.GetProfilesAsync());
+
+        failure.Step.ShouldBe(SigyllSteps.Token);
+        failure.Error.ShouldBe("invalid_client");
+        failure.Message.ShouldContain("SecurityTokenInvalidSignatureException");
+    }
+
+    private sealed class Borrowed(string keyId, string pem) : ISigyllSigningKey
+    {
+        public Task<(string KeyId, string Pem)?> CurrentAsync(CancellationToken token = default) =>
+            Task.FromResult<(string, string)?>((keyId, pem));
+    }
+
+    [Fact]
+    public async Task AnAssertionForTheTokenEndpointInsteadOfTheIssuerIsRefused()
+    {
+        using var client = Client(options => options.Audience = "https://sigyll.example/connect/token");
+
+        var failure = await Should.ThrowAsync<SigyllException>(() => client.GetProfilesAsync());
+
+        failure.Step.ShouldBe(SigyllSteps.Token);
+        failure.Error.ShouldBe("invalid_client");
+    }
+
+    [Fact]
+    public async Task AClientIdSigyllDoesNotKnowIsRefused()
+    {
+        using var client = Client(options => options.ClientId = "api-someone-else");
+
+        var failure = await Should.ThrowAsync<SigyllException>(() => client.GetProfilesAsync());
+
+        failure.Step.ShouldBe(SigyllSteps.Token);
+        failure.Status.ShouldBe(401);
+        failure.Message.ShouldBe("The client is not known.");
+    }
+
+    [Fact]
+    public async Task AP256ClientKeySignsWithES256()
+    {
+        using var key = new TestSigningKey(ECCurve.NamedCurves.nistP256);
+        _sigyll.RegisteredKeys.Add(key.PublicJwk);
+        using var client = Client(key: key);
+
+        await client.GetProfilesAsync();
+
+        _sigyll.Assertions.Single().Alg.ShouldBe("ES256");
+    }
+
+    [Fact]
+    public async Task ARefusalFromTheApiIsReadFromItsProblem()
+    {
+        using var client = Client();
+
+        var failure = await Should.ThrowAsync<SigyllException>(() => client.OrderCertificateAsync(new SigyllCertificateOrder
+        {
+            TrustDomain = "udap://another-community",
+            Profile = "UDAP client",
+            SubjectAltNames = [new("uri", "https://udaped.example/someone")],
+            KeyAlgorithm = "ECDSA-P384",
+            P12Password = "for-the-test-only"
+        }));
+
+        failure.Step.ShouldBe(SigyllSteps.Api);
+        failure.Status.ShouldBe(403);
+        failure.Error.ShouldBe("not-granted");
+        failure.Message.ShouldBe("The client may not use this trust domain and profile. GET /api/v1/profiles lists what the client may ask for.");
+        // A refusal that is not a 401 is not tried again.
+        _sigyll.ApiCalls.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ARateLimitSaysHowLongToWait()
+    {
+        using var client = Client();
+        _sigyll.Instead = _ => _sigyll.Problem(429, "rate-limited", "The client is calling too often.", "Wait before calling again.", retryAfterSeconds: 17);
+
+        var failure = await Should.ThrowAsync<SigyllException>(() => client.GetProfilesAsync());
+
+        failure.Status.ShouldBe(429);
+        failure.Error.ShouldBe("rate-limited");
+        failure.RetryAfter.ShouldBe(TimeSpan.FromSeconds(17));
+    }
+
+    [Fact]
+    public async Task AnAnswerThatIsNotSigyllsIsReportedByItsStatus()
+    {
+        using var client = Client();
+        _sigyll.InFront = _ => new HttpResponseMessage(HttpStatusCode.BadGateway)
+        {
+            Content = new StringContent("<html><body>Bad gateway</body></html>", Encoding.UTF8, "text/html")
+        };
+
+        var failure = await Should.ThrowAsync<SigyllException>(() => client.GetProfilesAsync());
+
+        failure.Step.ShouldBe(SigyllSteps.Token);
+        failure.Status.ShouldBe(502);
+        failure.Error.ShouldBeNull();
+        failure.Message.ShouldBe("Sigyll answered 502 and did not say why.");
+    }
+
+    [Fact]
+    public async Task ATokenSigyllNoLongerTakesIsReadFromTheChallenge()
+    {
+        using var client = Client();
+        await client.GetProfilesAsync();
+        _sigyll.InFront = request => request.RequestUri!.AbsolutePath == "/connect/token" ? null : Challenge();
+
+        var failure = await Should.ThrowAsync<SigyllException>(() => client.GetProfilesAsync());
+
+        failure.Step.ShouldBe(SigyllSteps.Api);
+        failure.Status.ShouldBe(401);
+        failure.Error.ShouldBe("invalid_token");
+        failure.Message.ShouldBe("The specified token is invalid.");
+
+        static HttpResponseMessage Challenge()
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            response.Headers.TryAddWithoutValidation("WWW-Authenticate", "Bearer error=\"invalid_token\", error_description=\"The specified token is invalid.\"");
+            return response;
+        }
+    }
+
+    [Fact]
+    public async Task WhenSigyllCannotBeReachedTheStepAndAddressAreNamed()
+    {
+        using var client = Client();
+        _sigyll.Unreachable = true;
+
+        var failure = await Should.ThrowAsync<SigyllException>(() => client.GetProfilesAsync());
+
+        failure.Step.ShouldBe(SigyllSteps.Token);
+        failure.Status.ShouldBeNull();
+        failure.Error.ShouldBe("unreachable");
+        failure.Message.ShouldContain("https://sigyll.example/connect/token");
+    }
+
+    [Fact]
+    public async Task WithoutAKeyInUseNothingIsSent()
+    {
+        _key.Missing = true;
+        using var client = Client();
+
+        var failure = await Should.ThrowAsync<SigyllException>(() => client.GetProfilesAsync());
+
+        failure.Step.ShouldBe(SigyllSteps.Setup);
+        failure.Message.ShouldContain("No client key is in use");
+        _sigyll.TokenRequests.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("https://sigyll.example", null)]
+    [InlineData(null, "api-client")]
+    [InlineData("not an address", "api-client")]
+    public async Task WithoutItsSettingsTheConnectionIsOff(string? baseAddress, string? clientId)
+    {
+        using var client = Client(options =>
+        {
+            options.BaseAddress = baseAddress;
+            options.ClientId = clientId;
+        });
+
+        client.IsConfigured.ShouldBeFalse();
+        client.BaseAddress.ShouldBeNull();
+        var failure = await Should.ThrowAsync<SigyllException>(() => client.GetProfilesAsync());
+        failure.Step.ShouldBe(SigyllSteps.Setup);
+
+        var result = await client.TestAsync();
+        result.Worked.ShouldBeFalse();
+        result.FailedStep.ShouldBe("setup");
+
+        // Not even the key was read.
+        _key.Reads.ShouldBe(0);
+        _sigyll.TokenRequests.ShouldBe(0);
+        _sigyll.ApiCalls.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ACertificateIsAskedForFetchedListedAndRevoked()
+    {
+        using var client = Client();
+        var order = new SigyllCertificateOrder
+        {
+            TrustDomain = "udap://test-community",
+            Profile = "UDAP client",
+            SubjectAltNames = [new("uri", "https://udaped.example/people/1"), new("dns", "udaped.example")],
+            ValidityDays = 30,
+            Requester = "person-1",
+            Subject = new SigyllSubject { CommonName = "Person One", Country = "US" },
+            KeyAlgorithm = "ECDSA-P384",
+            P12Password = "for-the-test-only"
+        };
+
+        var issued = await client.OrderCertificateAsync(order, idempotencyKey: "order-1");
+
+        issued.Status.ShouldBe("issued");
+        issued.Replayed.ShouldBeFalse();
+        issued.ServerMadeKey.ShouldBeTrue();
+        issued.Pkcs12.ShouldNotBeNullOrEmpty();
+        issued.Pkcs12IncludesRoot.ShouldBe(false);
+        issued.Certificate.ShouldNotBeNull().ShouldStartWith("-----BEGIN CERTIFICATE-----");
+        issued.SubjectAltNames.ShouldBe([new("uri", "https://udaped.example/people/1"), new("dns", "udaped.example")]);
+        issued.NotAfter.ShouldNotBeNull();
+
+        // The body is what Sigyll's CertificateOrder reads: camelCase, nothing sent for what was left out.
+        var sent = _sigyll.LastOrder!.Value;
+        sent.EnumerateObject().Select(p => p.Name).ShouldBe(
+            ["trustDomain", "profile", "subjectAltNames", "validityDays", "requester", "subject", "keyAlgorithm", "p12Password"], ignoreOrder: true);
+        sent.GetProperty("subject").EnumerateObject().Select(p => p.Name).ShouldBe(["commonName", "country"], ignoreOrder: true);
+        sent.GetProperty("subjectAltNames")[0].GetProperty("type").GetString().ShouldBe("uri");
+
+        // The same request again is the first answer again, without the P12.
+        var again = await client.OrderCertificateAsync(order, idempotencyKey: "order-1");
+        again.Replayed.ShouldBeTrue();
+        again.SerialNumber.ShouldBe(issued.SerialNumber);
+        again.Pkcs12.ShouldBeNull();
+
+        (await client.GetCertificateAsync(issued.SerialNumber!)).Thumbprint.ShouldBe(issued.Thumbprint);
+        (await client.ListCertificatesAsync()).Certificates.ShouldHaveSingleItem().SerialNumber.ShouldBe(issued.SerialNumber);
+
+        var revoked = await client.RevokeCertificateAsync(issued.SerialNumber!, "keyCompromise");
+        revoked.Status.ShouldBe("revoked");
+        revoked.RevocationReason.ShouldBe("keyCompromise");
+        revoked.RevokedAt.ShouldNotBeNull();
+        (await client.RevokeCertificateAsync(issued.SerialNumber!)).Status.ShouldBe("revoked");
+
+        var missing = await Should.ThrowAsync<SigyllException>(() => client.GetCertificateAsync("00FF"));
+        missing.Status.ShouldBe(404);
+        missing.Error.ShouldBe("not-found");
+        _sigyll.TokenRequests.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task TheTestSaysWhatWorkedOrWhichStepFailed()
+    {
+        using var client = Client();
+
+        var worked = await client.TestAsync();
+        worked.Worked.ShouldBeTrue();
+        worked.FailedStep.ShouldBeNull();
+        worked.KeyId.ShouldBe(_key.KeyId);
+        worked.Profiles.ShouldBe(["UDAP client in udap://test-community"]);
+
+        // Each test asks for a new token, so a key that has stopped working is found at once.
+        _sigyll.RegisteredKeys.Clear();
+        var token = await client.TestAsync();
+        token.Worked.ShouldBeFalse();
+        token.FailedStep.ShouldBe("token");
+        token.Status.ShouldBe(401);
+        token.Error.ShouldBe("invalid_client");
+        token.Description.ShouldNotBeNull().ShouldContain("not registered for the client");
+        token.KeyId.ShouldBe(_key.KeyId);
+
+        _sigyll.RegisteredKeys.Add(_key.PublicJwk);
+        _sigyll.Instead = _ => _sigyll.Problem(403, "client-not-approved", "The client is not approved.", null);
+        var api = await client.TestAsync();
+        api.FailedStep.ShouldBe("api");
+        api.Status.ShouldBe(403);
+        api.Error.ShouldBe("client-not-approved");
+        api.Description.ShouldBe("The client is not approved.");
+    }
+
+    [Fact]
+    public async Task NothingSecretIsLoggedOrPutInAnError()
+    {
+        using var client = Client();
+        await client.TestAsync();
+        _sigyll.Instead = _ => _sigyll.Problem(403, "client-not-approved", "The client is not approved.", null);
+        var api = await client.TestAsync();
+        _sigyll.RegisteredKeys.Clear();
+        var token = await client.TestAsync();
+
+        var said = string.Join("\n", _log.Lines) + System.Text.Json.JsonSerializer.Serialize(new[] { api, token });
+
+        _log.Lines.ShouldNotBeEmpty();
+        _sigyll.TokensGiven.Count.ShouldBe(2);
+        _sigyll.TokensGiven.ShouldAllBe(given => !said.Contains(given));
+        // Every assertion and proof is a JWT, and a JWT's header starts like this.
+        said.ShouldNotContain("eyJ");
+        said.ShouldNotContain("PRIVATE KEY");
+    }
+}

@@ -1,0 +1,107 @@
+@inject ISigyllConnectionService Connection
+
+@* For the "Sigyll API client key" page. The server makes the calls to Sigyll; this only shows what came of them. *@
+@if (_status is { Configured: true })
+{
+    <MudPaper Outlined="true" Class="pa-4 mt-4" data-testid="sigyll-connection">
+        <MudText Typo="Typo.subtitle1">Connection to Sigyll</MudText>
+        <MudText Typo="Typo.caption" Class="d-block mb-2">@_status.BaseAddress as client @_status.ClientId</MudText>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            The test asks Sigyll for an access token, signed with the key in use, and then reads the list of
+            certificate profiles UdapEd may ask for. No certificate is issued and nothing is changed.
+        </MudText>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="Test" Disabled="_busy"
+                   data-testid="sigyll-connection-test">@(_busy ? "Testing" : "Test the connection")</MudButton>
+
+        @if (_failure != null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3" data-testid="sigyll-connection-result">@_failure</MudAlert>
+        }
+        else if (_result is { Worked: true })
+        {
+            <MudAlert Severity="Severity.Success" Class="mt-3" data-testid="sigyll-connection-result">
+                It worked. Sigyll gave UdapEd a token and answered the call.
+                @if (_result.Profiles.Count == 0)
+                {
+                    <div>Sigyll has not granted UdapEd a certificate profile yet, so it cannot ask for a certificate.</div>
+                }
+                else
+                {
+                    <div>UdapEd may ask for: @string.Join("; ", _result.Profiles).</div>
+                }
+            </MudAlert>
+        }
+        else if (_result != null)
+        {
+            <MudAlert Severity="@(_result.FailedStep == "setup" ? Severity.Warning : Severity.Error)" Class="mt-3" data-testid="sigyll-connection-result">
+                <div data-testid="sigyll-connection-step">@StepText(_result.FailedStep)</div>
+                @if (_result.Status != null)
+                {
+                    <div>HTTP status: @_result.Status</div>
+                }
+                @if (!string.IsNullOrEmpty(_result.Error))
+                {
+                    <div>Error: @_result.Error</div>
+                }
+                <div>@_result.Description</div>
+                @if (!string.IsNullOrEmpty(_result.KeyId))
+                {
+                    <div>The token request was signed with key id @_result.KeyId.</div>
+                }
+            </MudAlert>
+        }
+    </MudPaper>
+}
+else if (_status != null)
+{
+    <MudText Typo="Typo.caption" Class="d-block mt-4" data-testid="sigyll-connection-off">
+        This server is not set up to call Sigyll yet. It needs the settings SigyllApi:BaseAddress and SigyllApi:ClientId.
+    </MudText>
+}
+
+@code {
+    private SigyllConnectionStatus? _status;
+    private SigyllConnectionResult? _result;
+    private string? _failure;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _status = await Connection.GetStatusAsync();
+        }
+        catch (Exception)
+        {
+            // The key page works without the connection; show nothing about it.
+            _status = null;
+        }
+    }
+
+    private async Task Test()
+    {
+        _busy = true;
+        _result = null;
+        _failure = null;
+
+        try
+        {
+            _result = await Connection.TestAsync();
+        }
+        catch (Exception ex)
+        {
+            _failure = $"The test could not be run: {ex.Message}";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string StepText(string? step) => step switch
+    {
+        "token" => "The token request failed.",
+        "api" => "Sigyll gave a token, but the API call failed.",
+        _ => "Nothing was sent to Sigyll."
+    };
+}

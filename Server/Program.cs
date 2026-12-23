@@ -27,6 +27,7 @@ using UdapEd.Server.Data;
 using UdapEd.Server.Extensions;
 using UdapEd.Server.Rest;
 using UdapEd.Server.Services.Authentication;
+using UdapEd.Server.Sigyll;
 using UdapEd.Server.Services.Fhir;
 using UdapEd.Shared.Services;
 using UdapEd.Shared.Services.Authentication;
@@ -302,6 +303,12 @@ builder.Services.AddResponseCompression(options =>
 
 // UdapEd's own database is optional. Without it, everything stays in the browser, as it always has.
 var hasDatabase = builder.AddUdapEdDatabase();
+
+// Calling the Sigyll certificate API needs the client key the database records. It stays off without its settings.
+if (hasDatabase)
+{
+    builder.AddSigyllConnection();
+}
 
 // Signing in to UdapEd itself is optional too. Without the "Accounts" settings everyone is a visitor.
 var hasAccounts = builder.AddUdapEdAccounts();
