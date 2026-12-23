@@ -6,3 +6,7 @@
                 Introduction="UdapEd calls the Sigyll certificate service as a client and proves who it is by signing with a private key. The key pair is made here, on UdapEd's server. The private key goes straight into the key vault and is never shown or downloaded. Register the public key below in the Sigyll portal, then confirm it here."
                 RegisterStep="Copy this public key into the Sigyll portal, in UdapEd's client registration."
                 ConfirmStep="When Sigyll has it, confirm." />
+
+<MudContainer MaxWidth="MaxWidth.Large" class="mb-4">
+    <SigyllConnectionCheck />
+</MudContainer>
