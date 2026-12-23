@@ -22,3 +22,14 @@ connection string. The AppHost is for Windows development only and is not part o
 ## Tests
 
 `_tests/UdapEd.Server.Tests` starts PostgreSQL and Flyway in containers, so it needs Docker.
+
+## In production
+
+The database is `udaped` on the Cloud SQL instance `udap-pg`. Nobody signs in to it with a password:
+
+- The deploy workflow runs Flyway as the service account `udaped-migrate`, through the Cloud SQL proxy, before
+  it deploys the image. That login owns the schemas.
+- The server signs in as its own service account through a Cloud SQL proxy container beside it in the Cloud
+  Run service. Its connection string is `Host=127.0.0.1;Port=5432;Database=udaped;Username=<login>;SSL Mode=Disable`.
+- One-time grants, made as the instance's `postgres` user: `CONNECT, CREATE` on the database to the migration
+  login, `CONNECT` to the server's login, and `CONNECT` taken away from `PUBLIC`.
