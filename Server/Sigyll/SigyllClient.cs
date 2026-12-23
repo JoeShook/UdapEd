@@ -427,7 +427,13 @@ public sealed partial class SigyllClient : IDisposable
         var hash = key.KeySize switch { 256 => HashAlgorithmName.SHA256, 384 => HashAlgorithmName.SHA384, _ => HashAlgorithmName.SHA512 };
 
         // JWS wants the two numbers of the signature side by side (RFC 7518 section 3.4), not wrapped in DER.
-        var signature = key.SignData(Encoding.ASCII.GetBytes(signed), hash, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        byte[] signature;
+
+        // The DPoP key is shared by every call in flight, and a key object is not promised to sign for two at once.
+        lock (key)
+        {
+            signature = key.SignData(Encoding.ASCII.GetBytes(signed), hash, DSASignatureFormat.IeeeP1363FixedFieldConcatenation);
+        }
 
         return signed + "." + WebEncoders.Base64UrlEncode(signature);
     }

@@ -184,6 +184,19 @@ public class SigyllClientTests : IDisposable
     }
 
     [Fact]
+    public async Task ManyCallsAtOnceShareOneTokenAndEachSignsItsOwnProof()
+    {
+        using var client = Client();
+
+        var answers = await Task.WhenAll(Enumerable.Range(0, 40).Select(_ => Task.Run(() => client.GetProfilesAsync())));
+
+        answers.ShouldAllBe(profiles => profiles.Count == 1);
+        _sigyll.Refusals.ShouldBeEmpty();
+        _sigyll.TokenRequests.ShouldBe(1);
+        _sigyll.ApiCalls.ShouldBe(40);
+    }
+
+    [Fact]
     public async Task A401GetsANewTokenAndTheCallIsSentOnceMore()
     {
         using var client = Client();

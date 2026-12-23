@@ -44,6 +44,7 @@ public sealed class FakeSigyll : HttpMessageHandler
     private static readonly string[] ProofAlgorithms = ["ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "RS256", "RS384", "RS512"];
     private static readonly string[] PrivateMembers = ["d", "p", "q", "dp", "dq", "qi", "oth", "k"];
 
+    private readonly SemaphoreSlim _one = new(1, 1);
     private readonly HashSet<string> _assertionsSeen = [];
     private readonly HashSet<string> _proofsSeen = [];
     private readonly Dictionary<string, (string Thumbprint, DateTimeOffset Expires, bool MayIssue)> _tokens = [];
@@ -90,6 +91,21 @@ public sealed class FakeSigyll : HttpMessageHandler
     public void ForgetTokens() => _tokens.Clear();
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        // One request at a time: what this remembers is kept in plain collections.
+        await _one.WaitAsync(cancellationToken);
+
+        try
+        {
+            return await Answer(request);
+        }
+        finally
+        {
+            _one.Release();
+        }
+    }
+
+    private async Task<HttpResponseMessage> Answer(HttpRequestMessage request)
     {
         if (Unreachable)
         {
