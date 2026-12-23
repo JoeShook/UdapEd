@@ -22,6 +22,7 @@ using Udap.Client.Configuration;
 using Microsoft.Extensions.Http;
 using Udap.Common.Certificates;
 using UdapEd.Server;
+using UdapEd.Server.Data;
 using UdapEd.Server.Extensions;
 using UdapEd.Server.Rest;
 using UdapEd.Server.Services.Authentication;
@@ -298,9 +299,16 @@ builder.Services.AddResponseCompression(options =>
     options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat(new[] { "application/json" });
 });
 
-builder.Services.AddDataProtection()
-    .PersistKeysToFileSystem(new DirectoryInfo(@"/var/keys/")) // Use a shared folder
+// UdapEd's own database is optional. Without it, everything stays in the browser, as it always has.
+var hasDatabase = builder.AddUdapEdDatabase();
+
+var dataProtection = builder.Services.AddDataProtection()
     .SetApplicationName("UdapEd"); // Use a consistent app name across instances
+
+if (!hasDatabase)
+{
+    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(@"/var/keys/")); // Use a shared folder
+}
 
 var app = builder.Build();
 
@@ -353,3 +361,6 @@ if (Environment.GetEnvironmentVariable("proxy-hosts") != null)
 
 app.Run();
 return 0;
+
+/// <summary>Named so the tests can start the server in memory.</summary>
+public partial class Program;
