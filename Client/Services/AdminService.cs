@@ -15,27 +15,27 @@ namespace UdapEd.Client.Services;
 
 public class AdminService(HttpClient http) : IAdminService
 {
-    private const string Keys = "api/admin/sigyll-keys";
+    private static string Keys(string purpose) => $"api/admin/{Uri.EscapeDataString(purpose)}-keys";
 
-    public async Task<ApiClientKeys> GetSigyllKeysAsync() =>
-        await http.GetFromJsonAsync<ApiClientKeys>(Keys) ?? new ApiClientKeys();
+    public async Task<ApiClientKeys> GetKeysAsync(string purpose) =>
+        await http.GetFromJsonAsync<ApiClientKeys>(Keys(purpose)) ?? new ApiClientKeys();
 
-    public async Task<ApiClientKey> CreateSigyllKeyAsync()
+    public async Task<ApiClientKey> CreateKeyAsync(string purpose)
     {
-        using var response = await http.PostAsync(Keys, null);
+        using var response = await http.PostAsync(Keys(purpose), null);
         await Check(response);
         return (await response.Content.ReadFromJsonAsync<ApiClientKey>())!;
     }
 
-    public async Task ConfirmSigyllKeyAsync(string keyId)
+    public async Task ConfirmKeyAsync(string purpose, string keyId)
     {
-        using var response = await http.PostAsync($"{Keys}/{Uri.EscapeDataString(keyId)}/confirm", null);
+        using var response = await http.PostAsync($"{Keys(purpose)}/{Uri.EscapeDataString(keyId)}/confirm", null);
         await Check(response);
     }
 
-    public async Task DiscardSigyllKeyAsync(string keyId)
+    public async Task DiscardKeyAsync(string purpose, string keyId)
     {
-        using var response = await http.DeleteAsync($"{Keys}/{Uri.EscapeDataString(keyId)}");
+        using var response = await http.DeleteAsync($"{Keys(purpose)}/{Uri.EscapeDataString(keyId)}");
         await Check(response);
     }
 

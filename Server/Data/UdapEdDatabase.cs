@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.Extensions.Options;
 using Npgsql;
+using UdapEd.Server.Accounts;
 using UdapEd.Server.Admin;
 
 namespace UdapEd.Server.Data;
@@ -42,12 +43,25 @@ public static class UdapEdDatabase
         builder.Services.AddSingleton<ProfileStore>();
 
         // Where private keys go: Secret Manager when a secret is named, files on a developer's machine, else nowhere.
-        var keySecret = builder.Configuration.GetSection(SigyllApiOptions.Section).Get<SigyllApiOptions>()?.KeySecret;
+        // Each kind of key has a secret of its own.
+        var sigyllSecret = builder.Configuration.GetSection(SigyllApiOptions.Section).Get<SigyllApiOptions>()?.KeySecret;
+        var accountsSecret = PrivateKeyVaults.AccountsSecret(
+            builder.Configuration.GetSection(AccountOptions.Section).Get<AccountOptions>()?.KeySecret, sigyllSecret);
+        var development = builder.Environment.IsDevelopment();
+
         builder.Services.AddHttpClient(nameof(SecretManagerKeyVault));
-        builder.Services.AddSingleton<IPrivateKeyVault>(services =>
-            !string.IsNullOrWhiteSpace(keySecret)
-                ? new SecretManagerKeyVault(services.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(SecretManagerKeyVault)), keySecret.Trim().TrimEnd('/'))
-                : builder.Environment.IsDevelopment() ? new DevelopmentFileKeyVault() : new NoPrivateKeyVault());
+        builder.Services.AddSingleton(services =>
+        {
+            IPrivateKeyVault Vault(string? secret, string setting) => !string.IsNullOrWhiteSpace(secret)
+                ? new SecretManagerKeyVault(services.GetRequiredService<IHttpClientFactory>().CreateClient(nameof(SecretManagerKeyVault)), secret.Trim().TrimEnd('/'))
+                : development ? new DevelopmentFileKeyVault() : new NoPrivateKeyVault(setting);
+
+            return new PrivateKeyVaults(new Dictionary<string, IPrivateKeyVault>
+            {
+                [ApiClientKeyService.Sigyll] = Vault(sigyllSecret, "SigyllApi:KeySecret"),
+                [ApiClientKeyService.Accounts] = Vault(accountsSecret, "Accounts:KeySecret")
+            });
+        });
         builder.Services.AddSingleton<ApiClientKeyService>();
         builder.Services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(services =>
             new ConfigureOptions<KeyManagementOptions>(options =>

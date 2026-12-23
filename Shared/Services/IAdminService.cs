@@ -14,25 +14,32 @@ namespace UdapEd.Shared.Services;
 /// <summary>What an administrator of this UdapEd can do. The server refuses everyone else.</summary>
 public interface IAdminService
 {
-    Task<ApiClientKeys> GetSigyllKeysAsync();
+    /// <summary>The key UdapEd calls the Sigyll certificate service with.</summary>
+    public const string SigyllKeys = "sigyll";
+
+    /// <summary>The key UdapEd proves itself with to the accounts server when it signs a person in.</summary>
+    public const string AccountsKeys = "accounts";
+
+    /// <summary>The keys of one kind: <see cref="SigyllKeys"/> or <see cref="AccountsKeys"/>.</summary>
+    Task<ApiClientKeys> GetKeysAsync(string purpose);
 
     /// <summary>Makes a new key pair on the server. Only the public half comes back.</summary>
-    Task<ApiClientKey> CreateSigyllKeyAsync();
+    Task<ApiClientKey> CreateKeyAsync(string purpose);
 
     /// <summary>Says the new key is registered at the other service: it becomes the one in use and the previous one is retired.</summary>
-    Task ConfirmSigyllKeyAsync(string keyId);
+    Task ConfirmKeyAsync(string purpose, string keyId);
 
     /// <summary>Throws away a new key that was never confirmed.</summary>
-    Task DiscardSigyllKeyAsync(string keyId);
+    Task DiscardKeyAsync(string purpose, string keyId);
 }
 
 public class NullAdminService : IAdminService
 {
-    public Task<ApiClientKeys> GetSigyllKeysAsync() => Task.FromResult(new ApiClientKeys { Problem = "Not available in this app." });
+    public Task<ApiClientKeys> GetKeysAsync(string purpose) => Task.FromResult(new ApiClientKeys { Problem = "Not available in this app." });
 
-    public Task<ApiClientKey> CreateSigyllKeyAsync() => throw new NotSupportedException();
+    public Task<ApiClientKey> CreateKeyAsync(string purpose) => throw new NotSupportedException();
 
-    public Task ConfirmSigyllKeyAsync(string keyId) => throw new NotSupportedException();
+    public Task ConfirmKeyAsync(string purpose, string keyId) => throw new NotSupportedException();
 
-    public Task DiscardSigyllKeyAsync(string keyId) => throw new NotSupportedException();
+    public Task DiscardKeyAsync(string purpose, string keyId) => throw new NotSupportedException();
 }

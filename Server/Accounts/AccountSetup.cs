@@ -10,6 +10,9 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.Options;
+using UdapEd.Server.Admin;
+using UdapEd.Server.Data;
 
 namespace UdapEd.Server.Accounts;
 
@@ -27,8 +30,19 @@ public class AccountOptions
     /// <summary>This UdapEd's client id at the provider.</summary>
     public string? ClientId { get; set; }
 
-    /// <summary>Only when the provider registered this UdapEd with a secret. PKCE is always used.</summary>
+    /// <summary>
+    /// Only for a provider that registered this UdapEd with a secret. PKCE is always used. The accounts server
+    /// takes no secrets: there UdapEd is a public client, or signs with a key an administrator makes on the
+    /// page "Accounts sign-in key". When UdapEd has such a key the secret is not sent with it.
+    /// </summary>
     public string? ClientSecret { get; set; }
+
+    /// <summary>
+    /// The Secret Manager secret that holds the private half of the key UdapEd signs in to the provider
+    /// with, one version per key: <c>projects/{project}/secrets/{name}</c>, or the name alone when it is in
+    /// the same project as the Sigyll key's secret. Left out, it is <c>udaped-accounts-client-key</c> there.
+    /// </summary>
+    public string? KeySecret { get; set; }
 
     /// <summary>The role, as the provider names it, that makes an account an administrator of this UdapEd.</summary>
     public string AdminRole { get; set; } = "admin";
@@ -106,6 +120,14 @@ public static class AccountSetup
             };
         });
 
+        // With a database there can be a key to sign with at the provider's token endpoint. Without one
+        // nothing is put between the sign-in handler and the provider.
+        if (UdapEdDatabase.IsConfigured(builder.Configuration))
+        {
+            builder.Services.AddOptions<OpenIdConnectOptions>(ProviderScheme).Configure<IServiceProvider>((oidc, services) =>
+                oidc.BackchannelHttpHandler = SignedRequests(services));
+        }
+
         // Behind the load balancer the request arrives as http. The provider must be given the https address.
         builder.Services.Configure<ForwardedHeadersOptions>(forwarded =>
         {
@@ -116,4 +138,33 @@ public static class AccountSetup
 
         return true;
     }
+
+    /// <summary>
+    /// What signs UdapEd's requests to the provider's token endpoint with the accounts key, when there is one.
+    /// The keys are read each time, so a key confirmed on one instance is used by every instance at once.
+    /// </summary>
+    private static SignedTokenRequests SignedRequests(IServiceProvider services) => new(
+        async token => [.. (await services.GetRequiredService<ApiClientKeyService>().SigningKeysAsync(ApiClientKeyService.Accounts, token))
+            .Select(key => new ClientSigningKey(key.KeyId, key.Pem))],
+        async token =>
+        {
+            // The same discovery document the sign-in handler reads; it is kept after the first read.
+            var oidc = services.GetRequiredService<IOptionsMonitor<OpenIdConnectOptions>>().Get(ProviderScheme);
+
+            if (oidc.ConfigurationManager == null)
+            {
+                return null;
+            }
+
+            var configuration = await oidc.ConfigurationManager.GetConfigurationAsync(token);
+            var endpoints = new[] { configuration.TokenEndpoint, configuration.PushedAuthorizationRequestEndpoint };
+
+            return string.IsNullOrEmpty(configuration.Issuer)
+                ? null
+                : new ProviderEndpoints(configuration.Issuer, [.. endpoints.Where(e => !string.IsNullOrEmpty(e)).Select(e => new Uri(e).AbsoluteUri)]);
+        },
+        services.GetRequiredService<ILoggerFactory>().CreateLogger<SignedTokenRequests>())
+    {
+        InnerHandler = new HttpClientHandler()
+    };
 }

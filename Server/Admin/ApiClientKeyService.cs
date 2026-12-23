@@ -18,19 +18,29 @@ using UdapEd.Shared.Model;
 namespace UdapEd.Server.Admin;
 
 /// <summary>
-/// The key pairs UdapEd signs with as a client of another service's API. A key is made here, on the server;
-/// the private half goes straight to the vault and the public half to the database.
+/// The key pairs UdapEd signs with as a client of another service: the Sigyll API, and the accounts server it
+/// signs people in through. A key is made here, on the server; the private half goes straight to the vault
+/// for its kind and the public half to the database.
 /// A new key waits until an administrator confirms it is registered at the other service. Then it becomes the
 /// one in use, and the one before it is retired and disabled in the vault.
 /// </summary>
-public sealed class ApiClientKeyService(UdapEdDataSource database, IPrivateKeyVault vault)
+public sealed class ApiClientKeyService(UdapEdDataSource database, PrivateKeyVaults vaults, ILogger<ApiClientKeyService> logger)
 {
+    /// <summary>The key UdapEd calls the Sigyll certificate service with.</summary>
     public const string Sigyll = "sigyll";
+
+    /// <summary>The key UdapEd proves itself with to the accounts server, when it signs a person in.</summary>
+    public const string Accounts = "accounts";
+
     public const string Algorithm = "ES384";
+
+    /// <summary>Every kind of key there is.</summary>
+    public static readonly IReadOnlyList<string> Purposes = [Sigyll, Accounts];
 
     private const string Columns = "key_id, algorithm, public_jwk::text, state, created_at, created_by, confirmed_at, retired_at";
 
-    public string? Problem => vault.Problem;
+    /// <summary>Null when a key of this kind can be kept; otherwise why not.</summary>
+    public string? ProblemFor(string purpose) => vaults.For(purpose).Problem;
 
     public async Task<List<ApiClientKey>> ListAsync(string purpose, CancellationToken token = default)
     {
@@ -79,6 +89,7 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, IPrivateKeyVa
             ["kty"] = "EC", ["crv"] = "P-384", ["x"] = x, ["y"] = y, ["kid"] = keyId, ["alg"] = Algorithm, ["use"] = "sig"
         });
 
+        var vault = vaults.For(purpose);
         var reference = await vault.StoreAsync(key.ExportPkcs8PrivateKeyPem(), token);
 
         try
@@ -143,7 +154,7 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, IPrivateKeyVa
 
         if (retiredReference != null)
         {
-            await vault.DisableAsync(retiredReference, token);
+            await vaults.For(purpose).DisableAsync(retiredReference, token);
         }
 
         return true;
@@ -162,7 +173,7 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, IPrivateKeyVa
             return false;
         }
 
-        await vault.DisableAsync(reference, token);
+        await vaults.For(purpose).DisableAsync(reference, token);
 
         return true;
     }
@@ -183,6 +194,48 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, IPrivateKeyVa
         var keyId = reader.GetString(0);
         var reference = reader.GetString(1);
 
-        return (keyId, await vault.ReadAsync(reference, token));
+        return (keyId, await vaults.For(purpose).ReadAsync(reference, token));
+    }
+
+    /// <summary>
+    /// The keys to try signing with, in order: a new key that is waiting to be confirmed, then the one in use.
+    /// The other service may already know the new key, or not yet; whoever signs tries it first and goes on
+    /// to the next when it is refused. A key the vault will not give is left out, so that a vault that is
+    /// down, or a secret that is missing, leaves UdapEd where it was without that key.
+    /// </summary>
+    public async Task<IReadOnlyList<(string KeyId, string Pem)>> SigningKeysAsync(string purpose, CancellationToken token = default)
+    {
+        var references = new List<(string KeyId, string Reference)>();
+
+        await using (var command = database.Source.CreateCommand(
+            "SELECT key_id, vault_reference FROM udaped.api_client_key WHERE purpose = $1 AND state IN ('new', 'current') ORDER BY CASE state WHEN 'new' THEN 0 ELSE 1 END"))
+        {
+            command.Parameters.AddWithValue(purpose);
+            await using var reader = await command.ExecuteReaderAsync(token);
+
+            while (await reader.ReadAsync(token))
+            {
+                references.Add((reader.GetString(0), reader.GetString(1)));
+            }
+        }
+
+        var keys = new List<(string KeyId, string Pem)>();
+
+        foreach (var (keyId, reference) in references)
+        {
+            try
+            {
+                keys.Add((keyId, await vaults.For(purpose).ReadAsync(reference, token)));
+            }
+            catch (Exception exception) when (
+                exception is InvalidOperationException or HttpRequestException or IOException
+                || (exception is OperationCanceledException && !token.IsCancellationRequested))
+            {
+                // The message names what the vault answered, never the key.
+                logger.LogWarning("The {Purpose} key {KeyId} could not be read from the key vault and is not used: {Reason}", purpose, keyId, exception.Message);
+            }
+        }
+
+        return keys;
     }
 }

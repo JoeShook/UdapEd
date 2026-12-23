@@ -45,10 +45,46 @@ public class SigyllApiOptions
     public string? KeySecret { get; set; }
 }
 
-/// <summary>Used when nothing is configured outside development: nothing can be stored.</summary>
-public sealed class NoPrivateKeyVault : IPrivateKeyVault
+/// <summary>
+/// One vault for each kind of key, so each kind has a Secret Manager secret of its own and a key of one kind
+/// is never read as another.
+/// </summary>
+public sealed class PrivateKeyVaults(IReadOnlyDictionary<string, IPrivateKeyVault> vaults)
 {
-    public string? Problem => "This UdapEd has no key vault configured (SigyllApi:KeySecret).";
+    /// <summary>The vault for a kind of key (<see cref="ApiClientKeyService.Purposes"/>).</summary>
+    public IPrivateKeyVault For(string purpose) =>
+        vaults.TryGetValue(purpose, out var vault) ? vault : throw new InvalidOperationException($"There is no key vault for \"{purpose}\".");
+
+    /// <summary>
+    /// The name of the Secret Manager secret for the key UdapEd signs in to the accounts server with.
+    /// <paramref name="configured"/> (<c>Accounts:KeySecret</c>) is the whole name,
+    /// <c>projects/{project}/secrets/{name}</c>, or only the last part. Left out, the secret is
+    /// <see cref="DefaultAccountsSecret"/>. A name without its project is looked for in the project of the
+    /// Sigyll key's secret. Null when no project is known.
+    /// </summary>
+    public static string? AccountsSecret(string? configured, string? sigyllSecret)
+    {
+        configured = configured?.Trim().TrimEnd('/');
+
+        if (!string.IsNullOrEmpty(configured) && configured.Contains('/'))
+        {
+            return configured;
+        }
+
+        var parts = (sigyllSecret ?? string.Empty).Trim().Split('/');
+
+        return parts is ["projects", { Length: > 0 } project, "secrets", ..]
+            ? $"projects/{project}/secrets/{(string.IsNullOrEmpty(configured) ? DefaultAccountsSecret : configured)}"
+            : null;
+    }
+
+    public const string DefaultAccountsSecret = "udaped-accounts-client-key";
+}
+
+/// <summary>Used when nothing is configured outside development: nothing can be stored.</summary>
+public sealed class NoPrivateKeyVault(string setting = "SigyllApi:KeySecret") : IPrivateKeyVault
+{
+    public string? Problem => $"This UdapEd has no key vault configured ({setting}).";
 
     public Task<string> StoreAsync(string pem, CancellationToken token = default) => throw new InvalidOperationException(Problem);
 
