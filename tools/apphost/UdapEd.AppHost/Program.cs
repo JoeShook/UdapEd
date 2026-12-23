@@ -1,23 +1,35 @@
+using UdapEd.AppHost;
+
 // Runs UdapEd on a developer's Windows machine with its database: PostgreSQL in a container that is kept
 // between runs, Flyway to bring its tables up to date from db/migration, then UdapEd.Server at its usual
 // address, https://udaped.dev.localhost:7041.
 //
 // When the accounts server's source is beside this repository, it runs too and UdapEd has sign-in.
 //
-// It sits beside the other AppHosts on the same machine: its own container name, volume and ports.
+// It sits beside the other AppHosts on the same machine: by default its own PostgreSQL container, or the
+// one they share when user secrets say so (see below).
 // It is not part of UdapEd.sln. Without it, `dotnet run` in Server still works, with no database.
 
 var builder = DistributedApplication.CreateBuilder(args);
 var root = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "..", "..", ".."));
 
-// PostgreSQL: a persistent container. Name, volume and image tag come from appsettings.json and can be
-// overridden in user secrets. The password is generated on first run and kept in user secrets.
+// PostgreSQL: a persistent container, created on first run or reused when one with the same name and spec is
+// already there. Name, volume and image tag come from appsettings.json. To share the PostgreSQL another
+// AppHost on this machine runs, give this AppHost the same values in its user secrets (UserSecretsId
+// udaped-apphost): Postgres:ContainerName, Postgres:DataVolume, Postgres:AspireVersionVariable when the
+// others stamp the container, Parameters:postgres-password and Resources:postgres:tcp:port. The resource is
+// named "postgres" as in those AppHosts, so the container is described the same way and is not recreated.
+// This AppHost starts no pgAdmin of its own: the databases show up in whichever one already looks at the
+// shared container.
 var pg = builder.Configuration.GetSection("Postgres");
-var postgres = builder.AddPostgres("udaped-postgres")
+var pgContainer = pg["ContainerName"] ?? "udaped-postgres";
+var postgres = builder.AddPostgres("postgres")
     .WithImageTag(pg["ImageTag"] ?? "18.7")
-    .WithContainerName(pg["ContainerName"] ?? "udaped-postgres")
+    .WithContainerName(pgContainer)
     .WithDataVolume(pg["DataVolume"] ?? "udaped-postgres-data-18")
-    .WithLifetime(ContainerLifetime.Persistent);
+    .WithLifetime(ContainerLifetime.Persistent)
+    .WithSharedAspireVersion(pgContainer, pg["AspireVersionVariable"])
+    .WithMajorVersionUpgrade();
 
 var udapedDb = postgres.AddDatabase("udaped-db", databaseName: "udaped");
 

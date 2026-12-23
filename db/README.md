@@ -19,6 +19,14 @@ dotnet run --project tools/apphost/UdapEd.AppHost
 starts PostgreSQL in a container that is kept between runs, runs Flyway, then starts UdapEd.Server with the
 connection string. The AppHost is for Windows development only and is not part of `UdapEd.sln`.
 
+By default the AppHost makes its own container, `udaped-postgres`. To use a PostgreSQL container other
+AppHosts on the machine already share, give this AppHost the same values they use, in its user secrets
+(`UserSecretsId` `udaped-apphost`): `Postgres:ContainerName`, `Postgres:DataVolume`,
+`Postgres:AspireVersionVariable` when they stamp the container, `Parameters:postgres-password` and
+`Resources:postgres:tcp:port`. Aspire then reuses the container instead of recreating it. The AppHost starts
+no pgAdmin of its own; the databases `udaped` and `accounts` appear in the one that already looks at the
+shared container.
+
 When the accounts server's source is in the folder `securedcontrols-accounts` beside this repository, the
 AppHost starts it too, at `https://accounts.dev.localhost:7300`, with its own database in the same container,
 and UdapEd has sign-in. The first account is `admin@udaped.dev.localhost`, an administrator. Its setup
