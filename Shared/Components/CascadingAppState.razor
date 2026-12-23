@@ -13,6 +13,8 @@
 @inject IPlatformResourceLoader PlatformResourceLoader
 @inject IDiscoveryService DiscoveryService
 @inject NavigationManager Navigation
+@inject IAccountService AccountService
+@inject ISnackbar Snackbar
 @implements IDisposable
 
 <CascadingValue Value="this">
@@ -402,6 +404,9 @@
                 }
             }
 
+            // A signed-in person's profile is kept on the server; it replaces the profile part of what was loaded.
+            await LoadProfileFromServer();
+
             // The saved state says what the browser last saw. The server holds the anchor in its session, which
             // ends on its own (timeout, restart), so ask it now and again on each page change.
             await RefreshAnchorStatus();
@@ -493,6 +498,166 @@
         var json = JsonSerializer.Serialize((IAppState)this, SaveContext.IAppState);
 
         await LocalStorageService.SetItemAsStringAsync(UdapStateKeyName, json);
+        QueueProfileSave(json);
+    }
+
+    // ── The profile on the server ────────────────────────────────────────────
+    // For a signed-in person the profile part of the state (ProfileSubset) is also kept on this UdapEd's server,
+    // so it follows them to another browser. Everything else, tokens included, stays in this browser only.
+
+    private AccountInfo _account = new();
+    private bool _profileSync;
+    private long _profileRevision;
+    private string? _profileSaved;
+    private string? _profilePending;
+    private CancellationTokenSource? _profileDelay;
+
+    /// <summary>Who is signed in to this UdapEd, if anyone.</summary>
+    public AccountInfo Account => _account;
+
+    private string StateJson() => JsonSerializer.Serialize((IAppState)this, SaveContext.IAppState);
+
+    private async Task LoadProfileFromServer()
+    {
+        try
+        {
+            _account = await AccountService.GetAccountAsync();
+
+            if (!_account.SignedIn || !_account.ProfileOnServer)
+            {
+                return;
+            }
+
+            var server = await AccountService.GetProfileAsync();
+
+            if (server == null)
+            {
+                // First sign-in: what this browser holds becomes the account's profile.
+                var profile = ProfileSubset.Extract(StateJson());
+                var revision = await AccountService.SaveProfileAsync(profile, 0);
+
+                if (revision != null)
+                {
+                    _profileRevision = revision.Value;
+                    _profileSaved = profile;
+                    _profileSync = true;
+                    Snackbar.Add("The settings in this browser are now saved to your account.", Severity.Info);
+                    return;
+                }
+
+                // Another browser got there first.
+                server = await AccountService.GetProfileAsync();
+
+                if (server == null)
+                {
+                    return;
+                }
+            }
+
+            await ApplyServerProfile(server);
+            _profileSync = true;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Could not load the profile from the server: {ex.Message}");
+        }
+        finally
+        {
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task ApplyServerProfile(ServerProfile server)
+    {
+        var merged = ProfileSubset.Merge(StateJson(), server.Profile);
+        var data = JsonSerializer.Deserialize(merged, LoadContext.UdapClientState);
+
+        if (data != null)
+        {
+            foreach (var name in ProfileSubset.Properties)
+            {
+                if (data.GetType().GetProperty(name) is { } property)
+                {
+                    SetProperty(this, name, property.GetValue(data), false, false);
+                }
+            }
+        }
+
+        var json = StateJson();
+        _profileRevision = server.Revision;
+        _profileSaved = ProfileSubset.Extract(json);
+        _profilePending = null;
+        await LocalStorageService.SetItemAsStringAsync(UdapStateKeyName, json);
+    }
+
+    /// <summary>Saves the profile to the server a moment after the last change, so a burst of changes is one save.</summary>
+    private void QueueProfileSave(string stateJson)
+    {
+        if (!_profileSync)
+        {
+            return;
+        }
+
+        var profile = ProfileSubset.Extract(stateJson);
+
+        if (profile == _profilePending)
+        {
+            return;
+        }
+
+        _profileDelay?.Cancel();
+
+        if (profile == _profileSaved)
+        {
+            _profilePending = null;
+            return;
+        }
+
+        _profilePending = profile;
+        var delay = _profileDelay = new CancellationTokenSource();
+        _ = SaveProfileAfterDelay(profile, delay.Token);
+    }
+
+    private async Task SaveProfileAfterDelay(string profile, CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(1500, token);
+        }
+        catch (TaskCanceledException)
+        {
+            return;
+        }
+
+        try
+        {
+            var revision = await AccountService.SaveProfileAsync(profile, _profileRevision);
+
+            if (revision != null)
+            {
+                _profileRevision = revision.Value;
+                _profileSaved = profile;
+
+                if (_profilePending == profile)
+                {
+                    _profilePending = null;
+                }
+
+                return;
+            }
+
+            // Another browser saved first. Its copy wins; this browser shows it.
+            if (await AccountService.GetProfileAsync() is { } server)
+            {
+                await ApplyServerProfile(server);
+                Snackbar.Add("Your account's settings were changed in another browser. This one now shows them.", Severity.Info);
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Could not save the profile to the server: {ex.Message}");
+        }
     }
 
     public string GetJson()
