@@ -209,14 +209,6 @@
                   <SplitPanes StorageKey="consumer-3">
                       <Left>
                           <PushedAuthorizeRequest Host="this" />
-                          @if (AppState.AccessCodeRequestResult?.Hops is { Count: > 1 })
-                          {
-                              <MudPaper Class="udap-input mb-3" Elevation="3" data-testid="@($"{TestPrefix}-authorize-redirects")">
-                                  <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 2: the redirects the browser follows)</MudText>
-                                  <AuthorizeHops Hops="@AppState.AccessCodeRequestResult?.Hops" AuthorizeEndpoint="@AuthorizeEndpoint"
-                                                 IdentityTokenSent="@IdentityTokenSent" />
-                              </MudPaper>
-                          }
                           <MudPaper Class="udap-input" Elevation="3">
                               <MudText Align="Align.Right" Color="Color.Tertiary">Authorization code flow (part 3: the response)</MudText>
                               <pre>HTTP/1.1 302 Found</pre>

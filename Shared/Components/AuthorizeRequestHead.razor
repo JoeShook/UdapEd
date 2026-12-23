@@ -1,20 +1,31 @@
 @using Udap.Client.Messages
 @* The first lines of the request to the authorization endpoint, written as HTTP sends them: the request line,
-   then the Host header, which names the server only. The parameters follow, drawn by the caller. *@
+   then the headers, each labelled so a reader can tell a header from the request line. The parameters follow, drawn by the caller. *@
+<div class="udaped-http-head" data-testid="authorize-request-head">
+    <span class="udaped-http-label">Request line</span>
+    @if (Method == AuthorizeHttpMethod.Post)
+    {
+        <pre>POST @(Path) HTTP/1.1</pre>
+    }
+    else
+    {
+        <pre>GET @(Path)?{parameters} HTTP/1.1</pre>
+    }
+    <span class="udaped-http-label">Header</span>
+    <pre><span class="udaped-http-name">Host:</span> @HostName</pre>
+    @if (Method == AuthorizeHttpMethod.Post)
+    {
+        <span class="udaped-http-label">Header</span>
+        <pre><span class="udaped-http-name">Content-Type:</span> application/x-www-form-urlencoded</pre>
+    }
+</div>
 @if (Method == AuthorizeHttpMethod.Post)
 {
-    <pre>POST @(Path) HTTP/1.1</pre>
-    <pre>Host: @HostName</pre>
-    <pre>Content-Type: application/x-www-form-urlencoded</pre>
-    <pre>&nbsp;</pre>
-    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">The form body, one parameter a line:</MudText>
+    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">Body: the form, one parameter a line:</MudText>
 }
 else
 {
-    <pre>GET @(Path)?{parameters} HTTP/1.1</pre>
-    <pre>Host: @HostName</pre>
-    <pre>&nbsp;</pre>
-    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">{parameters}, the query string in the address, one parameter a line:</MudText>
+    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">{parameters}: the query string in the request line, one parameter a line:</MudText>
 }
 
 @code {

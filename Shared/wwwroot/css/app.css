@@ -1071,34 +1071,29 @@ textarea.pre {
     background: var(--udaped-tint-error);
 }
 
-.udaped-hops {
-    margin: 8px 0;
+.udaped-http-head {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 12px;
+    align-items: center;
 }
 
-.udaped-hops ol {
-    margin: 4px 0 0;
-    padding-left: 1.6em;
-}
-
-.udaped-hops li {
-    margin-bottom: 8px;
-}
-
-.udaped-hops pre {
+.udaped-http-head pre {
     white-space: pre-wrap;
     word-break: break-all;
-    margin: 0;
+}
+
+.udaped-http-label {
+    font-size: 0.75rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    opacity: 0.7;
+    text-align: right;
+}
+
+.udaped-http-name {
+    color: var(--mud-palette-tertiary);
     font-weight: 600;
-}
-
-.udaped-hops-note {
-    font-size: 0.85rem;
-    opacity: 0.85;
-}
-
-.udaped-hops-cookies {
-    font-family: var(--mud-typography-default-family);
-    opacity: 0.8;
 }
 
 .udaped-par-compare {
