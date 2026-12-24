@@ -69,20 +69,13 @@
     </MudGrid>
 
     <MudText Typo="Typo.h5" Class="mb-2">How discovery works</MudText>
-    <MudCard Class="mb-4" data-testid="home-discovery-diagram">
-        <MudCardContent>
-            <MudText Typo="Typo.body2" Class="mb-3">
-                What the app and the server exchange at discovery, the first of the three steps above.
-            </MudText>
-            @* The diagram is drawn for a light page, so it keeps a light panel in dark mode too. *@
-            <div class="udaped-home-diagram">
-                <img src="_content/UdapEd.Shared/images/udapDiscovery.svg" alt="UDAP Discovery diagram" />
-            </div>
-        </MudCardContent>
-        <MudCardActions>
-            <MudButton Variant="Variant.Text" Color="Color.Primary" Href="/udapDiscovery">Open Discovery</MudButton>
-        </MudCardActions>
-    </MudCard>
+    <MudExpansionPanels Class="mb-4">
+        <MudExpansionPanel Text="What the app and the server exchange at discovery, the first of the three steps above."
+                           data-testid="home-discovery-diagram">
+            <DiscoveryDiagram TestId="home-discovery-steps" />
+            <MudButton Variant="Variant.Text" Color="Color.Primary" Href="/udapDiscovery" Class="mt-2">Open Discovery</MudButton>
+        </MudExpansionPanel>
+    </MudExpansionPanels>
 
     <MudText Typo="Typo.h5" Class="mb-2">Also here</MudText>
     <MudGrid Class="mb-4">
@@ -169,8 +162,6 @@
 </MudContainer>
 
 <style>
-    .udaped-home-diagram { background: #ffffff; border-radius: 8px; padding: 16px; text-align: center; overflow-x: auto; }
-    .udaped-home-diagram img { max-width: 100%; height: auto; }
     /* Cards in a row share a height, with their buttons along the bottom edge. */
     .udaped-home-card { height: 100%; display: flex; flex-direction: column; }
     .udaped-home-card .mud-card-content { flex: 1 1 auto; }
