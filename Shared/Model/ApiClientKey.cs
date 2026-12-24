@@ -16,15 +16,21 @@ public class ApiClientKey
 
     public string Algorithm { get; set; } = string.Empty;
 
-    /// <summary>The public key as a JSON Web Key. This is what gets registered at the other service.</summary>
+    /// <summary>
+    /// The public key as a JSON Web Key, with <c>iat</c> and, when the key has a date, <c>exp</c>. This is what
+    /// gets registered at the other service.
+    /// </summary>
     public string PublicJwk { get; set; } = "{}";
 
-    /// <summary>The same public key as a PEM block (SubjectPublicKeyInfo), for a service that takes that.</summary>
+    /// <summary>
+    /// The same public key as a PEM block, for a service that takes that: a certificate the key signed itself,
+    /// which ends on <see cref="ExpiresAt"/>. A key made before UdapEd did that has the bare public key here.
+    /// </summary>
     public string PublicPem { get; set; } = string.Empty;
 
     /// <summary>
-    /// When the administrator who made the key meant it to be replaced by. Null when no date was chosen.
-    /// A key pair carries no end date itself: UdapEd warns from this date and keeps signing.
+    /// When the key expires. The date goes to the other service with the public key, and that service decides
+    /// what the date means there; UdapEd warns ahead of it. Null only for a key made before every key had one.
     /// </summary>
     public DateTimeOffset? ExpiresAt { get; set; }
 
