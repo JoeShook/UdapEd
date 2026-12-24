@@ -17,15 +17,26 @@ namespace UdapEd.Server.Accounts;
 /// on the administrator's page needs a sign-in, and a provider that accepts only apps with a key gives no
 /// sign-in before the key is registered; this is what breaks that circle. The key is put in use at once:
 /// there is no key before it to keep working, and until the provider knows it sign-in goes on as it did.
-/// Runs beside start-up, never in its way: UdapEd answers whether or not the key could be made.
+/// It is done during start-up, not beside it: where the processor is only lent while a request is being
+/// answered, work left running after start-up stalls halfway through its call to the vault. Start-up waits
+/// for it no longer than <see cref="Patience"/>, and UdapEd starts whether or not the key could be made.
 /// </summary>
-public sealed class FirstAccountsKey(ApiClientKeyService keys, ILogger<FirstAccountsKey> logger) : BackgroundService
+public sealed class FirstAccountsKey(ApiClientKeyService keys, ILogger<FirstAccountsKey> logger) : IHostedService
 {
     public const string MadeBy = "UdapEd, at first start";
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    /// <summary>The longest start-up is held for the key.</summary>
+    public static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
         const string purpose = ApiClientKeyService.Accounts;
+
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        patience.CancelAfter(Patience);
+        var stoppingToken = patience.Token;
 
         try
         {
@@ -50,7 +61,7 @@ public sealed class FirstAccountsKey(ApiClientKeyService keys, ILogger<FirstAcco
         }
         catch (Exception exception) when (
             exception is NpgsqlException or InvalidOperationException or HttpRequestException or IOException
-            || (exception is OperationCanceledException && !stoppingToken.IsCancellationRequested))
+            || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
             // The message names what the database or the vault answered, never the key.
             logger.LogWarning("No accounts key could be made at first start: {Reason}", exception.Message);

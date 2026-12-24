@@ -372,16 +372,9 @@ public class AdminKeyTests(DatabaseFixture fixture) : IAsyncLifetime
         {
             await using var factory = _factory.WithWebHostBuilder(builder => builder.UseSetting("Accounts:MakeFirstKey", "true"));
             using var visitor = factory.Visitor();
-            var keys = await PublishedAsync(visitor);
 
-            // The key is made beside start-up, not before it.
-            for (var tries = 0; keys.Count == 0 && tries < 100; tries++)
-            {
-                await Task.Delay(100);
-                keys = await PublishedAsync(visitor);
-            }
-
-            return keys;
+            // The key is made during start-up, so the first request already finds it.
+            return await PublishedAsync(visitor);
         }
 
         var made = (await StartAsync()).Single();
