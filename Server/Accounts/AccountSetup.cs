@@ -33,7 +33,7 @@ public class AccountOptions
     /// <summary>
     /// Only for a provider that registered this UdapEd with a secret. PKCE is always used. The accounts server
     /// takes no secrets: there UdapEd is a public client, or signs with a key an administrator makes on the
-    /// page "Accounts sign-in key". When UdapEd has such a key the secret is not sent with it.
+    /// page "Sign-in provider". When UdapEd has such a key the secret is not sent with it.
     /// </summary>
     public string? ClientSecret { get; set; }
 
@@ -45,9 +45,9 @@ public class AccountOptions
     public string? KeySecret { get; set; }
 
     /// <summary>
-    /// Whether UdapEd makes its accounts key itself the first time it starts with none. With it, a new
-    /// UdapEd has a key to publish before anyone can sign in, so the provider can register it by its keys
-    /// address from the start. Off, a key exists only once an administrator makes one.
+    /// Whether UdapEd makes its accounts key itself the first time it starts with none. An administrator
+    /// then copies its public half from the page "Sign-in provider" to the provider. Off, a key exists
+    /// only once an administrator makes one.
     /// </summary>
     public bool MakeFirstKey { get; set; }
 
@@ -67,9 +67,6 @@ public static class AccountSetup
 {
     public const string CookieScheme = "udaped-account";
     public const string ProviderScheme = "udaped-oidc";
-
-    /// <summary>Where UdapEd publishes the public keys it signs in to the provider with.</summary>
-    public const string KeysPath = "account/keys";
 
     /// <summary>
     /// Registers the account cookie always, so the pipeline is the same everywhere, and the OpenID Connect

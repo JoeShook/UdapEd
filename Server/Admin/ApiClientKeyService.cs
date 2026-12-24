@@ -70,20 +70,6 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, PrivateKeyVau
         return keys;
     }
 
-    /// <summary>
-    /// The public halves of the keys UdapEd may sign with, a waiting key and the one in use, as a JWK Set
-    /// (RFC 7517, 5). This is what UdapEd publishes, so the other service reads the keys itself and nobody
-    /// carries one by hand. The database builds the set; the vault is not asked.
-    /// </summary>
-    public async Task<string> PublishedAsync(string purpose, CancellationToken token = default)
-    {
-        await using var command = database.Source.CreateCommand(
-            "SELECT coalesce(jsonb_agg(public_jwk ORDER BY created_at DESC), '[]'::jsonb)::text FROM udaped.api_client_key WHERE purpose = $1 AND state IN ('new', 'current')");
-        command.Parameters.AddWithValue(purpose);
-
-        return $$"""{"keys":{{(string)(await command.ExecuteScalarAsync(token))!}}}""";
-    }
-
     /// <summary>Whether there is a key to sign with: one in use, or one waiting.</summary>
     public async Task<bool> AnyAsync(string purpose, CancellationToken token = default)
     {

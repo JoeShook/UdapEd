@@ -12,7 +12,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 using UdapEd.Server.Accounts;
-using UdapEd.Server.Admin;
 using UdapEd.Server.Data;
 using UdapEd.Shared.Model;
 
@@ -39,23 +38,6 @@ public class AccountController(IOptions<AccountOptions> options) : Controller
             IsAdmin = signedIn && User.IsInRole(_options.AdminRole),
             ProfileOnServer = signedIn && HttpContext.RequestServices.GetService<ProfileStore>() != null
         };
-    }
-
-    /// <summary>
-    /// The public keys UdapEd signs with when it proves itself to the provider, as a JWK Set. Anyone may read
-    /// them: the provider is registered with this address and fetches the keys itself, so a replaced key
-    /// reaches it without anyone carrying it over. Public halves only; there is nothing here to keep secret.
-    /// </summary>
-    [HttpGet(AccountSetup.KeysPath)]
-    [ResponseCache(Duration = 300, Location = ResponseCacheLocation.Any)]
-    public async Task<IActionResult> Keys(CancellationToken token)
-    {
-        if (!_options.Enabled || HttpContext.RequestServices.GetService<ApiClientKeyService>() is not { } keys)
-        {
-            return NotFound();
-        }
-
-        return Content(await keys.PublishedAsync(ApiClientKeyService.Accounts, token), "application/jwk-set+json");
     }
 
     [HttpGet("account/sign-in")]
