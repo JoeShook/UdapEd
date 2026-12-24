@@ -65,6 +65,9 @@ public sealed partial class SigyllClient : IDisposable
     private readonly Dictionary<string, string> _dpopJwk;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
+    // Set while a test of the connection runs, on that test's own flow of calls: what it sends is written down.
+    private readonly AsyncLocal<List<SigyllExchange>?> _shown = new();
+
     private string? _token;
     private DateTimeOffset _tokenExpires;
     private string? _tokenKeyId;
@@ -189,6 +192,7 @@ public sealed partial class SigyllClient : IDisposable
     public async Task<SigyllConnectionResult> TestAsync(CancellationToken token = default)
     {
         var result = new SigyllConnectionResult();
+        _shown.Value = result.Exchanges;
 
         try
         {
@@ -207,6 +211,10 @@ public sealed partial class SigyllClient : IDisposable
             result.Status = ex.Status;
             result.Error = ex.Error;
             result.Description = ex.Message;
+        }
+        finally
+        {
+            _shown.Value = null;
         }
 
         return result;
@@ -365,13 +373,33 @@ public sealed partial class SigyllClient : IDisposable
 
     private async Task<HttpResponseMessage> Send(HttpRequestMessage request, string step, CancellationToken cancel)
     {
+        SigyllExchange? shown = null;
+
+        if (_shown.Value is { } exchanges)
+        {
+            exchanges.Add(shown = await SigyllExchanges.RequestAsync(request, step, cancel));
+        }
+
         try
         {
-            return await _http.CreateClient(HttpClientName).SendAsync(request, cancel);
+            var response = await _http.CreateClient(HttpClientName).SendAsync(request, cancel);
+
+            if (shown != null)
+            {
+                await SigyllExchanges.AnswerAsync(shown, response, cancel);
+            }
+
+            return response;
         }
         catch (Exception ex) when (ex is HttpRequestException || (ex is OperationCanceledException && !cancel.IsCancellationRequested))
         {
             var why = ex is HttpRequestException ? ex.Message : "No answer came in time.";
+
+            if (shown != null)
+            {
+                shown.Failure = why;
+            }
+
             throw Fail(new SigyllException(step, $"Sigyll could not be reached at {request.RequestUri!.GetLeftPart(UriPartial.Path)}. {why}", error: "unreachable"));
         }
     }

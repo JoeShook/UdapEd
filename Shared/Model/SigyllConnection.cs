@@ -23,10 +23,6 @@ public class SigyllConnectionStatus
     public string? ClientId { get; set; }
 }
 
-/// <summary>
-/// What came of testing the connection: a token asked for, then one call that changes nothing. It never holds
-/// a token, a signed request or a key.
-/// </summary>
 /// <summary>What an administrator saves: which Sigyll to call, and UdapEd's client id there.</summary>
 public class SigyllConnectionSettings
 {
@@ -36,6 +32,10 @@ public class SigyllConnectionSettings
     public string? ClientId { get; set; }
 }
 
+/// <summary>
+/// What came of testing the connection: a token asked for, then one call that changes nothing. It never holds
+/// a token, a signed request or a key.
+/// </summary>
 public class SigyllConnectionResult
 {
     public bool Worked { get; set; }
@@ -60,4 +60,7 @@ public class SigyllConnectionResult
 
     /// <summary>What Sigyll lets UdapEd ask for, each as "profile in trust domain". Empty until its staff grant some.</summary>
     public List<string> Profiles { get; set; } = [];
+
+    /// <summary>What was sent and what came back, in order, for whoever wants to see how the test worked.</summary>
+    public List<SigyllExchange> Exchanges { get; set; } = [];
 }

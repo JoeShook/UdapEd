@@ -69,6 +69,11 @@
                 }
             </MudAlert>
         }
+
+        @if (_result is { Exchanges.Count: > 0 })
+        {
+            <SigyllMechanics Exchanges="_result.Exchanges" />
+        }
         }
         else
         {
