@@ -34,6 +34,12 @@ public interface IAdminService
 
     /// <summary>Throws away a new key that was never confirmed.</summary>
     Task DiscardKeyAsync(string purpose, string keyId);
+
+    /// <summary>
+    /// Asks the sign-in provider whether it answers and whether it accepts UdapEd's keys. Nobody is signed
+    /// in and nothing is changed, here or there.
+    /// </summary>
+    Task<SignInProviderCheck> VerifySignInProviderAsync();
 }
 
 public class NullAdminService : IAdminService
@@ -45,4 +51,6 @@ public class NullAdminService : IAdminService
     public Task ConfirmKeyAsync(string purpose, string keyId) => throw new NotSupportedException();
 
     public Task DiscardKeyAsync(string purpose, string keyId) => throw new NotSupportedException();
+
+    public Task<SignInProviderCheck> VerifySignInProviderAsync() => throw new NotSupportedException();
 }

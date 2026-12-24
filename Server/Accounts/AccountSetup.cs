@@ -140,6 +140,10 @@ public static class AccountSetup
             builder.Services.AddOptions<OpenIdConnectOptions>(ProviderScheme).Configure<IServiceProvider>((oidc, services) =>
                 oidc.BackchannelHttpHandler = SignedRequests(services));
 
+            builder.Services.AddHttpClient(SignInProviderVerifier.HttpClientName);
+            builder.Services.AddSingleton(services => new SignInProviderVerifier(
+                options.Authority!, options.ClientId!, Keys(services), Provider(services), services.GetRequiredService<IHttpClientFactory>()));
+
             if (options.MakeFirstKey)
             {
                 builder.Services.AddHostedService<FirstAccountsKey>();
@@ -162,8 +166,18 @@ public static class AccountSetup
     /// The keys are read each time, so a key confirmed on one instance is used by every instance at once.
     /// </summary>
     private static SignedTokenRequests SignedRequests(IServiceProvider services) => new(
+        Keys(services), Provider(services), services.GetRequiredService<ILoggerFactory>().CreateLogger<SignedTokenRequests>())
+    {
+        InnerHandler = new HttpClientHandler()
+    };
+
+    /// <summary>The keys UdapEd may sign with at the provider: a waiting key first, then the one in use.</summary>
+    private static Func<CancellationToken, Task<IReadOnlyList<ClientSigningKey>>> Keys(IServiceProvider services) =>
         async token => [.. (await services.GetRequiredService<ApiClientKeyService>().SigningKeysAsync(ApiClientKeyService.Accounts, token))
-            .Select(key => new ClientSigningKey(key.KeyId, key.Pem))],
+            .Select(key => new ClientSigningKey(key.KeyId, key.Pem))];
+
+    /// <summary>The provider as its discovery document describes it, or null when that names no issuer.</summary>
+    private static Func<CancellationToken, Task<ProviderEndpoints?>> Provider(IServiceProvider services) =>
         async token =>
         {
             // The same discovery document the sign-in handler reads; it is kept after the first read.
@@ -179,10 +193,9 @@ public static class AccountSetup
 
             return string.IsNullOrEmpty(configuration.Issuer)
                 ? null
-                : new ProviderEndpoints(configuration.Issuer, [.. endpoints.Where(e => !string.IsNullOrEmpty(e)).Select(e => new Uri(e).AbsoluteUri)]);
-        },
-        services.GetRequiredService<ILoggerFactory>().CreateLogger<SignedTokenRequests>())
-    {
-        InnerHandler = new HttpClientHandler()
-    };
+                : new ProviderEndpoints(configuration.Issuer, [.. endpoints.Where(e => !string.IsNullOrEmpty(e)).Select(e => new Uri(e).AbsoluteUri)])
+                {
+                    TokenEndpoint = string.IsNullOrEmpty(configuration.TokenEndpoint) ? null : new Uri(configuration.TokenEndpoint).AbsoluteUri
+                };
+        };
 }

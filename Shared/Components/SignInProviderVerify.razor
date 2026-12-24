@@ -1,0 +1,88 @@
+@inject IAdminService Admin
+
+<MudPaper Outlined="true" Class="pa-4 mt-4" data-testid="provider-verify">
+    <MudText Typo="Typo.h6" Class="mb-1">Verify</MudText>
+    <MudText Typo="Typo.body2" Class="mb-3">
+        Asks the sign-in provider whether it answers, and whether it accepts each key UdapEd may sign with.
+        Nobody is signed in by it and nothing is changed, here or at the provider.
+    </MudText>
+
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="Verify" Disabled="_busy"
+               data-testid="provider-verify-run">@(_busy ? "Verifying" : "Verify")</MudButton>
+
+    @if (_failure != null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mt-3" data-testid="provider-verify-failure">@_failure</MudAlert>
+    }
+    else if (_check != null)
+    {
+        <div class="mt-3" data-testid="provider-verify-answers">
+            <MudChip T="string" Size="Size.Small" Color="@(_check.Answers ? Color.Success : Color.Error)"
+                     data-testid="provider-verify-answers-badge">@(_check.Answers ? "Verified" : "Not answering")</MudChip>
+            @if (_check.Answers)
+            {
+                <span>The provider answers at @_check.Address, and its issuer is <code>@_check.Issuer</code>.</span>
+            }
+            else
+            {
+                <span>@_check.Problem</span>
+            }
+        </div>
+
+        @if (_check.Answers && _check.Keys.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="mt-2" data-testid="provider-verify-no-keys">
+                UdapEd has no key to sign with yet, so it signs in as a public app. Make a key above first.
+            </MudText>
+        }
+
+        @foreach (var key in _check.Keys)
+        {
+            <div class="mt-2" data-testid="provider-verify-key">
+                <MudChip T="string" Size="Size.Small" Color="@BadgeColor(key)"
+                         data-testid="provider-verify-key-badge">@BadgeText(key)</MudChip>
+                <span>Key <code data-testid="provider-verify-key-id">@key.KeyId</code></span>
+                @if (key.Accepted == true)
+                {
+                    <span> is accepted by the provider.</span>
+                }
+                else
+                {
+                    <span data-testid="provider-verify-key-detail">: @key.Detail</span>
+                }
+            </div>
+        }
+    }
+</MudPaper>
+
+@code {
+    private SignInProviderCheck? _check;
+    private string? _failure;
+    private bool _busy;
+
+    private async Task Verify()
+    {
+        _busy = true;
+        _failure = null;
+
+        try
+        {
+            _check = await Admin.VerifySignInProviderAsync();
+        }
+        catch (Exception exception) when (exception is HttpRequestException or InvalidOperationException or NotSupportedException or System.Text.Json.JsonException)
+        {
+            _check = null;
+            _failure = $"The check could not be run: {exception.Message}";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static string BadgeText(SignInProviderKeyCheck key) =>
+        key.Accepted switch { true => "Verified", false => "Not accepted", _ => "Not verified" };
+
+    private static Color BadgeColor(SignInProviderKeyCheck key) =>
+        key.Accepted switch { true => Color.Success, false => Color.Error, _ => Color.Warning };
+}

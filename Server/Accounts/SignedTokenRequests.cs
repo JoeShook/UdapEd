@@ -19,7 +19,11 @@ public sealed record ClientSigningKey(string KeyId, string PrivateKeyPem);
 /// <summary>The provider as its discovery document describes it.</summary>
 /// <param name="Issuer">The audience of an assertion.</param>
 /// <param name="Endpoints">The addresses where a client proves which app it is: the token endpoint, and the pushed authorization endpoint when there is one.</param>
-public sealed record ProviderEndpoints(string Issuer, IReadOnlyCollection<string> Endpoints);
+public sealed record ProviderEndpoints(string Issuer, IReadOnlyCollection<string> Endpoints)
+{
+    /// <summary>The token endpoint, when the provider names one.</summary>
+    public string? TokenEndpoint { get; init; }
+}
 
 /// <summary>
 /// Sits between the sign-in handler and the provider. A request to the token endpoint is signed with UdapEd's
