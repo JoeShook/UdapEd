@@ -24,7 +24,12 @@ internal static class SigyllExchanges
     private const string NotShown = "(not shown)";
     private const int LongestBody = 16 * 1024;
 
-    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+    // Written as it is read: a "+" stays a "+". The page shows this as text, never as markup or script.
+    private static readonly JsonSerializerOptions Indented = new()
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     private static readonly string[] AnswerHeaders = ["Content-Type", "Cache-Control", "WWW-Authenticate", "DPoP-Nonce", "Retry-After"];
 

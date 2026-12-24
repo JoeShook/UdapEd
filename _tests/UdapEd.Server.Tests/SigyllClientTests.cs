@@ -527,6 +527,8 @@ public class SigyllClientTests : IDisposable
         token.Form.Single(f => f.Name == "client_assertion").Value.ShouldNotContain(".");
         token.Jwts.Select(j => j.Kind).Take(2).ShouldBe([UdapEd.Shared.Model.SigyllShownJwt.Assertion, UdapEd.Shared.Model.SigyllShownJwt.Proof]);
         token.Jwts[0].Header.ShouldContain(_key.KeyId);
+        token.Jwts[0].Header.ShouldContain("client-authentication+jwt");
+        token.Jwts[1].Header.ShouldContain("dpop+jwt");
         token.Jwts[0].Claims.ShouldContain(_sigyll.ClientId);
         token.Jwts[1].Claims.ShouldContain("\"htm\": \"POST\"");
         token.ResponseBody.ShouldNotBeNull().ShouldContain("(not shown)");
