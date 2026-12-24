@@ -69,6 +69,12 @@
        Alt="UDAP Icon"
        @onclick="@GoToUdapOrg" />
    </MudTooltip>
+   <MudIconButton Icon="@Icons.Custom.Brands.GitHub" Color="Color.Inherit"
+                   Href="https://github.com/JoeShook" Target="_blank" aria-label="GitHub" />
+   <MudTooltip Text="@(IsDarkMode ? "Switch to light theme" : "Switch to dark theme")">
+       <MudIconButton Icon="@(IsDarkMode ? Icons.Material.Outlined.LightMode : Icons.Material.Outlined.DarkMode)"
+                      Color="Color.Inherit" OnClick="ToggleDarkMode" aria-label="Toggle dark theme" />
+   </MudTooltip>
    @if (_account.SignInAvailable)
    {
        @if (_account.SignedIn)
@@ -100,12 +106,6 @@
            </MudTooltip>
        }
    }
-   <MudTooltip Text="@(IsDarkMode ? "Switch to light theme" : "Switch to dark theme")">
-       <MudIconButton Icon="@(IsDarkMode ? Icons.Material.Outlined.LightMode : Icons.Material.Outlined.DarkMode)"
-                      Color="Color.Inherit" OnClick="ToggleDarkMode" aria-label="Toggle dark theme" />
-   </MudTooltip>
-   <MudIconButton Icon="@Icons.Custom.Brands.GitHub" Color="Color.Inherit"
-                   Href="https://github.com/JoeShook" Target="_blank" aria-label="GitHub" />
 @*   $1$ <MudIconButton Icon="@Icons.Material.Filled.MoreVert" Color="Color.Dark" Edge="Edge.End" /> #1# *@
 </MudAppBar>
 
