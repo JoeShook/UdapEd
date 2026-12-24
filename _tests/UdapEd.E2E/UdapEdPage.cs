@@ -201,9 +201,19 @@ public sealed class UdapEdPage(IPage page)
         await NavigateAsync("udapRegistration", "cert-prepackaged-menu");
         await UploadCertificateAsync(certificatePath, E2ESettings.CertificatePassword);
 
+        return await RegisterLoadedCertificateAsync(flow, subjectAltName, "RS256", chooseScopes);
+    }
+
+    /// <summary>
+    /// The rest of a registration, on the registration page with a client certificate already loaded there: picks
+    /// the flow, subject alt name and signing algorithm, builds the software statement and request body, runs DCR
+    /// and returns the client_id.
+    /// </summary>
+    public async Task<string> RegisterLoadedCertificateAsync(string flow, string subjectAltName, string algorithm, Func<Task>? chooseScopes = null)
+    {
         await SelectAsync("registration-flow", flow);
         await SelectAsync("registration-san", subjectAltName);
-        await SelectAsync("registration-alg", "RS256");
+        await SelectAsync("registration-alg", algorithm);
 
         await ExpandAsync("registration-step-statement");
         if (chooseScopes != null)
@@ -259,6 +269,24 @@ public sealed class UdapEdPage(IPage page)
             await fillIn.First.ClickAsync();
             await Page.Locator("button[name='Input.Button'][value='login']").First.ClickAsync();
         }
+    }
+
+    /// <summary>
+    /// On the B2B page: builds a client_credentials token request for a registered client, signed with the loaded
+    /// certificate, sends it and returns the response text.
+    /// </summary>
+    public async Task<string> GetClientCredentialsTokenAsync(string clientId)
+    {
+        await NavigateAsync("udapBusinessToBusiness", "client-select");
+        await SelectAsync("client-select", clientId);
+
+        await ExpandAsync("b2b-step-cc-request");
+        await ByTestId("b2b-cc-build-token-request").ClickAsync();
+        // The signed client assertion is built by a server round trip; Get Access Token sends it.
+        // "client_assertion=ey" is the start of the generated JWT, not a static label.
+        await WaitForTextAsync("b2b-step-cc-request", "client_assertion=ey");
+
+        return await GetAccessTokenAsync();
     }
 
     /// <summary>Requests the token on the B2B page's final step and returns the response text; fails on a token error.</summary>

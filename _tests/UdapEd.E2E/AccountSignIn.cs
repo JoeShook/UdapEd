@@ -33,5 +33,35 @@ public static class AccountSignIn
         await page.GetByTestId("login-submit").ClickAsync();
     }
 
+    /// <summary>
+    /// Signs the browser in to the UdapEd under test: with the sign-in form of its accounts server, or, for a UdapEd
+    /// started by its own test host (<see cref="E2ESettings.SignInHeader"/>), by sending the header that names the
+    /// person with every request to that UdapEd and to nowhere else.
+    /// </summary>
+    public static async Task SignInToUdapEdUnderTestAsync(IPage page)
+    {
+        var udapEdUrl = E2ESettings.UdapEdUrl!;
+
+        if (E2ESettings.SignInHeader is { } header)
+        {
+            await page.Context.RouteAsync(url => IsAt(url, udapEdUrl), route => route.ContinueAsync(new RouteContinueOptions
+            {
+                Headers = new Dictionary<string, string>(route.Request.Headers) { [header.Key] = header.Value }
+            }));
+
+            return;
+        }
+
+        await SignInAsync(page, udapEdUrl, E2ESettings.CertificateIssuerEmail!, E2ESettings.CertificateIssuerPassword!);
+    }
+
+    /// <summary>False when there is neither an account nor a test host's header to sign in with.</summary>
+    public static bool CanSignInToUdapEdUnderTest =>
+        E2ESettings.SignInHeader != null || (E2ESettings.CertificateIssuerEmail != null && E2ESettings.CertificateIssuerPassword != null);
+
+    /// <summary>What a request made outside the page (not through the browser's own loading) needs to be the same person.</summary>
+    public static IEnumerable<KeyValuePair<string, string>> HeadersOutsideThePage =>
+        E2ESettings.SignInHeader is { } header ? [header] : [];
+
     public static bool IsAt(string url, string udapEdUrl) => url.StartsWith(udapEdUrl, StringComparison.OrdinalIgnoreCase);
 }
