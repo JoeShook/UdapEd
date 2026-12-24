@@ -30,6 +30,10 @@ public static class ServerFactory
         {
             builder.UseEnvironment("Development");
 
+            // Development would allow loopback and private addresses. The tests run as the public deployment
+            // does, with the outbound address guard on; a test that needs a server on this machine says so.
+            builder.UseSetting("Outbound:AllowPrivateAddresses", "false");
+
             if (connectionString != null)
             {
                 builder.UseSetting("ConnectionStrings:UdapEd", connectionString);

@@ -14,6 +14,7 @@ using Npgsql;
 using UdapEd.Server.Accounts;
 using UdapEd.Server.Admin;
 using UdapEd.Server.Certificates;
+using UdapEd.Server.Services.Outbound;
 
 namespace UdapEd.Server.Data;
 
@@ -53,7 +54,8 @@ public static class UdapEdDatabase
             AccountCertificateOptions.DefaultKeySecret);
         var development = builder.Environment.IsDevelopment();
 
-        builder.Services.AddHttpClient(nameof(SecretManagerKeyVault));
+        // Its token comes from the metadata service, a link-local address the outbound address guard refuses.
+        builder.Services.AddHttpClient(nameof(SecretManagerKeyVault)).CallsOperatorChosenAddress();
         builder.Services.AddSingleton(services =>
         {
             IPrivateKeyVault Vault(string? secret, string setting) => !string.IsNullOrWhiteSpace(secret)

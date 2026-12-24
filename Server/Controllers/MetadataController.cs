@@ -23,6 +23,7 @@ using Udap.Model;
 using Udap.Smart.Model;
 using Udap.Util.Extensions;
 using UdapEd.Server.Extensions;
+using UdapEd.Server.Services.Outbound;
 using UdapEd.Shared;
 using UdapEd.Shared.Extensions;
 using UdapEd.Shared.Model;
@@ -38,10 +39,12 @@ public class MetadataController : Controller
     private readonly ILogger<MetadataController> _logger;
     private readonly HttpClient _httpClient;
     private readonly UdapClientOptions _udapClientOptions;
+    private readonly PublicAddressGuard _outbound;
 
-    public MetadataController(IUdapClient udapClient, HttpClient httpClient, IOptionsMonitor<UdapClientOptions> udapClientOptions, ILogger<MetadataController> logger)
+    public MetadataController(IUdapClient udapClient, HttpClient httpClient, IOptionsMonitor<UdapClientOptions> udapClientOptions, PublicAddressGuard outbound, ILogger<MetadataController> logger)
     {
         _udapClient = udapClient;
+        _outbound = outbound;
         _httpClient = httpClient;
         _udapClientOptions = udapClientOptions.CurrentValue;
         _logger = logger;
@@ -108,7 +111,8 @@ public class MetadataController : Controller
     {
         try
         {
-            var client = new FhirClient(metadataUrl);
+            using var httpClient = new HttpClient(_outbound.Pipeline(new SocketsHttpHandler()));
+            var client = new FhirClient(metadataUrl, httpClient);
             var result = await client.CapabilityStatementAsync();
 
             if (result == null)
@@ -130,7 +134,7 @@ public class MetadataController : Controller
     {
         try
         {
-            using var httpClient = new HttpClient(OutboundTls.Pipeline(new HttpClientHandler()));
+            using var httpClient = new HttpClient(_outbound.Pipeline(new SocketsHttpHandler()));
             return Ok(await httpClient.GetFromJsonAsync<SmartMetadata>(metadataUrl, HttpContext.RequestAborted));
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or TaskCanceledException or NotSupportedException)

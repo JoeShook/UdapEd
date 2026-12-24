@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Net;
 using UdapEd.Server.Extensions;
+using UdapEd.Server.Services.Outbound;
 using UdapEd.Server.Services.Fhir;
 using UdapEd.Shared;
 using UdapEd.Shared.Extensions;
@@ -534,7 +535,10 @@ public class FhirBaseController<T> : ControllerBase
         {
             InnerHandler = new CustomDecompressionHandler(services.GetRequiredService<IFhirClientOptionsProvider>(), accessor)
             {
-                InnerHandler = new RequestCaptureHandler(accessor) { InnerHandler = OutboundTls.Pipeline(new HttpClientHandler()) }
+                InnerHandler = new RequestCaptureHandler(accessor)
+                {
+                    InnerHandler = services.GetRequiredService<PublicAddressGuard>().Pipeline(new SocketsHttpHandler())
+                }
             }
         });
     }

@@ -9,6 +9,7 @@
 
 using Microsoft.Extensions.Options;
 using UdapEd.Server.Admin;
+using UdapEd.Server.Services.Outbound;
 
 namespace UdapEd.Server.Sigyll;
 
@@ -100,7 +101,8 @@ public static class SigyllConnection
     public static void AddSigyllConnection(this WebApplicationBuilder builder)
     {
         builder.Services.Configure<SigyllConnectionOptions>(builder.Configuration.GetSection(SigyllConnectionOptions.Section));
-        builder.Services.AddHttpClient(SigyllClient.HttpClientName, http => http.Timeout = TimeSpan.FromSeconds(30));
+        builder.Services.AddHttpClient(SigyllClient.HttpClientName, http => http.Timeout = TimeSpan.FromSeconds(30))
+            .CallsOperatorChosenAddress();
         builder.Services.AddSingleton<ISigyllSigningKey, StoredSigyllSigningKey>();
         builder.Services.AddSingleton<StoredSigyllSettings>();
         builder.Services.AddSingleton<ISigyllSettings>(services => services.GetRequiredService<StoredSigyllSettings>());

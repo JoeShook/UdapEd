@@ -15,6 +15,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using UdapEd.Server.Accounts;
 using UdapEd.Server.Extensions;
+using UdapEd.Server.Services.Outbound;
 using UdapEd.Shared;
 using UdapEd.Shared.Extensions;
 using UdapEd.Shared.Services;
@@ -169,6 +170,10 @@ public class InfrastructureController : Controller
             }
 
             return Ok(encodedCertificate);
+        }
+        catch (HttpRequestException ex) when (OutboundAddressRefusedException.In(ex) is { } refused)
+        {
+            return BadRequest(refused.Message);
         }
         catch (Exception ex)
         {

@@ -23,6 +23,7 @@ using Udap.Model.Access;
 using Udap.Model.UdapAuthenticationExtensions;
 using Udap.Util.Extensions;
 using UdapEd.Server.Extensions;
+using UdapEd.Server.Services.Outbound;
 using UdapEd.Shared;
 using UdapEd.Shared.Extensions;
 using UdapEd.Shared.Mappers;
@@ -38,15 +39,18 @@ public class AccessController : Controller
     private readonly HttpClient _httpClient;
     private readonly IUdapClient _udapClient;
     private readonly ILogger<RegisterController> _logger;
+    private readonly PublicAddressGuard _outbound;
 
     public AccessController(
         HttpClient httpClient,
         IUdapClient udapClient,
         IHttpContextAccessor httpContextAccessor,
+        PublicAddressGuard outbound,
         ILogger<RegisterController> logger)
     {
         _httpClient = httpClient;
         _udapClient = udapClient;
+        _outbound = outbound;
         _logger = logger;
     }
 
@@ -57,7 +61,7 @@ public class AccessController : Controller
         CancellationToken token)
     {
         // Cookies are carried by hand between the hops of the redirect chain, so the handler keeps none.
-        var httpClient = new HttpClient(OutboundTls.Pipeline(new HttpClientHandler() { AllowAutoRedirect = false, UseCookies = false }));
+        var httpClient = new HttpClient(_outbound.Pipeline(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }));
         var authorizeUrl = Base64UrlEncoder.Decode(authorizeQuery);
 
         var response = await httpClient
@@ -266,7 +270,7 @@ public class AccessController : Controller
             ExpiresAt = DateTime.UtcNow.AddSeconds(tokenResponse.ExpiresIn),
             Scope = tokenResponse.Raw,
             TokenType = tokenResponse.TokenType,
-            Headers = JsonSerializer.Serialize(
+            Headers = tokenResponse.HttpResponse == null ? null : JsonSerializer.Serialize(
                 tokenResponse.HttpResponse.Headers,
                 new JsonSerializerOptions{WriteIndented = true})
         };
@@ -318,7 +322,7 @@ public class AccessController : Controller
             ExpiresAt = DateTime.UtcNow.AddSeconds(tokenResponse.ExpiresIn),
             Scope = tokenResponse.Raw,
             TokenType = tokenResponse.TokenType,
-            Headers = JsonSerializer.Serialize(
+            Headers = tokenResponse.HttpResponse == null ? null : JsonSerializer.Serialize(
                 tokenResponse.HttpResponse.Headers,
                 new JsonSerializerOptions{WriteIndented = true})
         };

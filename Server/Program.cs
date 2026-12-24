@@ -28,6 +28,7 @@ using UdapEd.Server.Data;
 using UdapEd.Server.Extensions;
 using UdapEd.Server.Rest;
 using UdapEd.Server.Services.Authentication;
+using UdapEd.Server.Services.Outbound;
 using UdapEd.Server.Sigyll;
 using UdapEd.Server.Services.Fhir;
 using UdapEd.Shared.Services;
@@ -75,18 +76,20 @@ builder.Services.AddSingleton<UdapEd.Server.Services.IdentityProviderClientCerti
 builder.Services.AddSingleton<UdapEd.Server.Services.IdentityProviderClientIssuer>();
 
 // Outbound TLS ("Tls" settings): TLS 1.3 only, or hybrid post-quantum key exchange only. Verify stops startup when
-// hybrid PQC is required but this runtime can't enforce it. Handlers created by hand go through OutboundTls.Apply too.
+// hybrid PQC is required but this runtime can't enforce it.
 OutboundTls.Configure(builder.Configuration.GetSection("Tls").Get<OutboundTlsOptions>() ?? new OutboundTlsOptions());
 Console.WriteLine(OutboundTls.Verify());
-builder.Services.ConfigureHttpClientDefaults(http =>
-    http.ConfigurePrimaryHttpMessageHandler((handler, _) => OutboundTls.Apply(handler)));
+// Every client from IHttpClientFactory gets those TLS settings and the outbound address guard ("Outbound" settings):
+// away from a developer's machine UdapEd does not connect to loopback, private or link-local addresses, whatever
+// address a visitor gives it. Handlers created by hand get both from PublicAddressGuard.Pipeline.
+var allowPrivateAddresses = builder.AddOutboundAddressGuard();
 // The Settings page's "Require hybrid post-quantum TLS" switch: every client gets the per-session switch handler, and
 // the forwarder process starts wherever OpenSSL has ML-KEM.
 builder.Services.AddSingleton<IHttpMessageHandlerBuilderFilter, HybridPqcHandlerFilter>();
 var hybridSwitchProblem = OutboundTls.SessionSwitchProblem();
 if (!OutboundTls.Options.RequireHybridPqc && hybridSwitchProblem == null)
 {
-    HybridPqcForwarder.Start(OutboundTls.Options.HybridPqcConfig);
+    HybridPqcForwarder.Start(OutboundTls.Options.HybridPqcConfig, allowPrivateAddresses);
 }
 else if (hybridSwitchProblem != null)
 {
@@ -107,6 +110,7 @@ builder.Services.AddSession(options =>
 builder.Services.AddControllersWithViews(options =>
 {
     // options.Filters.Add(new UserPreferenceFilter());
+    options.Filters.Add(new OutboundRefusalFilter());
 })
 .AddJsonOptions(options =>
 {
@@ -173,7 +177,7 @@ builder.Services.AddSingleton<CustomDecompressionHandler>(sp =>
     var handler = new CustomDecompressionHandler(
         sp.GetRequiredService<IFhirClientOptionsProvider>(),
         sp.GetRequiredService<IHttpContextAccessor>());
-    handler.InnerHandler = OutboundTls.Pipeline(new HttpClientHandler());
+    handler.InnerHandler = sp.GetRequiredService<PublicAddressGuard>().Pipeline(new SocketsHttpHandler());
     return handler;
 });
 
@@ -231,7 +235,6 @@ builder.Services.AddHttpClient<IServiceExchange, ServiceExchange>();
 builder.Services.AddTransient<FhirMTlsClientWithUrlProvider>(sp =>
 {
     var baeUrlProvider = sp.GetRequiredService<IBaseUrlProvider>();
-    var httpClientHandler = OutboundTls.Apply(new HttpClientHandler());
     var certificateProvider = sp.GetRequiredService<IClientCertificateProvider>();
     var certificate = certificateProvider.GetClientCertificate();
     var anchorCertificate = certificateProvider.GetAnchorCertificates();
@@ -240,21 +243,14 @@ builder.Services.AddTransient<FhirMTlsClientWithUrlProvider>(sp =>
     if (certificate != null)
     {
         Log.Logger.Information($"mTLS Client: {certificate.Thumbprint}");
-        httpClientHandler.ClientCertificates.Add(certificate);
     }
 
-    if (anchorCertificate != null)
-    {
-        // httpClientHandler.CheckCertificateRevocationList = true;
-        // httpClientHandler.SslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13;
-        var logger = sp.GetRequiredService<ILogger<Program>>();
-        httpClientHandler.ServerCertificateCustomValidationCallback =
-            HttpClientHandlerExtension.CreateCustomRootValidator(anchorCertificate, logger);
-    }
+    // A SocketsHttpHandler, so the outbound address guard can vet the address it connects to.
+    var httpClientHandler = MutualTlsHandler.Create(certificate, anchorCertificate, sp.GetRequiredService<ILogger<Program>>());
     
     var fhirMTlsProvider = new FhirMTlsClientWithUrlProvider(
         baeUrlProvider, 
-        new HttpClient(OutboundTls.Pipeline(httpClientHandler)),
+        new HttpClient(sp.GetRequiredService<PublicAddressGuard>().Pipeline(httpClientHandler)),
         new FhirClientSettings(){PreferredFormat = ResourceFormat.Json});
 
     return fhirMTlsProvider;
@@ -271,6 +267,8 @@ var settings = new FhirClientSettings
 };
 
 
+// The terminology server is the operator's choice (FHIR_TERMINOLOGY_ROOT_URL), never a visitor's: its own handler,
+// without the outbound address guard.
 builder.Services.AddHttpClient("FhirTerminologyClient")
     .ConfigurePrimaryHttpMessageHandler(() => OutboundTls.Apply(new HttpClientHandler()
     {
