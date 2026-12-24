@@ -40,8 +40,8 @@
             <div class="d-flex align-end flex-wrap gap-4">
                 @* The width is on a wrapper: on the picker itself it would squeeze the calendar that opens under it. *@
                 <div style="width: 260px; max-width: 100%;">
-                <MudDatePicker @bind-Date="_expires" Label="Expires" Clearable="true" MinDate="DateTime.Today.AddDays(1)" MaxDate="DateTime.Today.AddDays(364)"
-                               HelperText="At most one year. Empty: one year from today."
+                <MudDatePicker @bind-Date="_expires" Label="Expires" AutoClose="true" MinDate="DateTime.Today.AddDays(1)" MaxDate="DateTime.Today.AddDays(364)"
+                               HelperText="The last day the key works. At most one year from today."
                                Disabled="@(_busy || !_available || Waiting != null)" data-testid="admin-key-expires" />
                 </div>
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Create" Disabled="@(_busy || !_available || Waiting != null)"
@@ -153,7 +153,7 @@
     private bool _available;
     private string? _problem;
     private bool _busy;
-    private DateTime? _expires;
+    private DateTime? _expires = DateTime.Today.AddDays(364);
     private string _format = "jwk";
 
     private ApiClientKey? Waiting => _keys.FirstOrDefault(k => k.State == "new");
@@ -189,7 +189,6 @@
         // The chosen day counts in full: the key expires at the end of it, in the administrator's own time.
         DateTimeOffset? expires = _expires is { } day ? new DateTimeOffset(DateTime.SpecifyKind(day.Date.AddDays(1), DateTimeKind.Local)) : null;
         await Do(() => AdminService.CreateKeyAsync(Purpose, expires), $"A new key pair was made. Register its public key {Where}.");
-        _expires = null;
     }
 
     /// <summary>The public key in the form chosen: one JWK, a set holding it, or a certificate as a PEM block.</summary>
