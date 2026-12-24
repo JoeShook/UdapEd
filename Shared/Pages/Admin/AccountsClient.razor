@@ -9,3 +9,7 @@
                 ConfirmStep="When the accounts server has it, confirm."
                 WhileWaiting="Sign-in keeps working in between. While a new key waits here, UdapEd tries it first, then the key in use, then no key at all, and takes the first the accounts server accepts. You stay signed in while you do this."
                 Footer="If people cannot sign in after a change: on the accounts server set the UdapEd app back to &quot;Public&quot;. UdapEd then signs in without a key, and you can start again here." />
+
+<MudContainer MaxWidth="MaxWidth.Large" class="mb-4">
+    <SignInProviderVerify />
+</MudContainer>

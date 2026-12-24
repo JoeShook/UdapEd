@@ -72,6 +72,21 @@ public class AdminController(IOptions<AccountOptions> options) : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Asks the sign-in provider whether it answers and whether it accepts UdapEd's keys. Nobody is signed
+    /// in by it. The return address sent is this UdapEd's own, as the request reached it.
+    /// </summary>
+    [HttpPost("sign-in-provider/verify")]
+    public async Task<ActionResult<SignInProviderCheck>> VerifySignInProvider(CancellationToken token)
+    {
+        if (KeysFor(ApiClientKeyService.Accounts) == null || HttpContext.RequestServices.GetService<SignInProviderVerifier>() is not { } verifier)
+        {
+            return NotFound();
+        }
+
+        return await verifier.VerifyAsync($"{Request.Scheme}://{Request.Host}{Request.PathBase}/signin-oidc", token);
+    }
+
     [HttpPost("{purpose}-keys/{keyId}/confirm")]
     public async Task<IActionResult> Confirm(string purpose, string keyId, CancellationToken token)
     {

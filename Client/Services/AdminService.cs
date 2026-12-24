@@ -40,6 +40,13 @@ public class AdminService(HttpClient http) : IAdminService
         await Check(response);
     }
 
+    public async Task<SignInProviderCheck> VerifySignInProviderAsync()
+    {
+        using var response = await http.PostAsync("api/admin/sign-in-provider/verify", null);
+        await Check(response);
+        return (await response.Content.ReadFromJsonAsync<SignInProviderCheck>())!;
+    }
+
     private static async Task Check(HttpResponseMessage response)
     {
         if (!response.IsSuccessStatusCode)
