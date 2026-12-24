@@ -41,7 +41,7 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, PrivateKeyVau
     /// <summary>Every kind of key there is.</summary>
     public static readonly IReadOnlyList<string> Purposes = [Sigyll, Accounts];
 
-    /// <summary>How long a key lasts when whoever makes it picks no date.</summary>
+    /// <summary>How long a key lasts when whoever makes it picks no date. It is also the longest a key may last.</summary>
     public static readonly TimeSpan DefaultLifetime = TimeSpan.FromDays(365);
 
     private const string Columns = "key_id, algorithm, public_jwk::text, state, created_at, created_by, confirmed_at, retired_at, expires_at, certificate_pem";
@@ -155,7 +155,7 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, PrivateKeyVau
 
     /// <summary>
     /// Makes a key pair. Refused while another new key is still waiting to be confirmed or discarded, and when
-    /// the date it expires is not in the future. With no date it lasts <see cref="DefaultLifetime"/>.
+    /// the date it expires is not in the future or is more than <see cref="DefaultLifetime"/> away. With no date it lasts that long.
     /// </summary>
     public async Task<ApiClientKey> CreateAsync(string purpose, string createdBy, CancellationToken token = default, DateTimeOffset? expiresAt = null)
     {
@@ -166,6 +166,11 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, PrivateKeyVau
         if (expires <= createdAt)
         {
             throw new ArgumentException("The date the key expires must be in the future.", nameof(expiresAt));
+        }
+
+        if (expires > createdAt + DefaultLifetime)
+        {
+            throw new ArgumentException($"A key lasts at most {DefaultLifetime.Days} days. Choose an earlier date.", nameof(expiresAt));
         }
 
         if ((await ListAsync(purpose, token)).Any(k => k.State == "new"))

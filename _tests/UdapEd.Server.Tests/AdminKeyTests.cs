@@ -166,6 +166,10 @@ public class AdminKeyTests(DatabaseFixture fixture) : IAsyncLifetime
 
         (await admin.PostAsync($"{Url}?expires={Uri.EscapeDataString(DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O"))}", null))
             .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        // Nor more than a year away: a service that holds keys to a year would refuse it.
+        (await admin.PostAsync($"{Url}?expires={Uri.EscapeDataString(DateTimeOffset.UtcNow.AddDays(366).ToString("O"))}", null))
+            .StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         _vault.Stored.ShouldBeEmpty();
 
         var response = await admin.PostAsync($"{Url}?expires={Uri.EscapeDataString(expires.ToString("O"))}", null);
