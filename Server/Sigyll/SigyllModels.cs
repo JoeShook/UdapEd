@@ -37,6 +37,12 @@ public class SigyllProfile
 
     /// <summary>The keys Sigyll will make (RSA-2048, ECDSA-P384, ML-DSA-65 and so on); empty when it makes none.</summary>
     public List<string> KeyAlgorithms { get; set; } = [];
+
+    /// <summary>
+    /// What every URI name UdapEd asks for must start with, as Sigyll's staff set it for UdapEd: http or https
+    /// addresses that end in a slash, the same list in every profile. Empty when names are not limited.
+    /// </summary>
+    public List<string> UriPrefixes { get; set; } = [];
 }
 
 /// <summary>

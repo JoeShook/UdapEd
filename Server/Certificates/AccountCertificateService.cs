@@ -60,7 +60,8 @@ public sealed class AccountCertificateService(
     /// What the person can ask for: the profiles Sigyll granted this UdapEd that take a URI name. When Sigyll
     /// cannot be asked, the offer says why and holds no profiles; it does not throw.
     /// </summary>
-    public async Task<MyCertificateOffer> OfferAsync(CancellationToken token = default)
+    /// <param name="requestOrigin">Scheme and host the person's browser reached this UdapEd at.</param>
+    public async Task<MyCertificateOffer> OfferAsync(string requestOrigin, CancellationToken token = default)
     {
         var offer = new MyCertificateOffer { Available = true, MaxPerAccount = Options.MaxPerAccount };
 
@@ -72,8 +73,15 @@ public sealed class AccountCertificateService(
 
         try
         {
-            offer.Profiles = [.. (await sigyll.GetProfilesAsync(token)).Where(TakesUriName).Select(Offered)];
+            var granted = (await sigyll.GetProfilesAsync(token)).Where(TakesUriName).ToList();
+            offer.Profiles = [.. granted.Select(Offered)];
             offer.Connected = true;
+
+            if (granted.Count > 0)
+            {
+                // Sigyll gives the same prefixes with every profile: they are set for UdapEd, not for a profile.
+                offer.NamesFrom = names.Describe(requestOrigin, granted[0].UriPrefixes);
+            }
         }
         catch (SigyllException ex)
         {
@@ -156,7 +164,7 @@ public sealed class AccountCertificateService(
 
         var profile = await ProfileAsync(request, token);
         var id = Guid.NewGuid();
-        var subjectAltName = names.Build(new SubjectAltNameContext(id, requestOrigin, owner.Issuer, owner.Subject, profile.TrustDomain));
+        var subjectAltName = names.Build(new SubjectAltNameContext(id, requestOrigin, owner.Issuer, owner.Subject, profile.TrustDomain, profile.UriPrefixes));
         var algorithm = CertificateKeys.Choose(profile.KeyAlgorithms);
 
         using var key = CertificateKeys.Create(algorithm);
@@ -437,9 +445,10 @@ public sealed class AccountCertificateService(
     {
         if (failure.Status == 429)
         {
-            return failure.RetryAfter is { } wait && wait > TimeSpan.Zero
-                ? $"Sigyll is not taking more requests from UdapEd for now. Try again in {Wait(wait)}."
-                : "Sigyll is not taking more requests from UdapEd for now. Try again later.";
+            // Which limit was reached is in Sigyll's own words; when to try again is worked out from its answer.
+            var again = failure.RetryAfter is { } wait && wait > TimeSpan.Zero ? $"Try again in {Wait(wait)}." : "Try again later.";
+
+            return $"Sigyll is not taking more requests from UdapEd for now. {again} Sigyll said: {failure.Message}";
         }
 
         // No answer at all: the message already says where Sigyll was looked for and what went wrong.

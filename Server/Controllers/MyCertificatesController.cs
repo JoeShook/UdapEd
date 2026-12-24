@@ -23,6 +23,9 @@ namespace UdapEd.Server.Controllers;
 [ResponseCache(NoStore = true)]
 public class MyCertificatesController(ILogger<MyCertificatesController> logger) : ControllerBase
 {
+    /// <summary>Scheme and host the person's browser reached this UdapEd at.</summary>
+    private string Origin => $"{Request.Scheme}://{Request.Host}";
+
     /// <summary>The kinds of certificate that can be asked for, or one sentence about why none can.</summary>
     [HttpGet("profiles")]
     public async Task<ActionResult<MyCertificateOffer>> Profiles(CancellationToken token)
@@ -32,7 +35,7 @@ public class MyCertificatesController(ILogger<MyCertificatesController> logger) 
             return refusal;
         }
 
-        return await certificates.OfferAsync(token);
+        return await certificates.OfferAsync(Origin, token);
     }
 
     [HttpGet]
@@ -64,7 +67,7 @@ public class MyCertificatesController(ILogger<MyCertificatesController> logger) 
 
         try
         {
-            return await certificates.OrderAsync(owner, request, $"{Request.Scheme}://{Request.Host}", token);
+            return await certificates.OrderAsync(owner, request, Origin, token);
         }
         catch (AccountCertificateException ex)
         {

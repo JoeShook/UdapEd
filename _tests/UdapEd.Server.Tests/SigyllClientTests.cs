@@ -112,9 +112,14 @@ public class SigyllClientTests : IDisposable
         profile.MaxValidityDays.ShouldBe(365);
         profile.ServerMadeKey.ShouldBeTrue();
         profile.KeyAlgorithms.ShouldContain("ECDSA-P384");
+        profile.UriPrefixes.ShouldBeEmpty();
         _sigyll.Refusals.ShouldBeEmpty();
         _sigyll.TokenRequests.ShouldBe(1);
         _sigyll.ApiCalls.ShouldBe(1);
+
+        // What the app's names must start with comes with every profile once Sigyll's staff set it.
+        _sigyll.UriPrefixes.Add("https://udaped.example/client/");
+        (await client.GetProfilesAsync()).ShouldHaveSingleItem().UriPrefixes.ShouldBe(["https://udaped.example/client/"]);
     }
 
     [Fact]
@@ -319,6 +324,42 @@ public class SigyllClientTests : IDisposable
     }
 
     [Fact]
+    public async Task ANameOutsideTheAppsPrefixesIsRefusedWithSigyllsDetail()
+    {
+        using var client = Client();
+        _sigyll.UriPrefixes.Add("https://udaped.example/client/");
+
+        SigyllCertificateOrder Order(params SigyllSubjectAltName[] names) => new SigyllCertificateOrder
+        {
+            TrustDomain = "udap://test-community",
+            Profile = "UDAP client",
+            SubjectAltNames = [.. names],
+            KeyAlgorithm = "ECDSA-P384",
+            P12Password = "for-the-test-only"
+        };
+
+        var failure = await Should.ThrowAsync<SigyllException>(() =>
+            client.OrderCertificateAsync(Order(new SigyllSubjectAltName("uri", "https://udaped.example/client/abc"), new SigyllSubjectAltName("uri", "https://other.example/x"))));
+
+        failure.Status.ShouldBe(403);
+        failure.Error.ShouldBe("name-not-allowed");
+        failure.Message.ShouldBe("The client may not ask for that name. This app may ask only for uri names that start with " +
+            "https://udaped.example/client/. Not allowed: uri 'https://other.example/x'.");
+
+        // The prefix alone, a different case, and a name of another kind are all outside it.
+        foreach (var name in new SigyllSubjectAltName[]
+                 {
+                     new("uri", "https://udaped.example/client/"), new("uri", "https://UDAPED.example/client/abc"), new("dns", "udaped.example")
+                 })
+        {
+            (await Should.ThrowAsync<SigyllException>(() => client.OrderCertificateAsync(Order(name)))).Error.ShouldBe("name-not-allowed");
+        }
+
+        (await client.ListCertificatesAsync()).Certificates.ShouldBeEmpty();
+        (await client.OrderCertificateAsync(Order(new SigyllSubjectAltName("uri", "https://udaped.example/client/abc")))).Status.ShouldBe("issued");
+    }
+
+    [Fact]
     public async Task ARateLimitSaysHowLongToWait()
     {
         using var client = Client();
@@ -473,7 +514,11 @@ public class SigyllClientTests : IDisposable
         revoked.Status.ShouldBe("revoked");
         revoked.RevocationReason.ShouldBe("keyCompromise");
         revoked.RevokedAt.ShouldNotBeNull();
+        _sigyll.LastRevokeContentType.ShouldNotBeNull().ShouldStartWith("application/json");
+
+        // Without a reason there is no body, and so no Content-Type: Sigyll reads an empty body announced as JSON as a mistake.
         (await client.RevokeCertificateAsync(issued.SerialNumber!)).Status.ShouldBe("revoked");
+        _sigyll.LastRevokeContentType.ShouldBeNull();
 
         var missing = await Should.ThrowAsync<SigyllException>(() => client.GetCertificateAsync("00FF"));
         missing.Status.ShouldBe(404);
