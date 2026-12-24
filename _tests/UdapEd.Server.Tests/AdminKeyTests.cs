@@ -10,6 +10,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -106,7 +108,7 @@ public class AdminKeyTests(DatabaseFixture fixture) : IAsyncLifetime
         body.ShouldNotContain("memory/");
 
         using var jwk = JsonDocument.Parse(key.PublicJwk);
-        jwk.RootElement.EnumerateObject().Select(p => p.Name).ShouldBe(["kty", "crv", "x", "y", "kid", "alg", "use"], ignoreOrder: true);
+        jwk.RootElement.EnumerateObject().Select(p => p.Name).ShouldBe(["kty", "crv", "x", "y", "kid", "alg", "use", "iat", "exp"], ignoreOrder: true);
         jwk.RootElement.GetProperty("kid").GetString().ShouldBe(key.KeyId);
 
         // The public key shown is the public half of the private key in the vault.
@@ -120,16 +122,31 @@ public class AdminKeyTests(DatabaseFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TheSamePublicKeyComesAsAPemBlockToo()
+    public async Task ThePemIsACertificateTheKeySignedItselfThatEndsWhenTheKeyExpires()
     {
         using var admin = Admin();
-        var key = (await (await admin.PostAsync(Url, null)).Content.ReadFromJsonAsync<ApiClientKey>())!;
+        var expires = DateTimeOffset.UtcNow.AddDays(30);
+        var key = (await (await admin.PostAsync($"{Url}?expires={Uri.EscapeDataString(expires.ToString("O"))}", null)).Content.ReadFromJsonAsync<ApiClientKey>())!;
 
-        key.PublicPem.ShouldStartWith("-----BEGIN PUBLIC KEY-----");
-        key.ExpiresAt.ShouldBeNull();
+        key.PublicPem.ShouldStartWith("-----BEGIN CERTIFICATE-----");
 
-        using var fromPem = ECDsa.Create();
-        fromPem.ImportFromPem(key.PublicPem);
+        using var certificate = X509Certificate2.CreateFromPem(key.PublicPem);
+        new DateTimeOffset(certificate.NotAfter.ToUniversalTime()).ShouldBe(key.ExpiresAt!.Value);
+        (new DateTimeOffset(certificate.NotAfter.ToUniversalTime()) - expires).Duration().ShouldBeLessThan(TimeSpan.FromSeconds(1));
+        new DateTimeOffset(certificate.NotBefore.ToUniversalTime()).ShouldBe(key.CreatedAt);
+        certificate.Subject.ShouldBe(certificate.Issuer);
+        certificate.Subject.ShouldContain(key.KeyId);
+        certificate.Extensions.OfType<X509BasicConstraintsExtension>().Single().CertificateAuthority.ShouldBeFalse();
+
+        using var fromPem = certificate.GetECDsaPublicKey()!;
+
+        // Signed by the key it holds: whoever made it held the private key. It chains to itself and to nothing else.
+        using var chain = new X509Chain();
+        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        chain.ChainPolicy.CustomTrustStore.Add(certificate);
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        chain.Build(certificate).ShouldBeTrue();
+
         using var jwk = JsonDocument.Parse(key.PublicJwk);
         WebEncoders.Base64UrlEncode(fromPem.ExportParameters(false).Q.X!).ShouldBe(jwk.RootElement.GetProperty("x").GetString());
         WebEncoders.Base64UrlEncode(fromPem.ExportParameters(false).Q.Y!).ShouldBe(jwk.RootElement.GetProperty("y").GetString());
@@ -162,6 +179,51 @@ public class AdminKeyTests(DatabaseFixture fixture) : IAsyncLifetime
         var current = (await admin.GetFromJsonAsync<ApiClientKeys>(Url))!.Keys.Single();
         current.State.ShouldBe("current");
         current.ExpiresAt.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task TheJwkCarriesWhenTheKeyWasMadeAndWhenItExpires()
+    {
+        using var admin = Admin();
+        var expires = DateTimeOffset.UtcNow.AddDays(30);
+        var key = (await (await admin.PostAsync($"{Url}?expires={Uri.EscapeDataString(expires.ToString("O"))}", null)).Content.ReadFromJsonAsync<ApiClientKey>())!;
+
+        using var jwk = JsonDocument.Parse(key.PublicJwk);
+        jwk.RootElement.GetProperty("exp").GetInt64().ShouldBe(expires.ToUnixTimeSeconds());
+        jwk.RootElement.GetProperty("iat").GetInt64().ShouldBe(key.CreatedAt.ToUnixTimeSeconds());
+
+        // The key id is still the thumbprint of the key alone (RFC 7638): the dates are not part of it.
+        var x = jwk.RootElement.GetProperty("x").GetString();
+        var y = jwk.RootElement.GetProperty("y").GetString();
+        key.KeyId.ShouldBe(WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.UTF8.GetBytes($$"""{"crv":"P-384","kty":"EC","x":"{{x}}","y":"{{y}}"}"""))));
+    }
+
+    [Fact]
+    public async Task AKeyMadeWithNoDateExpiresInAYear()
+    {
+        using var admin = Admin();
+        var key = (await (await admin.PostAsync(Url, null)).Content.ReadFromJsonAsync<ApiClientKey>())!;
+
+        key.ExpiresAt.ShouldBe(key.CreatedAt + ApiClientKeyService.DefaultLifetime);
+        using var certificate = X509Certificate2.CreateFromPem(key.PublicPem);
+        new DateTimeOffset(certificate.NotAfter.ToUniversalTime()).ShouldBe(key.ExpiresAt!.Value);
+    }
+
+    [Fact]
+    public async Task AKeyMadeBeforeCertificatesShowsItsBarePublicKeyAndStillCarriesItsDateInTheJwk()
+    {
+        using var admin = Admin();
+        var made = (await (await admin.PostAsync(Url, null)).Content.ReadFromJsonAsync<ApiClientKey>())!;
+
+        await using (var command = NpgsqlDataSource.Create(fixture.OwnerConnectionString).CreateCommand("UPDATE udaped.api_client_key SET certificate_pem = NULL"))
+        {
+            await command.ExecuteNonQueryAsync();
+        }
+
+        var key = (await admin.GetFromJsonAsync<ApiClientKeys>(Url))!.Keys.Single();
+        key.PublicPem.ShouldStartWith("-----BEGIN PUBLIC KEY-----");
+        using var jwk = JsonDocument.Parse(key.PublicJwk);
+        jwk.RootElement.GetProperty("exp").GetInt64().ShouldBe(made.ExpiresAt!.Value.ToUnixTimeSeconds());
     }
 
     [Fact]
@@ -238,7 +300,7 @@ public class AdminKeyTests(DatabaseFixture fixture) : IAsyncLifetime
         _vault.Stored.ShouldBeEmpty();
 
         using var jwk = JsonDocument.Parse(key.PublicJwk);
-        jwk.RootElement.EnumerateObject().Select(p => p.Name).ShouldBe(["kty", "crv", "x", "y", "kid", "alg", "use"], ignoreOrder: true);
+        jwk.RootElement.EnumerateObject().Select(p => p.Name).ShouldBe(["kty", "crv", "x", "y", "kid", "alg", "use", "iat", "exp"], ignoreOrder: true);
         using var stored = ECDsa.Create();
         stored.ImportFromPem(_accountsVault.Stored.Values.Single());
         WebEncoders.Base64UrlEncode(stored.ExportParameters(false).Q.X!).ShouldBe(jwk.RootElement.GetProperty("x").GetString());

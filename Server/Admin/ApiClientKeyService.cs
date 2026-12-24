@@ -8,7 +8,9 @@
 #endregion
 
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.WebUtilities;
 using Npgsql;
 using NpgsqlTypes;
@@ -23,6 +25,8 @@ namespace UdapEd.Server.Admin;
 /// for its kind and the public half to the database.
 /// A new key waits until an administrator confirms it is registered at the other service. Then it becomes the
 /// one in use, and the one before it is retired and disabled in the vault.
+/// Every key has a date it expires, and the date travels with the public half so the other service can refuse
+/// the key after it: as <c>exp</c> in the JWK, and as the end date of the self-signed certificate in the PEM.
 /// </summary>
 public sealed class ApiClientKeyService(UdapEdDataSource database, PrivateKeyVaults vaults, ILogger<ApiClientKeyService> logger)
 {
@@ -37,7 +41,10 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, PrivateKeyVau
     /// <summary>Every kind of key there is.</summary>
     public static readonly IReadOnlyList<string> Purposes = [Sigyll, Accounts];
 
-    private const string Columns = "key_id, algorithm, public_jwk::text, state, created_at, created_by, confirmed_at, retired_at, expires_at";
+    /// <summary>How long a key lasts when whoever makes it picks no date.</summary>
+    public static readonly TimeSpan DefaultLifetime = TimeSpan.FromDays(365);
+
+    private const string Columns = "key_id, algorithm, public_jwk::text, state, created_at, created_by, confirmed_at, retired_at, expires_at, certificate_pem";
 
     /// <summary>Null when a key of this kind can be kept; otherwise why not.</summary>
     public string? ProblemFor(string purpose) => vaults.For(purpose).Problem;
@@ -52,18 +59,23 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, PrivateKeyVau
 
         while (await reader.ReadAsync(token))
         {
+            var jwk = reader.GetString(2);
+            var createdAt = reader.GetFieldValue<DateTimeOffset>(4);
+            DateTimeOffset? expiresAt = reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8);
+
             keys.Add(new ApiClientKey
             {
                 KeyId = reader.GetString(0),
                 Algorithm = reader.GetString(1),
-                PublicJwk = reader.GetString(2),
-                PublicPem = PemOf(reader.GetString(2)),
+                PublicJwk = WithDates(jwk, createdAt, expiresAt),
+                // A key made before certificates has only the bare public key to show.
+                PublicPem = reader.IsDBNull(9) ? PemOf(jwk) : reader.GetString(9),
                 State = reader.GetString(3),
-                CreatedAt = reader.GetFieldValue<DateTimeOffset>(4),
+                CreatedAt = createdAt,
                 CreatedBy = reader.GetString(5),
                 ConfirmedAt = reader.IsDBNull(6) ? null : reader.GetFieldValue<DateTimeOffset>(6),
                 RetiredAt = reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7),
-                ExpiresAt = reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8)
+                ExpiresAt = expiresAt
             });
         }
 
@@ -78,6 +90,43 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, PrivateKeyVau
         command.Parameters.AddWithValue(purpose);
 
         return (bool)(await command.ExecuteScalarAsync(token))!;
+    }
+
+    /// <summary>
+    /// The JWK with the dates the key is good between: <c>iat</c> and <c>exp</c>, in seconds, as registered for a
+    /// JWK by OpenID Federation 1.0 section 8.7.2. The stored JWK is the key alone, so its thumbprint stays its id.
+    /// </summary>
+    private static string WithDates(string jwk, DateTimeOffset createdAt, DateTimeOffset? expiresAt)
+    {
+        if (JsonNode.Parse(jwk) is not JsonObject key)
+        {
+            return jwk;
+        }
+
+        key["iat"] = createdAt.ToUnixTimeSeconds();
+
+        if (expiresAt is { } expires)
+        {
+            key["exp"] = expires.ToUnixTimeSeconds();
+        }
+
+        return key.ToJsonString();
+    }
+
+    /// <summary>
+    /// The public key in a certificate the key signs itself, valid from now to the date the key expires. It names
+    /// no authority and vouches for nothing: it is there to carry the date, and to show the maker holds the key.
+    /// </summary>
+    private static string CertificateOf(ECDsa key, string purpose, string keyId, DateTimeOffset createdAt, DateTimeOffset expiresAt)
+    {
+        var request = new CertificateRequest($"CN=UdapEd {purpose} client key {keyId}", key, HashAlgorithmName.SHA384);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+
+        using var certificate = request.CreateSelfSigned(createdAt, expiresAt);
+
+        return certificate.ExportCertificatePem();
     }
 
     /// <summary>The public key of a P-384 JWK as a PEM block. Empty when the JWK is not one.</summary>
@@ -106,11 +155,15 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, PrivateKeyVau
 
     /// <summary>
     /// Makes a key pair. Refused while another new key is still waiting to be confirmed or discarded, and when
-    /// the date it is to be replaced by is not in the future.
+    /// the date it expires is not in the future. With no date it lasts <see cref="DefaultLifetime"/>.
     /// </summary>
     public async Task<ApiClientKey> CreateAsync(string purpose, string createdBy, CancellationToken token = default, DateTimeOffset? expiresAt = null)
     {
-        if (expiresAt <= DateTimeOffset.UtcNow)
+        // Whole seconds: the certificate and the JWK both carry the date to the second.
+        var createdAt = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        var expires = expiresAt is { } chosen ? DateTimeOffset.FromUnixTimeSeconds(chosen.ToUnixTimeSeconds()) : createdAt + DefaultLifetime;
+
+        if (expires <= createdAt)
         {
             throw new ArgumentException("The date the key expires must be in the future.", nameof(expiresAt));
         }
@@ -133,20 +186,23 @@ public sealed class ApiClientKeyService(UdapEdDataSource database, PrivateKeyVau
             ["kty"] = "EC", ["crv"] = "P-384", ["x"] = x, ["y"] = y, ["kid"] = keyId, ["alg"] = Algorithm, ["use"] = "sig"
         });
 
+        var certificate = CertificateOf(key, purpose, keyId, createdAt, expires);
         var vault = vaults.For(purpose);
         var reference = await vault.StoreAsync(key.ExportPkcs8PrivateKeyPem(), token);
 
         try
         {
             await using var command = database.Source.CreateCommand(
-                "INSERT INTO udaped.api_client_key (key_id, purpose, algorithm, public_jwk, vault_reference, created_by, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)");
+                "INSERT INTO udaped.api_client_key (key_id, purpose, algorithm, public_jwk, vault_reference, created_by, expires_at, certificate_pem, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)");
             command.Parameters.AddWithValue(keyId);
             command.Parameters.AddWithValue(purpose);
             command.Parameters.AddWithValue(Algorithm);
             command.Parameters.Add(new NpgsqlParameter { Value = jwk, NpgsqlDbType = NpgsqlDbType.Jsonb });
             command.Parameters.AddWithValue(reference);
             command.Parameters.AddWithValue(createdBy);
-            command.Parameters.Add(new NpgsqlParameter { Value = (object?)expiresAt?.ToUniversalTime() ?? DBNull.Value, NpgsqlDbType = NpgsqlDbType.TimestampTz });
+            command.Parameters.Add(new NpgsqlParameter { Value = expires, NpgsqlDbType = NpgsqlDbType.TimestampTz });
+            command.Parameters.AddWithValue(certificate);
+            command.Parameters.Add(new NpgsqlParameter { Value = createdAt, NpgsqlDbType = NpgsqlDbType.TimestampTz });
             await command.ExecuteNonQueryAsync(token);
         }
         catch

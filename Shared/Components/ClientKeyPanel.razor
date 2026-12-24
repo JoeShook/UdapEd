@@ -25,9 +25,21 @@
                 <MudAlert Severity="Severity.Warning" Class="mb-3" data-testid="admin-key-problem">@_problem</MudAlert>
             }
 
+            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" NoIcon="true" Class="mb-4" data-testid="admin-key-expiry-story">
+                <MudText Typo="Typo.subtitle2">Expiry and replacing a key</MudText>
+                <MudText Typo="Typo.body2">
+                    Every key has a date it expires, and the date goes to the other service with the public key: as <code>exp</code> in a JWK or JWK Set,
+                    and as the end date of a self-signed certificate in a PEM. @AtExpiry
+                </MudText>
+                <MudText Typo="Typo.body2" Class="mt-1">
+                    To replace a key before its date: make a replacement key pair, register its public key @Where beside the one in use,
+                    then confirm it here. UdapEd warns from 30 days before the date.
+                </MudText>
+            </MudAlert>
+
             <div class="d-flex align-end flex-wrap gap-4">
-                <MudDatePicker @bind-Date="_expires" Label="Expires (optional)" Clearable="true" MinDate="DateTime.Today.AddDays(1)"
-                               HelperText="UdapEd warns from this date. Empty: no date." Style="max-width: 260px;"
+                <MudDatePicker @bind-Date="_expires" Label="Expires" Clearable="true" MinDate="DateTime.Today.AddDays(1)"
+                               HelperText="Empty: one year from today." Style="max-width: 260px;"
                                Disabled="@(_busy || !_available || Waiting != null)" data-testid="admin-key-expires" />
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Create" Disabled="@(_busy || !_available || Waiting != null)"
                            data-testid="admin-key-create">@(Current == null ? "Make a key pair" : "Make a replacement key pair")</MudButton>
@@ -55,6 +67,10 @@
                         <pre class="flex-grow-1" style="white-space: pre-wrap; word-break: break-all;" data-testid="admin-key-public-jwk">@Shown(waiting)</pre>
                         <span data-testid="admin-key-copy"><CopyToClipboard HoverText="Copy the public key" CopyText="@Shown(waiting)" /></span>
                     </div>
+                    @if (NoDateInPem(waiting))
+                    {
+                        <MudText Typo="Typo.caption" Class="d-block mb-2" data-testid="admin-key-pem-no-date">@PemWithoutDate</MudText>
+                    }
                     <MudText Typo="Typo.body2" Class="mb-2">2. @ConfirmStep @(Current == null ? "" : "The key in use now is then retired and can no longer sign.")</MudText>
                     @if (WhileWaiting != null)
                     {
@@ -78,6 +94,10 @@
                         <pre class="flex-grow-1" style="white-space: pre-wrap; word-break: break-all;" data-testid="admin-key-current-public">@Shown(current)</pre>
                         <span data-testid="admin-key-current-copy"><CopyToClipboard HoverText="Copy the public key" CopyText="@Shown(current)" /></span>
                     </div>
+                    @if (NoDateInPem(current))
+                    {
+                        <MudText Typo="Typo.caption" Class="d-block mt-2" data-testid="admin-key-pem-no-date">@PemWithoutDate</MudText>
+                    }
                 </MudPaper>
             }
 
@@ -112,6 +132,9 @@
 
     /// <summary>Step 2: when to confirm.</summary>
     [Parameter, EditorRequired] public string ConfirmStep { get; set; } = string.Empty;
+
+    /// <summary>What the other service does with the key once its date has passed.</summary>
+    [Parameter, EditorRequired] public string AtExpiry { get; set; } = string.Empty;
 
     /// <summary>What goes on between making the key and confirming it, when that needs saying.</summary>
     [Parameter] public string? WhileWaiting { get; set; }
@@ -166,7 +189,7 @@
         _expires = null;
     }
 
-    /// <summary>The public key in the form chosen: one JWK, a set holding it, or a PEM block.</summary>
+    /// <summary>The public key in the form chosen: one JWK, a set holding it, or a certificate as a PEM block.</summary>
     private string Shown(ApiClientKey key) => _format switch
     {
         "pem" when key.PublicPem.Length > 0 => key.PublicPem,
@@ -174,12 +197,18 @@
         _ => Pretty(key.PublicJwk)
     };
 
+    private const string PemWithoutDate = "This key was made before UdapEd put its keys in a certificate, so this PEM is the bare public key and carries no date. The JWK does.";
+
+    /// <summary>Whether the PEM on show is a bare public key: all there is for a key made before certificates.</summary>
+    private bool NoDateInPem(ApiClientKey key) =>
+        _format == "pem" && key.PublicPem.Length > 0 && !key.PublicPem.StartsWith("-----BEGIN CERTIFICATE-----", StringComparison.Ordinal);
+
     private static string Expiry(ApiClientKey key) =>
         key.ExpiresAt is { } expires ? $", expires {expires.ToLocalTime():g}" : ", no expiry date";
 
     private static string? ExpiryWarning(ApiClientKey key) => key.ExpiresAt switch
     {
-        { } expires when expires <= DateTimeOffset.Now => "This key is past the date set for it. UdapEd still signs with it. Make a replacement key pair.",
+        { } expires when expires <= DateTimeOffset.Now => "This key is past its expiry date. UdapEd still signs with it, and a service that enforces the date refuses it. Make a replacement key pair.",
         { } expires when expires <= DateTimeOffset.Now.AddDays(30) => $"This key expires in {Math.Max(1, (int)(expires - DateTimeOffset.Now).TotalDays)} days. Make a replacement key pair.",
         _ => null
     };
