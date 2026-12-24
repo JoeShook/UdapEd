@@ -37,10 +37,12 @@ public partial class Certificates
     }
 
     // Full page loads: these addresses are the server's. Signing in comes back to the page that was asked for.
-    private void SignIn() =>
-        Nav.NavigateTo($"account/sign-in?returnUrl={Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri))}", forceLoad: true);
+    private void SignIn() => Nav.NavigateTo($"account/sign-in?returnUrl={ThisPage}", forceLoad: true);
 
-    private void CreateAccount() => Nav.NavigateTo("account/sign-up", forceLoad: true);
+    private void CreateAccount() => Nav.NavigateTo($"account/sign-up?returnUrl={ThisPage}", forceLoad: true);
+
+    /// <summary>This page's address within UdapEd, to come back to.</summary>
+    private string ThisPage => Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri));
 
     /// <summary>Which kind of certificate is open; none shows the cards.</summary>
     [Parameter] public string? Kind { get; set; }

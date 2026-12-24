@@ -9,6 +9,7 @@
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 using UdapEd.Server.Accounts;
 using UdapEd.Server.Data;
@@ -50,16 +51,24 @@ public class AccountController(IOptions<AccountOptions> options) : Controller
         return Challenge(new AuthenticationProperties { RedirectUri = LocalOrHome(returnUrl) }, AccountSetup.ProviderScheme);
     }
 
-    /// <summary>To the provider's page for creating an account. The new account then signs in here as usual.</summary>
+    /// <summary>
+    /// To the provider's page for creating an account. It is told which app this is and where to send the
+    /// person once the new account is confirmed: this UdapEd's own sign-in address, which then brings them
+    /// back to <paramref name="returnUrl"/> signed in. The provider accepts only an address of this app's.
+    /// </summary>
     [HttpGet("account/sign-up")]
-    public IActionResult SignUp()
+    public IActionResult SignUp(string? returnUrl = null)
     {
         if (!_options.Enabled)
         {
             return NotFound();
         }
 
-        return Redirect(_options.Authority!.TrimEnd('/') + "/" + _options.SignUpPath.TrimStart('/'));
+        var signInHere = $"{Request.Scheme}://{Request.Host}{Request.PathBase}/account/sign-in?returnUrl={Uri.EscapeDataString(LocalOrHome(returnUrl))}";
+
+        return Redirect(QueryHelpers.AddQueryString(
+            _options.Authority!.TrimEnd('/') + "/" + _options.SignUpPath.TrimStart('/'),
+            new Dictionary<string, string?> { ["client_id"] = _options.ClientId, ["return"] = signInHere }));
     }
 
     /// <summary>

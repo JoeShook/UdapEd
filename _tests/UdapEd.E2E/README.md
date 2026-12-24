@@ -63,7 +63,7 @@ Without the settings below they are skipped.
 
 | Test | Needs | What it does |
 |---|---|---|
-| `A_New_Person_Creates_An_Account_Signs_In_And_Recovers_A_Forgotten_Password` | `UDAPED_MAILPIT_URL` | creates a new account at the accounts server → sign-in is refused until the address is confirmed → follows the link in the confirmation email → signs in to UdapEd (not an administrator, certificate pages open) → signs out → asks for a password reset, follows the link in that email, sets a new password → the old password is refused and the new one signs in |
+| `A_New_Person_Creates_An_Account_Signs_In_And_Recovers_A_Forgotten_Password` | `UDAPED_MAILPIT_URL` | opens a certificate page as a visitor and takes "Create an account" → creates the account at the accounts server → sign-in is refused until the address is confirmed → follows the link in the confirmation email and takes "Continue to UdapEd" → signs in and is back on the certificate page it started from (not an administrator, certificate pages open) → signs out → asks for a password reset, follows the link in that email, sets a new password → the old password is refused and the new one signs in |
 | `A_Person_Who_Is_Not_An_Administrator_Signs_In_And_Out` | `UDAPED_ACCOUNT_EMAIL`, `UDAPED_ACCOUNT_PASSWORD` | signs in to UdapEd with an account that already exists, checks it is not an administrator, signs out of UdapEd and of the accounts server |
 
 Local run, with the AppHost up:

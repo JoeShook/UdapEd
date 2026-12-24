@@ -43,8 +43,10 @@ public class AccountSignInTests(BrowserFixture browser, ITestOutputHelper output
             var accounts = await AccountsOriginAsync(page);
             output.WriteLine($"UdapEd {E2ESettings.UdapEdUrl} signs people in at {accounts}; the new account is {email}");
 
-            // Create the account. Nobody can sign in with it until its address is confirmed.
-            await page.GotoAsync($"{accounts}/Account/Register");
+            // A visitor to the certificate pages is asked to sign in or create an account, and takes the second.
+            // Nobody can sign in with the new account until its address is confirmed.
+            await page.GotoAsync("/tools/certificates/ssraa", new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = 90_000 });
+            await page.GetByTestId("certificates-create-account").ClickAsync(new LocatorClickOptions { Timeout = 120_000 });
             await page.GetByTestId("register-name").FillAsync("Regression Person");
             await page.GetByTestId("register-email").FillAsync(email);
             await page.GetByTestId("register-password").FillAsync(firstPassword);
@@ -55,12 +57,18 @@ public class AccountSignInTests(BrowserFixture browser, ITestOutputHelper output
             await ExpectRefusedAsync(page, email, firstPassword);
             output.WriteLine("Before the address is confirmed, sign-in is refused.");
 
-            // The link in the email confirms the address.
+            // The link in the email confirms the address and offers the way back to UdapEd. Taking it asks for
+            // the new password once and ends on the page the person started from, signed in.
             await page.GotoAsync(await mailbox.LinkAsync(email, "ConfirmEmail", alreadyRead: 0));
             await Assertions.Expect(page.GetByTestId("confirm-ok")).ToBeVisibleAsync();
+            await page.GetByTestId("confirm-continue").ClickAsync();
+            await page.GetByTestId("login-email").FillAsync(email);
+            await page.GetByTestId("login-password").FillAsync(firstPassword);
+            await page.GetByTestId("login-submit").ClickAsync();
+            await page.WaitForURLAsync(url => url.StartsWith($"{E2ESettings.UdapEdUrl}/tools/certificates/ssraa", StringComparison.OrdinalIgnoreCase), new PageWaitForURLOptions { Timeout = 60_000 });
+            output.WriteLine("Confirming the address led back to the UdapEd page the person started from.");
 
-            // Sign in to UdapEd: not an administrator, and the certificate pages open.
-            await SignInAsync(page, email, firstPassword);
+            // Not an administrator, and the certificate pages open.
             await ExpectSignedInAsNonAdministratorAsync(page, email);
 
             await SignOutAsync(page);
