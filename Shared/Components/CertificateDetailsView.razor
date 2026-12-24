@@ -1,0 +1,49 @@
+@* A certificate as the server read it apart, and the certificate authorities above it, the issuer first. *@
+<div data-testid="certificate-details">
+    <MechanicsFields Fields="Details.Fields" TestId="certificate-details-fields" />
+
+    <MudText Typo="Typo.overline">The chain above it</MudText>
+    @if (Details.Chain.Count == 0)
+    {
+        <MudText Typo="Typo.body2" Class="mb-2" data-testid="certificate-details-no-chain">
+            The certificate service gave no certificates of the authorities above this one.
+        </MudText>
+    }
+    else
+    {
+        <MudText Typo="Typo.body2" Class="mb-1">
+            Each certificate is signed by the authority after it. A server follows these links from the certificate up to an authority it already trusts.
+        </MudText>
+        <ol class="udaped-mechanics-chain" data-testid="certificate-details-chain">
+            @foreach (var authority in Details.Chain)
+            {
+                <li data-testid="certificate-details-chain-entry">
+                    <code>@authority.Subject</code>
+                    @if (authority.Root)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="my-0">Root: it signs itself</MudChip>
+                    }
+                    <div class="udaped-mechanics-link">
+                        @if (authority.Linked)
+                        {
+                            <span>It issued <code>@authority.Issued</code>: the issuer named there is this subject.</span>
+                        }
+                        else
+                        {
+                            <span class="mud-error-text">Does not match the issuer named by <code>@authority.Issued</code>.</span>
+                        }
+                        @if (!authority.Root)
+                        {
+                            <span> Its own issuer is <code>@authority.Issuer</code>.</span>
+                        }
+                        <span> Valid until @authority.ValidUntil.</span>
+                    </div>
+                </li>
+            }
+        </ol>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CertificateDetails Details { get; set; } = new();
+}

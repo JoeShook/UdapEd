@@ -1429,3 +1429,63 @@ textarea.pre {
     padding: 8px 12px 0;
     border-left: 3px solid var(--mud-palette-primary);
 }
+
+/* MechanicsFields: names and values read out of a key, a signing request or a certificate. The values are long
+   and unbroken (names, serial numbers, addresses), so they wrap anywhere, and on a phone each sits under its name. */
+.udaped-mechanics-fields {
+    display: grid;
+    grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
+    gap: 4px 16px;
+    margin: 2px 0 10px;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+}
+
+.udaped-mechanics-fields dt {
+    font-weight: 600;
+}
+
+.udaped-mechanics-fields dd {
+    margin: 0;
+    font-family: var(--udaped-font-mono);
+    font-size: 0.75rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+    .udaped-mechanics-fields {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+    }
+
+    .udaped-mechanics-fields dd {
+        margin-bottom: 6px;
+    }
+}
+
+.udaped-mechanics-more {
+    margin: 0 0 10px;
+    font-size: 0.8125rem;
+}
+
+.udaped-mechanics-more summary {
+    cursor: pointer;
+    margin-bottom: 4px;
+}
+
+.udaped-mechanics-chain {
+    margin: 2px 0 10px;
+    padding-left: 22px;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.udaped-mechanics-chain li {
+    margin-bottom: 6px;
+}
+
+.udaped-mechanics-link {
+    color: var(--mud-palette-text-secondary);
+}

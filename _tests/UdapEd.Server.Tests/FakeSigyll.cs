@@ -682,6 +682,16 @@ public sealed class TestCertificateAuthority : IDisposable
         Intermediate = intermediate.Create(Root, from, from.AddYears(5), Serial());
     }
 
+    /// <summary>Where a certificate says its issuer's revocation list and certificate are. Nothing answers there.</summary>
+    public const string CrlAddress = "http://sigyll.example/crl/intermediate.crl";
+    public const string IssuerAddress = "http://sigyll.example/certs/intermediate.cer";
+
+    /// <summary>
+    /// True to put those two addresses in the certificates issued from now on. Off unless a test reads them:
+    /// a certificate that names a revocation list is one the server goes looking for when it is used.
+    /// </summary>
+    public bool NamesAddresses { get; set; }
+
     public X509Certificate2 Root { get; }
 
     public X509Certificate2 Intermediate { get; }
@@ -725,7 +735,14 @@ public sealed class TestCertificateAuthority : IDisposable
 
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.2")], false));
         request.CertificateExtensions.Add(names.Build());
+
+        if (NamesAddresses)
+        {
+            request.CertificateExtensions.Add(CertificateRevocationListBuilder.BuildCrlDistributionPointExtension([CrlAddress]));
+            request.CertificateExtensions.Add(new X509AuthorityInformationAccessExtension(null, [IssuerAddress]));
+        }
         request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
         request.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(Intermediate, true, false));
 

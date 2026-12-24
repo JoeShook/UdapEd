@@ -58,8 +58,32 @@
                                                OnClick="@(() => CopyPem(certificate))" data-testid="@($"my-certificate-copy-{certificate.Id:N}")">Copy PEM</MudButton>
                                     <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_busy || certificate.State == MyCertificate.Revoked)"
                                                OnClick="@(() => Revoke(certificate))" data-testid="@($"my-certificate-revoke-{certificate.Id:N}")">Revoke</MudButton>
+                                    <MudButton Size="Size.Small" Variant="Variant.Text"
+                                               EndIcon="@(_open.Contains(certificate.Id) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
+                                               OnClick="@(() => ToggleDetails(certificate))" aria-expanded="@(_open.Contains(certificate.Id) ? "true" : "false")"
+                                               data-testid="@($"my-certificate-details-{certificate.Id:N}")">Details</MudButton>
                                 </div>
                             </div>
+
+                            @if (_open.Contains(certificate.Id))
+                            {
+                                <div class="mt-3" data-testid="@($"my-certificate-details-shown-{certificate.Id:N}")">
+                                    @if (_details.TryGetValue(certificate.Id, out var details))
+                                    {
+                                        <MudText Typo="Typo.body2" Class="mb-2">What the certificate itself says, read apart on UdapEd's server.</MudText>
+                                        <CertificateDetailsView Details="details" />
+                                    }
+                                    else
+                                    {
+                                        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+                                    }
+                                </div>
+                            }
+
+                            @if (_issued is { } issued && issued.Id == certificate.Id)
+                            {
+                                <CertificateMechanicsView Mechanics="issued.Mechanics" />
+                            }
                         </MudPaper>
                     }
                 </div>
@@ -109,6 +133,11 @@
                         Ask for a certificate
                     </MudButton>
                 </div>
+
+                @if (_refused != null)
+                {
+                    <CertificateMechanicsView Mechanics="_refused" Title="How far the refused order got" />
+                }
             }
         </MudCardContent>
     </MudCard>
@@ -122,6 +151,14 @@
     private MyCertificateProfile? _profile;
     private string _label = string.Empty;
     private bool _busy;
+
+    // How the last order made in this visit to the page went. The server does not keep this, so it is gone on a reload.
+    private (Guid Id, CertificateMechanics Mechanics)? _issued;
+    private CertificateMechanics? _refused;
+
+    // Which certificates have their details open, and the details already fetched.
+    private readonly HashSet<Guid> _open = [];
+    private readonly Dictionary<Guid, CertificateDetails> _details = [];
 
     private string ProfileHelp => _profile == null
         ? string.Empty
@@ -154,14 +191,61 @@
 
     private Task Order() => Do(async () =>
     {
-        var issued = await MyCertificates.OrderAsync(new MyCertificateRequest
-        {
-            TrustDomain = _profile!.TrustDomain, Profile = _profile.Profile, Label = _label.Trim()
-        });
-        _label = string.Empty;
+        _issued = null;
+        _refused = null;
 
-        return $"The certificate \"{issued.Label}\" was issued.";
+        try
+        {
+            var issued = await MyCertificates.OrderAsync(new MyCertificateRequest
+            {
+                TrustDomain = _profile!.TrustDomain, Profile = _profile.Profile, Label = _label.Trim(), ShowMechanics = true
+            });
+            _label = string.Empty;
+
+            if (issued.Mechanics != null)
+            {
+                _issued = (issued.Id, issued.Mechanics);
+            }
+
+            return $"The certificate \"{issued.Label}\" was issued.";
+        }
+        catch (MyCertificateRefusedException refused)
+        {
+            _refused = refused.Mechanics;
+            throw;
+        }
     });
+
+    /// <summary>Opens or closes a certificate's details. They are read from the server the first time they are opened.</summary>
+    private async Task ToggleDetails(MyCertificate certificate)
+    {
+        if (!_open.Add(certificate.Id))
+        {
+            _open.Remove(certificate.Id);
+            return;
+        }
+
+        if (_details.ContainsKey(certificate.Id))
+        {
+            return;
+        }
+
+        try
+        {
+            if (await MyCertificates.DetailsAsync(certificate.Id) is { } details)
+            {
+                _details[certificate.Id] = details;
+                return;
+            }
+        }
+        catch (HttpRequestException)
+        {
+            // Said below, the same as a certificate that is not there.
+        }
+
+        _open.Remove(certificate.Id);
+        Snackbar.Add("The certificate's details could not be read.", Severity.Error);
+    }
 
     private Task Use(MyCertificate certificate) => Do(async () =>
     {

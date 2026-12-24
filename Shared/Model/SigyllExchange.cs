@@ -10,8 +10,8 @@
 namespace UdapEd.Shared.Model;
 
 /// <summary>
-/// One request UdapEd sent to Sigyll while testing the connection, and what came back, made safe to show:
-/// a JWT appears as its decoded header and claims without its signature, and the access token is never here.
+/// One request UdapEd sent to Sigyll, and what came back, made safe to show: a JWT appears as its decoded
+/// header and claims without its signature, and the access token is never here.
 /// </summary>
 public class SigyllExchange
 {
@@ -26,6 +26,9 @@ public class SigyllExchange
 
     /// <summary>The fields of a form body. Empty when the request has none.</summary>
     public List<SigyllField> Form { get; set; } = [];
+
+    /// <summary>A JSON body, indented. Null when the request has none.</summary>
+    public string? RequestBody { get; set; }
 
     /// <summary>The JWTs in the request and in the answer, decoded.</summary>
     public List<SigyllShownJwt> Jwts { get; set; } = [];

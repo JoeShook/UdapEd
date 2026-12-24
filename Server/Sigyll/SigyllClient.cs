@@ -65,7 +65,7 @@ public sealed partial class SigyllClient : IDisposable
     private readonly Dictionary<string, string> _dpopJwk;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
-    // Set while a test of the connection runs, on that test's own flow of calls: what it sends is written down.
+    // Set while a recording is open, on that caller's own flow of calls: what it sends is written down.
     private readonly AsyncLocal<List<SigyllExchange>?> _shown = new();
 
     private string? _token;
@@ -186,13 +186,21 @@ public sealed partial class SigyllClient : IDisposable
             reason == null ? null : new { reason }, null, token)).Body;
 
     /// <summary>
+    /// Starts writing down what the caller sends to Sigyll from here on, and what comes back, until the
+    /// recording is disposed. Open it with <c>using</c> in the method that makes the calls. A call made
+    /// without one writes nothing down and pays nothing for this.
+    /// </summary>
+    /// <param name="into">The list to fill; a new one when null.</param>
+    public SigyllRecording Record(List<SigyllExchange>? into = null) => new(_shown, into ?? []);
+
+    /// <summary>
     /// Gets a new token and makes one call that changes nothing (the list of profiles), and says which step
     /// failed and what Sigyll answered. Never throws for a failure of the connection itself.
     /// </summary>
     public async Task<SigyllConnectionResult> TestAsync(CancellationToken token = default)
     {
         var result = new SigyllConnectionResult();
-        _shown.Value = result.Exchanges;
+        using var shown = Record(result.Exchanges);
 
         try
         {
@@ -211,10 +219,6 @@ public sealed partial class SigyllClient : IDisposable
             result.Status = ex.Status;
             result.Error = ex.Error;
             result.Description = ex.Message;
-        }
-        finally
-        {
-            _shown.Value = null;
         }
 
         return result;
