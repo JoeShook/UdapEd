@@ -76,8 +76,9 @@ The first test reads the accounts server's emails, so it runs only where the tes
 that is Mailpit. Each run leaves one account behind, `regression-<date>-<time>@udaped.dev.localhost`.
 
 Against a deployed UdapEd nobody's mail can be read, so only the second test runs, with an account made for it:
-one that is not an administrator and has no second step. The deploy workflow passes the repository secrets
-`E2E_ACCOUNT_EMAIL` and `E2E_ACCOUNT_PASSWORD`; while they are not set the test is skipped. To read mail from
+one that is not an administrator and has no second step. The deploy workflow does not run it yet: it drives
+UdapEd at its Cloud Run address, which the accounts server does not have registered for sign-in. Register
+that address there, pass `UDAPED_ACCOUNT_EMAIL` and `UDAPED_ACCOUNT_PASSWORD` in the workflow, and it runs. To read mail from
 somewhere else, add an `IAccountMailbox` beside `MailpitMailbox` and return it from `E2ESettings.AccountMailbox`.
 
 ## The E2E client certificate
@@ -93,7 +94,9 @@ alt name per flow, so each flow has its own registration and none overwrites ano
 A UdapEd with sign-in issues certificates only to people who are signed in. The tests then sign in there
 first, as the account in `UDAPED_CERT_ISSUER_EMAIL` and `UDAPED_CERT_ISSUER_PASSWORD` (when unset, the
 `UDAPED_ACCOUNT_*` pair above). The deploy workflow passes the repository secrets `E2E_ACCOUNT_EMAIL` and
-`E2E_ACCOUNT_PASSWORD` for both.
+`E2E_ACCOUNT_PASSWORD`, and names the issuer by its public address (`UDAPED_CERT_ISSUER_URL`,
+`https://udaped.fhirlabs.net`): sign-in works only at an address the accounts server has registered for
+UdapEd, and the Cloud Run address the tests otherwise use is not one.
 
 It is issued automatically the first time a test needs it (or when it is within 30 days of expiry or its SANs no
 longer match), by the deployed UdapEd, which can read the CA from GCP. It is saved outside the repository, by default

@@ -47,6 +47,7 @@ env:
   DB_RUNTIME_LOGIN: 288013792534-compute@developer
   SQL_PROXY_VERSION: v2.18.2
   DEPLOYED_URL: https://fhirlabs-udaped-v46zp6zteq-uw.a.run.app
+  PUBLIC_URL: https://udaped.fhirlabs.net
   CDN_URL_MAP: fhirlabs-net-lb
   CDN_HOST: udaped.fhirlabs.net
 
@@ -204,7 +205,9 @@ jobs:
       if: env.FORCED != 'true'
       env:
         UDAPED_URL: https://localhost:8443
-        # The image under test has no sign-in. The deployed UdapEd, which issues the tests' certificate, does.
+        # The image under test has no sign-in. The deployed UdapEd, which issues the tests' certificate, does,
+        # at its public name: that is the address registered with the accounts server.
+        UDAPED_CERT_ISSUER_URL: ${{ env.PUBLIC_URL }}
         UDAPED_CERT_ISSUER_EMAIL: ${{ secrets.E2E_ACCOUNT_EMAIL }}
         UDAPED_CERT_ISSUER_PASSWORD: ${{ secrets.E2E_ACCOUNT_PASSWORD }}
       run: dotnet test _tests/UdapEd.E2E -c Release --no-build --logger "trx;LogFileName=e2e.trx" --results-directory test-results
@@ -354,8 +357,12 @@ jobs:
     - name: End-to-end tests against the deployed service
       env:
         UDAPED_URL: ${{ env.DEPLOYED_URL }}
-        UDAPED_ACCOUNT_EMAIL: ${{ secrets.E2E_ACCOUNT_EMAIL }}
-        UDAPED_ACCOUNT_PASSWORD: ${{ secrets.E2E_ACCOUNT_PASSWORD }}
+        # Sign-in works at the public name only: the accounts server does not know the Cloud Run address the
+        # tests drive. So the tests sign in at the public name for their certificate, and the test that signs
+        # in to the UdapEd under test (UDAPED_ACCOUNT_EMAIL, UDAPED_ACCOUNT_PASSWORD) waits until it does.
+        UDAPED_CERT_ISSUER_URL: ${{ env.PUBLIC_URL }}
+        UDAPED_CERT_ISSUER_EMAIL: ${{ secrets.E2E_ACCOUNT_EMAIL }}
+        UDAPED_CERT_ISSUER_PASSWORD: ${{ secrets.E2E_ACCOUNT_PASSWORD }}
       run: dotnet test _tests/UdapEd.E2E -c Release --no-build --logger "trx;LogFileName=smoke.trx" --results-directory test-results
 
     - name: How to roll back
