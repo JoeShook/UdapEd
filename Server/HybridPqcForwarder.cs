@@ -16,6 +16,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Http;
 using Serilog;
+using UdapEd.Server.Services.Outbound;
 
 namespace UdapEd.Server;
 
@@ -42,6 +43,7 @@ public static class HybridPqcForwarder
     private const string FinalUriHeader = "X-UdapEd-Final-Uri";
     private const string ErrorHeader = "X-UdapEd-Forward-Error";
     private const string ErrorKindHeader = "X-UdapEd-Forward-Error-Kind";
+    private const string AddressRefused = "address";
     private const string LogPrefix = "[hybrid-pqc-forwarder] ";
 
     private static readonly HashSet<string> HopByHop = new(StringComparer.OrdinalIgnoreCase)
@@ -68,7 +70,11 @@ public static class HybridPqcForwarder
     public static string? Problem => _problem;
 
     /// <summary>Starts the forwarder process. Readiness is checked in the background.</summary>
-    public static void Start(string opensslConfig)
+    /// <param name="allowPrivateAddresses">
+    /// The "Outbound:AllowPrivateAddresses" setting. The forwarder makes the real connection for a session that
+    /// requires hybrid post-quantum TLS, so it is the forwarder that keeps the outbound address guard there.
+    /// </param>
+    public static void Start(string opensslConfig, bool allowPrivateAddresses)
     {
         _token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         _port = FreeLoopbackPort();
@@ -90,6 +96,7 @@ public static class HybridPqcForwarder
         start.Environment["OPENSSL_CONF"] = opensslConfig;
         start.Environment[PortVariable] = _port.ToString();
         start.Environment[TokenVariable] = _token;
+        start.Environment[OutboundOptions.AllowPrivateAddressesVariable] = allowPrivateAddresses ? "true" : "false";
         foreach (var name in new[] { "ASPNETCORE_URLS", "ASPNETCORE_HTTP_PORTS", "ASPNETCORE_HTTPS_PORTS", "HTTP_PORTS", "HTTPS_PORTS" })
         {
             start.Environment.Remove(name);
@@ -204,6 +211,11 @@ public static class HybridPqcForwarder
             var detail = errors.FirstOrDefault();
             response.Dispose();
 
+            if (kind == AddressRefused)
+            {
+                throw new OutboundAddressRefusedException(detail ?? target.Host);
+            }
+
             throw new HttpRequestException(kind == "tls"
                 ? $"{target.Host} could not negotiate hybrid post-quantum TLS (TLS 1.3 with {OutboundTls.HybridGroup}), which this session requires. " +
                   $"Turn off \"Require hybrid post-quantum TLS\" in Settings to connect with classical key exchange. ({detail})"
@@ -267,16 +279,22 @@ public static class HybridPqcForwarder
         builder.Logging.SetMinimumLevel(LogLevel.Warning);
         builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(IPAddress.Loopback, port));
 
+        // Without the setting the guard is on: this process must never be the way around it.
+        var allowPrivateAddresses = bool.TryParse(
+            Environment.GetEnvironmentVariable(OutboundOptions.AllowPrivateAddressesVariable), out var allowed) && allowed;
+        var guard = new PublicAddressGuard(allowPrivateAddresses ? null : PublicAddressGuard.PublicOnly);
+
         var app = builder.Build();
         var clients = new ConcurrentDictionary<(bool, bool), HttpMessageInvoker>();
-        app.Run(context => ForwardAsync(context, token, clients));
+        app.Run(context => ForwardAsync(context, token, clients, guard));
 
         Console.WriteLine($"Listening on 127.0.0.1:{port}; outbound TLS 1.3 with {OutboundTls.HybridGroup} only");
         await app.RunAsync();
         return 0;
     }
 
-    private static async Task ForwardAsync(HttpContext context, string token, ConcurrentDictionary<(bool, bool), HttpMessageInvoker> clients)
+    private static async Task ForwardAsync(
+        HttpContext context, string token, ConcurrentDictionary<(bool, bool), HttpMessageInvoker> clients, PublicAddressGuard guard)
     {
         var presented = Encoding.UTF8.GetBytes(context.Request.Headers[TokenHeader].ToString());
         if (!CryptographicOperations.FixedTimeEquals(presented, Encoding.UTF8.GetBytes(token)))
@@ -321,14 +339,14 @@ public static class HybridPqcForwarder
             }
         }
 
-        var client = clients.GetOrAdd((followRedirects, decompress), key => new HttpMessageInvoker(new SocketsHttpHandler
+        var client = clients.GetOrAdd((followRedirects, decompress), key => new HttpMessageInvoker(guard.Protect(new SocketsHttpHandler
         {
             SslOptions = { EnabledSslProtocols = SslProtocols.Tls13 },
             AllowAutoRedirect = key.Item1,
             AutomaticDecompression = key.Item2 ? DecompressionMethods.All : DecompressionMethods.None,
             UseCookies = false,
             PooledConnectionLifetime = TimeSpan.FromMinutes(2)
-        }));
+        })));
 
         HttpResponseMessage response;
         try
@@ -337,8 +355,10 @@ public static class HybridPqcForwarder
         }
         catch (HttpRequestException ex)
         {
-            var kind = IsTlsFailure(ex) ? "tls" : "connect";
-            var detail = Describe(ex);
+            // A refusal travels back as the host that was refused, to be reported in the same words as elsewhere.
+            var refused = OutboundAddressRefusedException.In(ex);
+            var kind = refused != null ? AddressRefused : IsTlsFailure(ex) ? "tls" : "connect";
+            var detail = refused != null ? Printable(refused.Host) : Describe(ex);
             Console.WriteLine($"{request.Method} {target.Host} refused ({kind}): {detail}");
             context.Response.StatusCode = StatusCodes.Status502BadGateway;
             context.Response.Headers[ErrorKindHeader] = kind;
@@ -399,7 +419,12 @@ public static class HybridPqcForwarder
             parts.Add(e.Message);
         }
 
-        var text = string.Join(" -> ", parts.Distinct());
+        return Printable(string.Join(" -> ", parts.Distinct()));
+    }
+
+    /// <summary>What can go in a response header: printable ASCII, at most 400 characters.</summary>
+    private static string Printable(string text)
+    {
         var safe = new StringBuilder(text.Length);
         foreach (var c in text)
         {

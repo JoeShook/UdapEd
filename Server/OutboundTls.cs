@@ -44,7 +44,8 @@ public sealed class OutboundTlsOptions
 
 /// <summary>
 /// Applies <see cref="OutboundTlsOptions"/> to the HTTP handlers UdapEd's server creates, including the ones it creates
-/// by hand rather than through IHttpClientFactory, and keeps the per-session hybrid post-quantum switch.
+/// by hand rather than through IHttpClientFactory, and keeps the per-session hybrid post-quantum switch. Which
+/// addresses those handlers may connect to is the business of <see cref="Services.Outbound.PublicAddressGuard"/>.
 /// </summary>
 public static class OutboundTls
 {
@@ -81,7 +82,9 @@ public static class OutboundTls
 
     /// <summary>
     /// For handlers created by hand: applies the settings and puts the session's hybrid post-quantum switch in front.
-    /// Clients from IHttpClientFactory get the switch from <see cref="HybridPqcHandlerFilter"/>.
+    /// Clients from IHttpClientFactory get the switch from <see cref="HybridPqcHandlerFilter"/>. Call it through
+    /// <see cref="Services.Outbound.PublicAddressGuard.Pipeline"/>, which also keeps the connection away from
+    /// UdapEd's own network.
     /// </summary>
     public static HttpMessageHandler Pipeline(HttpMessageHandler primary) =>
         new HybridPqcSwitchHandler { InnerHandler = Apply(primary) };

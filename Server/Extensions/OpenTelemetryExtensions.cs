@@ -1,6 +1,7 @@
 ﻿using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
+using UdapEd.Server.Services.Outbound;
 
 namespace UdapEd.Server.Extensions;
 
@@ -9,6 +10,11 @@ public static class OpenTelemetryExtensions
     public static WebApplicationBuilder AddOpenTelemetry(this WebApplicationBuilder builder)
     {
         var resourceBuilder = ResourceBuilder.CreateDefault().AddService(builder.Environment.ApplicationName);
+
+        // The exporters take their clients from IHttpClientFactory under these names, and send to a collector on
+        // this machine: an address the operator chose, which the outbound address guard would refuse.
+        builder.Services.AddHttpClient("OtlpTraceExporter").CallsOperatorChosenAddress();
+        builder.Services.AddHttpClient("OtlpMetricExporter").CallsOperatorChosenAddress();
 
         builder.Services.AddOpenTelemetry()
             .WithMetrics(metrics =>

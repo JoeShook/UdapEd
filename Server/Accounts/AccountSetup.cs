@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Options;
 using UdapEd.Server.Admin;
 using UdapEd.Server.Data;
+using UdapEd.Server.Services.Outbound;
 
 namespace UdapEd.Server.Accounts;
 
@@ -140,7 +141,7 @@ public static class AccountSetup
             builder.Services.AddOptions<OpenIdConnectOptions>(ProviderScheme).Configure<IServiceProvider>((oidc, services) =>
                 oidc.BackchannelHttpHandler = SignedRequests(services));
 
-            builder.Services.AddHttpClient(SignInProviderVerifier.HttpClientName);
+            builder.Services.AddHttpClient(SignInProviderVerifier.HttpClientName).CallsOperatorChosenAddress();
             builder.Services.AddSingleton(services => new SignInProviderVerifier(
                 options.Authority!, options.ClientId!, Keys(services), Provider(services), services.GetRequiredService<IHttpClientFactory>()));
 

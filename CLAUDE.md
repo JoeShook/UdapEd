@@ -100,6 +100,13 @@ Uses **Firely** (`Hl7.Fhir.*`) for FHIR resource parsing, validation, and FhirPa
 - **`cloudbuild.yaml`** — GCP Cloud Run deployment (us-west1, max 1 instance)
 - **`.github/workflows/`** — CI runs on Windows runners; release workflow pushes Docker image to GHCR
 - User secrets are configured per-project via `UserSecretsId` in csproj files for local development credentials
+- **`Outbound:AllowPrivateAddresses`** (bool) — whether the server may connect to loopback, private and link-local
+  addresses (the cloud metadata service among them) when it fetches an address a visitor gave it. Left unset it is
+  `true` in Development, so servers on `*.dev.localhost` work, and `false` everywhere else; the deploys set nothing.
+  A refused fetch reads "UdapEd does not fetch from addresses inside its own network (host)." The guard is
+  `Server/Services/Outbound/PublicAddressGuard`: clients from `IHttpClientFactory` get it by default, a handler made
+  by hand must be a `SocketsHttpHandler` passed through `PublicAddressGuard.Pipeline`, and a client that only calls
+  an address the operator configured opts out with `.CallsOperatorChosenAddress()`.
 
 ## Docker
 
