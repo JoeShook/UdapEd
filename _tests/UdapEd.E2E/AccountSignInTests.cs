@@ -52,7 +52,7 @@ public class AccountSignInTests(BrowserFixture browser, ITestOutputHelper output
             await page.GetByTestId("register-submit").ClickAsync();
             await Assertions.Expect(page.GetByTestId("register-sent")).ToBeVisibleAsync();
 
-            await SignInAsync(page, email, firstPassword, expectSuccess: false);
+            await ExpectRefusedAsync(page, email, firstPassword);
             output.WriteLine("Before the address is confirmed, sign-in is refused.");
 
             // The link in the email confirms the address.
@@ -60,7 +60,7 @@ public class AccountSignInTests(BrowserFixture browser, ITestOutputHelper output
             await Assertions.Expect(page.GetByTestId("confirm-ok")).ToBeVisibleAsync();
 
             // Sign in to UdapEd: not an administrator, and the certificate pages open.
-            await SignInAsync(page, email, firstPassword, expectSuccess: true);
+            await SignInAsync(page, email, firstPassword);
             await ExpectSignedInAsNonAdministratorAsync(page, email);
 
             await SignOutAsync(page);
@@ -78,8 +78,8 @@ public class AccountSignInTests(BrowserFixture browser, ITestOutputHelper output
             await Assertions.Expect(page.GetByTestId("reset-done")).ToBeVisibleAsync();
 
             // The old password no longer works; the new one does.
-            await SignInAsync(page, email, firstPassword, expectSuccess: false);
-            await SignInAsync(page, email, secondPassword, expectSuccess: true);
+            await ExpectRefusedAsync(page, email, firstPassword);
+            await SignInAsync(page, email, secondPassword);
             await ExpectSignedInAsNonAdministratorAsync(page, email);
             await SignOutAsync(page);
         }
@@ -98,7 +98,7 @@ public class AccountSignInTests(BrowserFixture browser, ITestOutputHelper output
         try
         {
             await AccountsOriginAsync(page);
-            await SignInAsync(page, E2ESettings.AccountEmail!, E2ESettings.AccountPassword!, expectSuccess: true);
+            await SignInAsync(page, E2ESettings.AccountEmail!, E2ESettings.AccountPassword!);
             await ExpectSignedInAsNonAdministratorAsync(page, E2ESettings.AccountEmail!);
             await SignOutAsync(page);
         }
@@ -121,28 +121,19 @@ public class AccountSignInTests(BrowserFixture browser, ITestOutputHelper output
         return new Uri(page.Url).GetLeftPart(UriPartial.Authority);
     }
 
-    /// <summary>
-    /// Starts at UdapEd's sign-in address and fills in the accounts server's sign-in page. On success the browser is
-    /// back at UdapEd; on a refusal it is still on the sign-in page, which says so.
-    /// </summary>
-    private static async Task SignInAsync(IPage page, string email, string password, bool expectSuccess)
-    {
-        await page.GotoAsync("/account/sign-in?returnUrl=%2F");
-        await page.GetByTestId("login-email").FillAsync(email);
-        await page.GetByTestId("login-password").FillAsync(password);
-        await page.GetByTestId("login-submit").ClickAsync();
+    /// <summary>A sign-in that must go through.</summary>
+    private static Task SignInAsync(IPage page, string email, string password) =>
+        AccountSignIn.SignInAsync(page, E2ESettings.UdapEdUrl!, email, password);
 
-        if (expectSuccess)
-        {
-            await page.WaitForURLAsync(url => url.StartsWith(E2ESettings.UdapEdUrl!, StringComparison.OrdinalIgnoreCase), new PageWaitForURLOptions { Timeout = 60_000 });
-        }
-        else
-        {
-            await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
-            Assert.False(page.Url.StartsWith(E2ESettings.UdapEdUrl!, StringComparison.OrdinalIgnoreCase), "Sign-in went through with a password that must be refused.");
-            await Assertions.Expect(page.GetByTestId("login-email")).ToBeVisibleAsync();
-            Assert.False((await AccountAsync(page)).TryGetProperty("signedIn", out var signedIn) && signedIn.GetBoolean(), "UdapEd reports a session after a refused sign-in.");
-        }
+    /// <summary>A sign-in that must be refused: the browser stays on the sign-in page and UdapEd has no session.</summary>
+    private static async Task ExpectRefusedAsync(IPage page, string email, string password)
+    {
+        await AccountSignIn.SubmitAsync(page, E2ESettings.UdapEdUrl!, email, password);
+        await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
+
+        Assert.False(AccountSignIn.IsAt(page.Url, E2ESettings.UdapEdUrl!), "Sign-in went through with a password that must be refused.");
+        await Assertions.Expect(page.GetByTestId("login-email")).ToBeVisibleAsync();
+        Assert.False((await AccountAsync(page)).TryGetProperty("signedIn", out var signedIn) && signedIn.GetBoolean(), "UdapEd reports a session after a refused sign-in.");
     }
 
     private async Task ExpectSignedInAsNonAdministratorAsync(IPage page, string email)

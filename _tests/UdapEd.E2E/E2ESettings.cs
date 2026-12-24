@@ -104,6 +104,15 @@ public static class E2ESettings
     public static string? AccountPassword => Optional("UDAPED_ACCOUNT_PASSWORD");
 
     /// <summary>
+    /// The account to sign in with at <see cref="CertificateIssuerUrl"/> when it hands certificates only to people
+    /// who are signed in (UDAPED_CERT_ISSUER_EMAIL, UDAPED_CERT_ISSUER_PASSWORD). Unset: <see cref="AccountEmail"/>.
+    /// </summary>
+    public static string? CertificateIssuerEmail => Optional("UDAPED_CERT_ISSUER_EMAIL") ?? AccountEmail;
+
+    /// <summary>The password of <see cref="CertificateIssuerEmail"/>.</summary>
+    public static string? CertificateIssuerPassword => Optional("UDAPED_CERT_ISSUER_PASSWORD") ?? AccountPassword;
+
+    /// <summary>
     /// Use only data-testid hooks, never the visible-label fallbacks (UDAPED_STRICT_HOOKS=1). Proves a UdapEd build
     /// carries every hook the tests use.
     /// </summary>

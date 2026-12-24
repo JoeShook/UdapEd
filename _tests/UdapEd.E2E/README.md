@@ -90,6 +90,11 @@ alt name per flow, so each flow has its own registration and none overwrites ano
 - `https://fhirlabs.net/udaped-e2e/authorization-code`
 - `https://fhirlabs.net/udaped-e2e/tiered-oauth`
 
+A UdapEd with sign-in issues certificates only to people who are signed in. The tests then sign in there
+first, as the account in `UDAPED_CERT_ISSUER_EMAIL` and `UDAPED_CERT_ISSUER_PASSWORD` (when unset, the
+`UDAPED_ACCOUNT_*` pair above). The deploy workflow passes the repository secrets `E2E_ACCOUNT_EMAIL` and
+`E2E_ACCOUNT_PASSWORD` for both.
+
 It is issued automatically the first time a test needs it (or when it is within 30 days of expiry or its SANs no
 longer match), by the deployed UdapEd, which can read the CA from GCP. It is saved outside the repository, by default
 `%LOCALAPPDATA%\UdapEd.E2E\udaped-e2e-client.p12`, and uploaded into the UdapEd under test with the Upload button
