@@ -1,0 +1,227 @@
+@inject IMyCertificateService MyCertificates
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject IClipboardService Clipboard
+
+@* The signed-in person's own client certificates: ask for one, use one in this browser session, revoke one.
+   The server orders them from the certificate service and keeps their private keys; no key ever comes here.
+   Where the server keeps no certificates for people (the desktop app, a server without a database) this
+   shows nothing at all. *@
+@if (_offer is { Available: true } offer)
+{
+    <MudCard Elevation="2" Class="mb-6" data-testid="my-certificates">
+        <MudCardContent>
+            <div class="d-flex align-center mb-1">
+                <MudIcon Icon="@Icons.Material.Outlined.Badge" Color="Color.Primary" Class="mr-2" />
+                <MudText Typo="Typo.h6">My certificates</MudText>
+            </div>
+            <MudText Typo="Typo.body2" Class="mb-3">
+                Client certificates of your own, issued for your account. The private key stays on this UdapEd's server and cannot be downloaded: use the certificate here, or copy its PEM to register it elsewhere.
+            </MudText>
+
+            @if (_certificates.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Class="mb-3" data-testid="my-certificates-empty">You have no certificates yet.</MudText>
+            }
+            else
+            {
+                <MudTable T="MyCertificate" Items="_certificates" Dense="true" Elevation="0" Breakpoint="Breakpoint.Md" Class="mb-3" data-testid="my-certificates-list">
+                    <HeaderContent>
+                        <MudTh>Name</MudTh>
+                        <MudTh>Subject alternative name</MudTh>
+                        <MudTh>Community and profile</MudTh>
+                        <MudTh>Valid</MudTh>
+                        <MudTh>State</MudTh>
+                        <MudTh></MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Name" data-testid="@($"my-certificate-{context.Id:N}")">
+                            <MudText Typo="Typo.body2"><b>@context.Label</b></MudText>
+                            <MudText Typo="Typo.caption" Class="d-block">@context.KeyAlgorithm</MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Subject alternative name">
+                            <MudText Typo="Typo.body2" Style="word-break: break-all;"><code>@context.SubjectAltName</code></MudText>
+                            <MudText Typo="Typo.caption" Class="d-block" Style="word-break: break-all;">Serial @context.SerialNumber</MudText>
+                            <MudText Typo="Typo.caption" Class="d-block" Style="word-break: break-all;">Thumbprint (sha1) @context.Thumbprint</MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Community and profile">
+                            <MudText Typo="Typo.body2"><code>@context.TrustDomain</code></MudText>
+                            <MudText Typo="Typo.caption" Class="d-block">@context.Profile</MudText>
+                        </MudTd>
+                        <MudTd DataLabel="Valid">
+                            <MudText Typo="Typo.body2">@context.NotBefore.ToLocalTime().ToString("d") to @context.NotAfter.ToLocalTime().ToString("d")</MudText>
+                        </MudTd>
+                        <MudTd DataLabel="State">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@StateColor(context)" data-testid="@($"my-certificate-state-{context.Id:N}")">@context.State</MudChip>
+                            @if (context.Active)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Success" data-testid="@($"my-certificate-active-{context.Id:N}")">In use here</MudChip>
+                            }
+                        </MudTd>
+                        <MudTd Style="white-space: nowrap;">
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || !context.Usable)"
+                                       OnClick="@(() => Use(context))" data-testid="@($"my-certificate-use-{context.Id:N}")">Use</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Class="ml-1"
+                                       OnClick="@(() => CopyPem(context))" data-testid="@($"my-certificate-copy-{context.Id:N}")">Copy PEM</MudButton>
+                            <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error" Class="ml-1" Disabled="@(_busy || context.State == MyCertificate.Revoked)"
+                                       OnClick="@(() => Revoke(context))" data-testid="@($"my-certificate-revoke-{context.Id:N}")">Revoke</MudButton>
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+
+            <MudDivider Class="mb-3" />
+            <MudText Typo="Typo.subtitle2" Class="mb-1">Ask for a certificate</MudText>
+
+            @if (!offer.Connected)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" data-testid="my-certificates-not-connected">
+                    Certificates cannot be asked for right now. @offer.Problem
+                </MudAlert>
+            }
+            else if (offer.Profiles.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" data-testid="my-certificates-no-profiles">
+                    The certificate service has not granted this UdapEd a kind of client certificate to ask for yet.
+                </MudAlert>
+            }
+            else
+            {
+                <MudText Typo="Typo.body2" Class="mb-2">
+                    Choose the kind of certificate and give it a name you will recognise. UdapEd makes the key and chooses the certificate's subject alternative name; you may hold @offer.MaxPerAccount at a time.
+                </MudText>
+                <div class="d-flex align-start flex-wrap gap-4">
+                    <div style="width: 420px; max-width: 100%;">
+                        <MudSelect T="MyCertificateProfile" @bind-Value="_profile" Label="Kind of certificate" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   ToStringFunc="@(profile => profile == null ? string.Empty : $"{profile.Profile} in {profile.TrustDomain}")"
+                                   HelperText="@ProfileHelp" Disabled="_busy" data-testid="my-certificates-profile">
+                            @for (var index = 0; index < offer.Profiles.Count; index++)
+                            {
+                                var profile = offer.Profiles[index];
+                                <MudSelectItem T="MyCertificateProfile" Value="profile" data-testid="@($"my-certificates-profile-{index}")">
+                                    @profile.Profile in <code>@profile.TrustDomain</code>
+                                </MudSelectItem>
+                            }
+                        </MudSelect>
+                    </div>
+                    <div style="width: 260px; max-width: 100%;">
+                        <MudTextField T="string" @bind-Value="_label" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                                      MaxLength="@MyCertificateRequest.MaxLabelLength" HelperText="For example: My laptop" Disabled="_busy"
+                                      data-testid="my-certificates-label" />
+                    </div>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-1" OnClick="Order"
+                               Disabled="@(_busy || _profile == null || string.IsNullOrWhiteSpace(_label))" data-testid="my-certificates-order">
+                        Ask for a certificate
+                    </MudButton>
+                </div>
+            }
+        </MudCardContent>
+    </MudCard>
+}
+
+@code {
+    [CascadingParameter] private CascadingAppState AppState { get; set; } = null!;
+
+    private MyCertificateOffer? _offer;
+    private List<MyCertificate> _certificates = [];
+    private MyCertificateProfile? _profile;
+    private string _label = string.Empty;
+    private bool _busy;
+
+    private string ProfileHelp => _profile == null
+        ? string.Empty
+        : $"{(string.IsNullOrWhiteSpace(_profile.Description) ? string.Empty : _profile.Description.TrimEnd('.') + ". ")}Valid for {_profile.ValidityDays} days, {_profile.KeyAlgorithm} key.";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _offer = await MyCertificates.GetOfferAsync();
+
+        if (_offer.Available)
+        {
+            _certificates = await MyCertificates.ListAsync();
+            _profile = _offer.Profiles.FirstOrDefault();
+        }
+    }
+
+    private static Color StateColor(MyCertificate certificate) => certificate.State switch
+    {
+        MyCertificate.Issued => Color.Success,
+        MyCertificate.Expired => Color.Warning,
+        _ => Color.Error
+    };
+
+    private Task Order() => Do(async () =>
+    {
+        var issued = await MyCertificates.OrderAsync(new MyCertificateRequest
+        {
+            TrustDomain = _profile!.TrustDomain, Profile = _profile.Profile, Label = _label.Trim()
+        });
+        _label = string.Empty;
+
+        return $"The certificate \"{issued.Label}\" was issued.";
+    });
+
+    private Task Use(MyCertificate certificate) => Do(async () =>
+    {
+        var status = await MyCertificates.UseAsync(certificate.Id);
+
+        // The same three things the certificate loader records, saved and rendered once.
+        await AppState.SetPropertyAsync(this, nameof(AppState.UdapClientCertificateInfo), status, false, false);
+        await AppState.SetPropertyAsync(this, nameof(AppState.CertificateLoaded), status.CertLoaded == CertLoadedEnum.Positive, false, false);
+        await AppState.SetPropertyAsync(this, nameof(AppState.ClientMode), ClientSecureMode.UDAP);
+
+        return $"\"{certificate.Label}\" is now the client certificate for this browser session.";
+    });
+
+    private async Task Revoke(MyCertificate certificate)
+    {
+        if (await DialogService.ShowMessageBoxAsync(
+                $"Revoke \"{certificate.Label}\"?",
+                "Servers stop trusting the certificate and its private key is disabled. This cannot be undone.",
+                yesText: "Revoke", cancelText: "Keep") != true)
+        {
+            return;
+        }
+
+        await Do(async () =>
+        {
+            await MyCertificates.RevokeAsync(certificate.Id);
+
+            return $"\"{certificate.Label}\" was revoked.";
+        });
+    }
+
+    private async Task CopyPem(MyCertificate certificate)
+    {
+        await Clipboard.CopyToClipboard(certificate.CertificatePem);
+        Snackbar.Add("The certificate was copied. It holds no private key.", Severity.Info);
+    }
+
+    /// <summary>Runs one change, says how it went, and shows the list as the server has it afterwards.</summary>
+    private async Task Do(Func<Task<string>> change)
+    {
+        _busy = true;
+
+        try
+        {
+            Snackbar.Add(await change(), Severity.Success);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            try
+            {
+                _certificates = await MyCertificates.ListAsync();
+            }
+            catch (HttpRequestException)
+            {
+                // The list on screen stays as it was; the next change reads it again.
+            }
+
+            _busy = false;
+        }
+    }
+}

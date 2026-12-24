@@ -1,0 +1,171 @@
+#region (c) 2026 Joseph Shook. All rights reserved.
+// /*
+//  Authors:
+//     Joseph Shook   Joseph.Shook@Surescripts.com
+//
+//  See LICENSE in the project root for license information.
+// */
+#endregion
+
+using Microsoft.AspNetCore.Mvc;
+using UdapEd.Server.Certificates;
+using UdapEd.Shared.Model;
+
+namespace UdapEd.Server.Controllers;
+
+/// <summary>
+/// The signed-in person's own client certificates. It answers 404 when this UdapEd keeps none (no database)
+/// and 401 to a visitor. A certificate id that belongs to someone else answers 404, as one that does not exist.
+/// Nothing here returns a private key.
+/// </summary>
+[ApiController]
+[Route("api/my-certificates")]
+[ResponseCache(NoStore = true)]
+public class MyCertificatesController(ILogger<MyCertificatesController> logger) : ControllerBase
+{
+    /// <summary>The kinds of certificate that can be asked for, or one sentence about why none can.</summary>
+    [HttpGet("profiles")]
+    public async Task<ActionResult<MyCertificateOffer>> Profiles(CancellationToken token)
+    {
+        if (Who(out var certificates, out _) is { } refusal)
+        {
+            return refusal;
+        }
+
+        return await certificates.OfferAsync(token);
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<List<MyCertificate>>> List(CancellationToken token)
+    {
+        if (Who(out var certificates, out var owner) is { } refusal)
+        {
+            return refusal;
+        }
+
+        var mine = await certificates.ListAsync(owner, token);
+        var active = HttpContext.Session.AccountClientCertificate();
+
+        foreach (var certificate in mine)
+        {
+            certificate.Active = certificate.Id == active;
+        }
+
+        return mine;
+    }
+
+    [HttpPost]
+    public async Task<ActionResult<MyCertificate>> Order([FromBody] MyCertificateRequest request, CancellationToken token)
+    {
+        if (Who(out var certificates, out var owner) is { } refusal)
+        {
+            return refusal;
+        }
+
+        try
+        {
+            return await certificates.OrderAsync(owner, request, $"{Request.Scheme}://{Request.Host}", token);
+        }
+        catch (AccountCertificateException ex)
+        {
+            return Refused(ex);
+        }
+    }
+
+    /// <summary>Makes the certificate the client certificate this browser session signs with.</summary>
+    [HttpPost("{id:guid}/use")]
+    public async Task<ActionResult<CertificateStatusViewModel>> Use(Guid id, CancellationToken token)
+    {
+        if (Who(out var certificates, out var owner) is { } refusal)
+        {
+            return refusal;
+        }
+
+        CertificateWithKey? withKey;
+
+        try
+        {
+            withKey = await certificates.WithKeyAsync(owner, id, token);
+        }
+        catch (AccountCertificateException ex)
+        {
+            return Refused(ex);
+        }
+
+        if (withKey == null)
+        {
+            return NotFound();
+        }
+
+        // The same way in as a certificate file the person uploads.
+        var status = HttpContext.Session.ActivateClientCertificate(withKey.Pkcs12, logger, withKey.Password);
+
+        if (status.CertLoaded == CertLoadedEnum.InvalidPassword)
+        {
+            return Conflict("The certificate could not be loaded.");
+        }
+
+        // It is the person's own, so it leaves the session when they sign out.
+        HttpContext.Session.MarkClientCertificateFromAccount(id);
+
+        return status;
+    }
+
+    [HttpPost("{id:guid}/revoke")]
+    public async Task<ActionResult<MyCertificate>> Revoke(Guid id, CancellationToken token)
+    {
+        if (Who(out var certificates, out var owner) is { } refusal)
+        {
+            return refusal;
+        }
+
+        MyCertificate? revoked;
+
+        try
+        {
+            revoked = await certificates.RevokeAsync(owner, id, token);
+        }
+        catch (AccountCertificateException ex)
+        {
+            return Refused(ex);
+        }
+
+        if (revoked == null)
+        {
+            return NotFound();
+        }
+
+        // A session must not go on signing with a certificate its owner has just revoked.
+        if (HttpContext.Session.AccountClientCertificate() == id)
+        {
+            HttpContext.Session.ClearClientCertificate();
+        }
+
+        return revoked;
+    }
+
+    private ActionResult Refused(AccountCertificateException refusal) =>
+        refusal.Invalid ? BadRequest(refusal.Message) : Conflict(refusal.Message);
+
+    /// <summary>Returns the refusal, or null with the service and the person filled in.</summary>
+    private ActionResult? Who(out AccountCertificateService certificates, out CertificateOwner owner)
+    {
+        certificates = HttpContext.RequestServices.GetService<AccountCertificateService>()!;
+        var issuer = User.FindFirst("iss")?.Value ?? string.Empty;
+        var subject = User.FindFirst("sub")?.Value ?? string.Empty;
+        var email = User.FindFirst("email")?.Value;
+        owner = new CertificateOwner(issuer, subject, string.IsNullOrWhiteSpace(email) ? subject : email);
+
+        if (certificates == null)
+        {
+            return NotFound();
+        }
+
+        if (User.Identity?.IsAuthenticated != true || issuer.Length == 0 || subject.Length == 0)
+        {
+            return Unauthorized();
+        }
+
+        return null;
+    }
+}

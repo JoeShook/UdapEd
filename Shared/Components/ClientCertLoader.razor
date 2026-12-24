@@ -1,5 +1,26 @@
 <InputFile id="fileInput" OnChange="UploadFilesAsync" hidden />
 
+@* A signed-in person's own certificates come first. Nothing is shown to a visitor, or to someone with none. *@
+@if (_myCertificates.Count > 0)
+{
+    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="my-2" data-testid="cert-mine">
+        <div style="width: 340px; max-width: 100%;">
+            <MudSelect T="MyCertificate" @bind-Value="_myCertificate" Label="Use one of my certificates" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(certificate => certificate == null ? string.Empty : $"{certificate.Label} ({certificate.TrustDomain})")"
+                       data-testid="cert-mine-select">
+                @foreach (var certificate in _myCertificates)
+                {
+                    <MudSelectItem T="MyCertificate" Value="certificate" data-testid="@($"cert-mine-{certificate.Id:N}")">
+                        @certificate.Label <span class="mud-text-secondary">(@certificate.TrustDomain)</span>
+                    </MudSelectItem>
+                }
+            </MudSelect>
+        </div>
+        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="@MyCertificateColor" StartIcon="@AppState.CertificateIcon"
+                   Disabled="@(_myCertificate == null)" OnClick="UseMyCertificate" data-testid="cert-mine-use">Use</MudButton>
+    </MudStack>
+}
+
 <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="my-2">
     <MudFab HtmlTag="label"
             Size="Size.Small"
@@ -11,7 +32,7 @@
             for="fileInput"/>
     <MudMenu Label="Load Pre-packaged Cert"
              StartIcon="@AppState.CertificateIcon"
-             Color="@PrePackagedCertLoadedColor"
+             Color="@PrePackagedColor"
              Size="Size.Small"
              Variant="Variant.Filled"
              data-testid="cert-prepackaged-menu">

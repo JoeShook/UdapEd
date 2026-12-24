@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 using UdapEd.Server.Accounts;
+using UdapEd.Server.Certificates;
 using UdapEd.Server.Data;
 using UdapEd.Shared.Model;
 
@@ -89,6 +90,13 @@ public class AccountController(IOptions<AccountOptions> options) : Controller
     [HttpGet("account/sign-out")]
     public IActionResult SignOutOfUdapEd()
     {
+        // A client certificate that came from the account leaves the browser session with the account. One the
+        // person uploaded, or a packaged test certificate, was never the account's and stays.
+        if (HttpContext.Session.AccountClientCertificate() != null)
+        {
+            HttpContext.Session.ClearClientCertificate();
+        }
+
         if (!_options.Enabled || User.Identity?.IsAuthenticated != true)
         {
             return LocalRedirect("/");

@@ -16,6 +16,9 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
     [CascadingParameter] private CascadingAppState AppState { get; set; } = null!;
     [Inject] private IDialogService DialogService { get; set; } = null!;
     [Inject] private IJSRuntime JSRuntime { get; set; } = null!;
+    [Inject] private IAccountService Accounts { get; set; } = null!;
+    [Inject] private IMyCertificateService MyCertificates { get; set; } = null!;
+    [Inject] private ISnackbar Snackbar { get; set; } = null!;
     private readonly PeriodicTimer _periodicTimer = new PeriodicTimer(TimeSpan.FromMinutes(5));
     private bool _checkServerSession = true;
 
@@ -23,6 +26,19 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
     public Color PrePackagedCertLoadedColor = Color.Default;
 
     private readonly IReadOnlyList<ClientCertEntry> _prePackagedCerts = PrePackagedClientCerts.Entries;
+
+    /// <summary>The signed-in person's own certificates that are still good. Empty for a visitor.</summary>
+    private List<MyCertificate> _myCertificates = [];
+    private MyCertificate? _myCertificate;
+
+    /// <summary>True while the session's certificate is one of the person's own.</summary>
+    private bool _myCertificateActive;
+
+    // The server reports one of the person's own certificates like a packaged one: not a file they uploaded.
+    // So the colour worked out for the packaged menu belongs on whichever of the two the certificate came from.
+    private Color MyCertificateColor => _myCertificateActive ? PrePackagedCertLoadedColor : Color.Default;
+
+    private Color PrePackagedColor => _myCertificateActive ? Color.Default : PrePackagedCertLoadedColor;
 
     protected override async Task OnInitializedAsync()
     {
@@ -47,8 +63,54 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
             SetCertLoadedColor(clientCertificateLoadStatus?.CertLoaded, ref PrePackagedCertLoadedColor);
         }
 
+        await LoadMyCertificates();
+
         await JSRuntime.InvokeVoidAsync("pageEventHandlers.registerHandlers");
         RunTimer();
+    }
+
+    /// <summary>Asks for the person's own certificates, only when someone is signed in. A failure leaves the loader as it always was.</summary>
+    private async Task LoadMyCertificates()
+    {
+        try
+        {
+            if (!(await Accounts.GetAccountAsync()).SignedIn)
+            {
+                return;
+            }
+
+            _myCertificates = [.. (await MyCertificates.ListAsync()).Where(certificate => certificate.State == MyCertificate.Issued)];
+            _myCertificate = _myCertificates.FirstOrDefault(certificate => certificate.Active) ?? _myCertificates.FirstOrDefault();
+            _myCertificateActive = _myCertificate is { Active: true };
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Could not read the account's certificates: {ex.Message}");
+        }
+    }
+
+    private async Task UseMyCertificate()
+    {
+        if (_myCertificate == null)
+        {
+            return;
+        }
+
+        CertificateStatusViewModel certViewModel;
+
+        try
+        {
+            certViewModel = await MyCertificates.UseAsync(_myCertificate.Id);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+            return;
+        }
+
+        _myCertificateActive = true;
+        SetCertLoadedColor(certViewModel.CertLoaded, ref PrePackagedCertLoadedColor, commit: false);
+        await ApplyLoadedCertificate(certViewModel);
     }
 
     [JSInvokable("ClientCertLoader_OnPageFocus")]
@@ -99,6 +161,7 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
     private async Task LoadPrePackagedCert(ClientCertEntry cert)
     {
         var certViewModel = await RegisterService.LoadTestCertificate(cert.CertificateName);
+        _myCertificateActive = false;
         SetCertLoadedColor(certViewModel?.CertLoaded, ref PrePackagedCertLoadedColor, commit: false);
         await ApplyLoadedCertificate(certViewModel);
     }
@@ -188,6 +251,8 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
         var dialog = await DialogService.ShowAsync<Password_Dialog>("Certificate Password", options);
         var result = await dialog.Result;
         var certViewModel = await RegisterService.ValidateCertificate(result.Data?.ToString() ?? "");
+        // A wrong password leaves the session's certificate as it was.
+        _myCertificateActive = _myCertificateActive && certViewModel?.CertLoaded == CertLoadedEnum.InvalidPassword;
         SetCertLoadedColor(certViewModel?.CertLoaded, ref CertLoadedColor, commit: false);
         await ApplyLoadedCertificate(certViewModel);
     }

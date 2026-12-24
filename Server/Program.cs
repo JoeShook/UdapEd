@@ -23,6 +23,7 @@ using Microsoft.Extensions.Http;
 using Udap.Common.Certificates;
 using UdapEd.Server;
 using UdapEd.Server.Accounts;
+using UdapEd.Server.Certificates;
 using UdapEd.Server.Data;
 using UdapEd.Server.Extensions;
 using UdapEd.Server.Rest;
@@ -308,6 +309,9 @@ var hasDatabase = builder.AddUdapEdDatabase();
 if (hasDatabase)
 {
     builder.AddSigyllConnection();
+
+    // A signed-in person's own client certificates are ordered from Sigyll and recorded in the database.
+    builder.AddAccountCertificates();
 }
 
 // Signing in to UdapEd itself is optional too. Without the "Accounts" settings everyone is a visitor.

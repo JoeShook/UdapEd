@@ -13,6 +13,7 @@ using Microsoft.Extensions.Options;
 using Npgsql;
 using UdapEd.Server.Accounts;
 using UdapEd.Server.Admin;
+using UdapEd.Server.Certificates;
 
 namespace UdapEd.Server.Data;
 
@@ -47,6 +48,9 @@ public static class UdapEdDatabase
         var sigyllSecret = builder.Configuration.GetSection(SigyllApiOptions.Section).Get<SigyllApiOptions>()?.KeySecret;
         var accountsSecret = PrivateKeyVaults.AccountsSecret(
             builder.Configuration.GetSection(AccountOptions.Section).Get<AccountOptions>()?.KeySecret, sigyllSecret);
+        var certificatesSecret = PrivateKeyVaults.SecretName(
+            builder.Configuration.GetSection(AccountCertificateOptions.Section).Get<AccountCertificateOptions>()?.KeySecret, sigyllSecret,
+            AccountCertificateOptions.DefaultKeySecret);
         var development = builder.Environment.IsDevelopment();
 
         builder.Services.AddHttpClient(nameof(SecretManagerKeyVault));
@@ -59,7 +63,8 @@ public static class UdapEdDatabase
             return new PrivateKeyVaults(new Dictionary<string, IPrivateKeyVault>
             {
                 [ApiClientKeyService.Sigyll] = Vault(sigyllSecret, "SigyllApi:KeySecret"),
-                [ApiClientKeyService.Accounts] = Vault(accountsSecret, "Accounts:KeySecret")
+                [ApiClientKeyService.Accounts] = Vault(accountsSecret, "Accounts:KeySecret"),
+                [AccountCertificateService.VaultPurpose] = Vault(certificatesSecret, "AccountCertificates:KeySecret")
             });
         });
         builder.Services.AddSingleton<ApiClientKeyService>();
