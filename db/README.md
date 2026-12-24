@@ -33,6 +33,10 @@ and UdapEd has sign-in. The first account is `admin@udaped.dev.localhost`, an ad
 password is made on the first run and shown in the dashboard under Parameters as `accounts-setup-password`;
 the first sign-in asks for a new one. The names are in the AppHost's `appsettings.json` under `LocalAccounts`.
 
+The accounts server's emails (confirm your address, reset your password) go to Mailpit, a local inbox at
+`http://localhost:8025`; nothing leaves the machine. The container, `dev-mailpit`, is the one Sigyll's AppHost
+uses: whichever starts first creates it and the other reuses it.
+
 ## Tests
 
 `_tests/UdapEd.Server.Tests` starts PostgreSQL and Flyway in containers, so it needs Docker.

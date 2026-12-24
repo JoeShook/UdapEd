@@ -89,6 +89,30 @@ if (File.Exists(accountsProject))
         .WithEnvironment("Accounts__BootstrapAdmin__Password", setupPassword)
         .WaitForCompletion(accountsFlyway);
 
+    // Mail on this machine: Mailpit takes what the accounts server sends (confirm your address, reset your
+    // password) and shows it in a web inbox, http://localhost:8025; nothing leaves the machine. A persistent
+    // container on fixed ports, described exactly as Sigyll's AppHost describes it (resource "mailpit", the
+    // same name, image and ports), so whichever AppHost starts first creates it and the other reuses it.
+    // Mail:Mode "none" in user secrets leaves the accounts server's own Smtp settings alone.
+    var mail = builder.Configuration.GetSection("Mail");
+    if (!string.Equals(mail["Mode"], "none", StringComparison.OrdinalIgnoreCase))
+    {
+        var smtpPort = int.TryParse(mail["SmtpPort"], out var smtp) ? smtp : 1025;
+        var mailpit = builder.AddContainer("mailpit", "axllent/mailpit", mail["ImageTag"] ?? "v1.35.1")
+            .WithContainerName(mail["ContainerName"] ?? "dev-mailpit")
+            .WithLifetime(ContainerLifetime.Persistent)
+            .WithEndpoint(port: smtpPort, targetPort: 1025, name: "smtp", scheme: "tcp", isProxied: false)
+            .WithHttpEndpoint(port: int.TryParse(mail["InboxPort"], out var inbox) ? inbox : 8025, targetPort: 8025, name: "inbox", isProxied: false);
+
+        accounts
+            .WithEnvironment("Smtp__Host", "localhost")
+            .WithEnvironment("Smtp__Port", smtpPort.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .WithEnvironment("Smtp__UseTls", "false")
+            .WithEnvironment("Smtp__From", mail["FromAddress"] ?? "accounts@accounts.dev.localhost")
+            .WithEnvironment("Smtp__FromName", "SecuredControls (local)")
+            .WaitFor(mailpit);
+    }
+
     udaped
         .WithEnvironment("Accounts__Authority", local["Authority"] ?? "https://accounts.dev.localhost:7300")
         .WithEnvironment("Accounts__ClientId", local["ClientId"] ?? "udaped-local")
