@@ -170,9 +170,15 @@ public sealed class SecretManagerKeyVault(HttpClient http, string secret) : IPri
     }
 
     /// <summary>A reference is only followed when it is a version of this vault's own secret.</summary>
+    /// <summary>
+    /// The version a stored reference names, as a path under this vault's own secret. Secret Manager answers
+    /// with the project's number where the secret was named by the project's id, so the two are not compared
+    /// as text: the reference must name this secret, and only its version is taken from it.
+    /// </summary>
     private string Mine(string reference) =>
-        reference.StartsWith(secret + "/versions/", StringComparison.Ordinal) && !reference.Contains("..")
-            ? reference
+        reference.Split('/') is ["projects", _, "secrets", var name, "versions", { Length: > 0 } version]
+        && name == secret[(secret.LastIndexOf('/') + 1)..] && version.All(char.IsAsciiLetterOrDigit)
+            ? $"{secret}/versions/{version}"
             : throw new InvalidOperationException("The key reference does not belong to this vault.");
 
     private async Task<HttpRequestMessage> Request(HttpMethod method, string path, CancellationToken token)
