@@ -86,6 +86,7 @@
                    {
                        <MudMenuItem Href="admin/sigyll-client" data-testid="toolbar-admin-sigyll">Sigyll API client key</MudMenuItem>
                        <MudMenuItem Href="admin/accounts-client" data-testid="toolbar-admin-accounts">Accounts sign-in key</MudMenuItem>
+                       <MudMenuItem OnClick="AdministerAccounts" Icon="@Icons.Material.Outlined.ManageAccounts" data-testid="toolbar-admin-users">Manage accounts and apps</MudMenuItem>
                    }
                    <MudMenuItem OnClick="SignOut" Icon="@Icons.Material.Outlined.Logout" data-testid="toolbar-sign-out">Sign out</MudMenuItem>
                </ChildContent>
@@ -143,6 +144,9 @@
     /// <summary>Signing in leaves the app and comes back to the page the person was on.</summary>
     // A full page load: the address is the server's, not a page of this app.
     private void SignOut() => Nav.NavigateTo("account/sign-out", forceLoad: true);
+
+    // On the accounts server, which asks for its own sign-in and second step.
+    private void AdministerAccounts() => Nav.NavigateTo("account/administration", forceLoad: true);
 
     private void SignIn() =>
         Nav.NavigateTo($"account/sign-in?returnUrl={Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri))}", forceLoad: true);

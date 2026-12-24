@@ -62,6 +62,21 @@ public class AccountController(IOptions<AccountOptions> options) : Controller
         return Redirect(_options.Authority!.TrimEnd('/') + "/" + _options.SignUpPath.TrimStart('/'));
     }
 
+    /// <summary>
+    /// To the provider's administration pages, for an administrator of this UdapEd. The provider decides for
+    /// itself who may open them; this only spares everyone else the trip.
+    /// </summary>
+    [HttpGet("account/administration")]
+    public IActionResult ProviderAdministration()
+    {
+        if (!_options.Enabled || User.Identity?.IsAuthenticated != true || !User.IsInRole(_options.AdminRole))
+        {
+            return NotFound();
+        }
+
+        return Redirect(_options.Authority!.TrimEnd('/') + "/" + _options.AdminPath.TrimStart('/'));
+    }
+
     [HttpGet("account/sign-out")]
     public IActionResult SignOutOfUdapEd()
     {

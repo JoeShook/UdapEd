@@ -70,6 +70,20 @@ public class AccountAndProfileTests(DatabaseFixture fixture)
     }
 
     [Fact]
+    public async Task OnlyAnAdministratorIsSentToTheProvidersAdministrationPages()
+    {
+        await using var factory = ServerFactory.Create(fixture.RuntimeConnectionString, accounts: true);
+
+        (await factory.Visitor().GetAsync("account/administration")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await factory.SignedIn(Person()).GetAsync("account/administration")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        var sent = await factory.SignedIn(Person(), "admin").GetAsync("account/administration");
+
+        sent.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        sent.Headers.Location!.OriginalString.ShouldBe("https://accounts.example/Admin");
+    }
+
+    [Fact]
     public async Task AVisitorHasNoProfile()
     {
         await using var factory = ServerFactory.Create(fixture.RuntimeConnectionString, accounts: true);

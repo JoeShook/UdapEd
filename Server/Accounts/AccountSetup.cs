@@ -47,6 +47,9 @@ public class AccountOptions
     /// <summary>The provider's page for creating an account, under <see cref="Authority"/>.</summary>
     public string SignUpPath { get; set; } = "Account/Register";
 
+    /// <summary>The provider's own administration pages (accounts and apps), under <see cref="Authority"/>.</summary>
+    public string AdminPath { get; set; } = "Admin";
+
     /// <summary>The role, as the provider names it, that makes an account an administrator of this UdapEd.</summary>
     public string AdminRole { get; set; } = "admin";
 
