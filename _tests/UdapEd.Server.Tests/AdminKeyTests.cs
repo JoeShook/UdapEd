@@ -327,4 +327,83 @@ public class AdminKeyTests(DatabaseFixture fixture) : IAsyncLifetime
         options.ClientSecret.ShouldBeNull();
         options.UsePkce.ShouldBeTrue();
     }
+
+    private const string PublishedUrl = UdapEd.Server.Accounts.AccountSetup.KeysPath;
+
+    private static async Task<List<JsonElement>> PublishedAsync(HttpClient client)
+    {
+        var response = await client.GetAsync(PublishedUrl);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/jwk-set+json");
+        var body = await response.Content.ReadAsStringAsync();
+        body.ShouldNotContain("\"d\"");
+
+        using var set = JsonDocument.Parse(body);
+        return [.. set.RootElement.GetProperty("keys").EnumerateArray().Select(key => key.Clone())];
+    }
+
+    [Fact]
+    public async Task AnyoneReadsThePublicHalvesOfTheAccountsKeysAUdapEdMaySignWith()
+    {
+        using var visitor = _factory.Visitor();
+        using var admin = Admin();
+        (await PublishedAsync(visitor)).ShouldBeEmpty();
+
+        // A waiting key is published too: the provider must know it before UdapEd can sign with it.
+        var first = (await (await admin.PostAsync(AccountsUrl, null)).Content.ReadFromJsonAsync<ApiClientKey>())!;
+        var published = (await PublishedAsync(visitor)).Single();
+        published.GetProperty("kid").GetString().ShouldBe(first.KeyId);
+        published.EnumerateObject().Select(p => p.Name).ShouldBe(["kty", "crv", "x", "y", "kid", "alg", "use"], ignoreOrder: true);
+
+        (await admin.PostAsync($"{AccountsUrl}/{first.KeyId}/confirm", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var second = (await (await admin.PostAsync(AccountsUrl, null)).Content.ReadFromJsonAsync<ApiClientKey>())!;
+        (await PublishedAsync(visitor)).Select(k => k.GetProperty("kid").GetString()).ShouldBe([second.KeyId, first.KeyId]);
+
+        // A retired key is no longer published, and the Sigyll key never is.
+        (await admin.PostAsync($"{AccountsUrl}/{second.KeyId}/confirm", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await admin.PostAsync(Url, null);
+        (await PublishedAsync(visitor)).Single().GetProperty("kid").GetString().ShouldBe(second.KeyId);
+    }
+
+    [Fact]
+    public async Task AskedToUdapEdMakesItsAccountsKeyAtFirstStartAndOnlyWhenItHasNone()
+    {
+        async Task<List<JsonElement>> StartAsync()
+        {
+            await using var factory = _factory.WithWebHostBuilder(builder => builder.UseSetting("Accounts:MakeFirstKey", "true"));
+            using var visitor = factory.Visitor();
+            var keys = await PublishedAsync(visitor);
+
+            // The key is made beside start-up, not before it.
+            for (var tries = 0; keys.Count == 0 && tries < 100; tries++)
+            {
+                await Task.Delay(100);
+                keys = await PublishedAsync(visitor);
+            }
+
+            return keys;
+        }
+
+        var made = (await StartAsync()).Single();
+        _accountsVault.Stored.Count.ShouldBe(1);
+        _vault.Stored.ShouldBeEmpty();
+
+        using var admin = Admin();
+        var key = (await admin.GetFromJsonAsync<ApiClientKeys>(AccountsUrl))!.Keys.Single();
+        key.KeyId.ShouldBe(made.GetProperty("kid").GetString());
+        key.State.ShouldBe("current");
+        key.CreatedBy.ShouldBe(UdapEd.Server.Accounts.FirstAccountsKey.MadeBy);
+
+        // The next start finds the key and makes no other.
+        (await StartAsync()).Single().GetProperty("kid").GetString().ShouldBe(key.KeyId);
+        _accountsVault.Stored.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task WithoutADatabaseThereAreNoKeysToPublish()
+    {
+        await using var factory = ServerFactory.Create(accounts: true);
+
+        (await factory.Visitor().GetAsync(PublishedUrl)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
 }
