@@ -58,3 +58,22 @@ The database is `udaped` on the Cloud SQL instance `udap-pg`. Nobody signs in to
   Run service. Its connection string is `Host=127.0.0.1;Port=5432;Database=udaped;Username=<login>;SSL Mode=Disable`.
 - One-time grants, made as the instance's `postgres` user: `CONNECT, CREATE` on the database to the migration
   login, `CONNECT` to the server's login, and `CONNECT` taken away from `PUBLIC`.
+
+### Private keys are not in the database
+
+A table that records a key holds only `vault_reference`. The key itself is a version of a Secret Manager
+secret, one secret for each kind of key. An operator makes each secret once, empty, and gives the server's
+service account three roles on that secret alone: Secret Accessor, Secret Version Adder and Secret Version
+Manager (to disable a version). The server adds, reads and disables versions; it cannot make a secret.
+
+| Kind of key | Setting | Name when the setting is left out |
+|---|---|---|
+| UdapEd's client key for Sigyll | `SigyllApi:KeySecret` | none: without it there is no vault |
+| UdapEd's key for the accounts server | `Accounts:KeySecret` | `udaped-accounts-client-key` |
+| The keys of people's own certificates (`account_certificate`) | `AccountCertificates:KeySecret` | `udaped-account-certificate-keys` |
+
+A name without its project is looked for in the project of the Sigyll key's secret. On a developer's machine
+the keys are files under the user's local application data instead, and none of this is needed.
+
+`AccountCertificates:PublicOrigin` is the address a person's own certificate is named under. Both deploys set
+it to the public address; on a developer's machine it is left out and the address in the browser is used.
