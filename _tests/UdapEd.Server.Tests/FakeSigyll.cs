@@ -99,6 +99,20 @@ public sealed class FakeSigyll : HttpMessageHandler
     /// <summary>The keys Sigyll would make for a granted profile, when not the usual RSA-2048 and ECDSA-P384.</summary>
     public Dictionary<(string TrustDomain, string Profile), string[]> KeyAlgorithms { get; } = [];
 
+    /// <summary>
+    /// What every name this client asks for must start with, as the portal's setting for the app; empty for no limit.
+    /// </summary>
+    public List<string> UriPrefixes { get; } = [];
+
+    /// <summary>
+    /// Granted pairs the trust domain no longer offers, with the authority's reason: left out of the profiles,
+    /// and an order for one is refused.
+    /// </summary>
+    public Dictionary<(string TrustDomain, string Profile), string> NoLongerOffered { get; } = [];
+
+    /// <summary>The Content-Type of the last revoke request; null when it carried no content.</summary>
+    public string? LastRevokeContentType { get; private set; }
+
     /// <summary>The serial numbers revoked so far, in order.</summary>
     public List<string> Revoked { get; } = [];
 
@@ -353,11 +367,12 @@ public sealed class FakeSigyll : HttpMessageHandler
         {
             return Reply(HttpStatusCode.OK, "application/json", new Dictionary<string, object?>
             {
-                ["profiles"] = Grants.Select(g => new Dictionary<string, object?>
+                ["profiles"] = Grants.Where(g => !NoLongerOffered.ContainsKey(g)).Select(g => new Dictionary<string, object?>
                 {
                     ["trustDomain"] = g.TrustDomain, ["profile"] = g.Profile, ["description"] = null, ["certificateType"] = "EndEntityClient",
                     ["sanTypes"] = SanTypes.GetValueOrDefault(g, ["uri", "dns"]), ["maxValidityDays"] = 365, ["serverMadeKey"] = true, ["p12IncludesRoot"] = false,
-                    ["keyAlgorithms"] = KeyAlgorithms.GetValueOrDefault(g, ["RSA-2048", "ECDSA-P384"])
+                    ["keyAlgorithms"] = KeyAlgorithms.GetValueOrDefault(g, ["RSA-2048", "ECDSA-P384"]),
+                    ["uriPrefixes"] = UriPrefixes.ToList()
                 }).ToList()
             });
         }
@@ -392,10 +407,18 @@ public sealed class FakeSigyll : HttpMessageHandler
             }
 
             var reason = "unspecified";
+            var revokeBody = request.Content == null ? string.Empty : await request.Content.ReadAsStringAsync();
+            LastRevokeContentType = request.Content?.Headers.ContentType?.ToString();
 
-            if (request.Content != null && await request.Content.ReadAsStringAsync() is { Length: > 0 } body)
+            // A body announced as JSON is read as JSON, and nothing at all is not JSON.
+            if (revokeBody.Length == 0 && request.Content?.Headers.ContentType?.MediaType?.EndsWith("json", StringComparison.OrdinalIgnoreCase) == true)
             {
-                reason = JsonDocument.Parse(body).RootElement.GetProperty("reason").GetString() ?? reason;
+                return Problem(400, "invalid-request", "The request is not valid.", "The body is not JSON. Send no Content-Type with an empty body.");
+            }
+
+            if (revokeBody.Length > 0)
+            {
+                reason = JsonDocument.Parse(revokeBody).RootElement.GetProperty("reason").GetString() ?? reason;
             }
 
             Revoked.Add(Uri.UnescapeDataString(revoked));
@@ -435,6 +458,28 @@ public sealed class FakeSigyll : HttpMessageHandler
         if (!Grants.Contains((Text("trustDomain") ?? "", Text("profile") ?? "")))
         {
             return Problem(403, "not-granted", "The client may not use this trust domain and profile.", "GET /api/v1/profiles lists what the client may ask for.");
+        }
+
+        if (NoLongerOffered.TryGetValue((Text("trustDomain") ?? "", Text("profile") ?? ""), out var notOffered))
+        {
+            return Problem(400, "issuance-refused", "The certificate authority refused to issue.", notOffered);
+        }
+
+        if (UriPrefixes.Count > 0)
+        {
+            // Every name must be a uri that starts with a prefix, letter for letter, and goes on after it.
+            var notAllowed = sans.EnumerateArray()
+                .Select(san => (Type: san.GetProperty("type").GetString() ?? "", Value: san.GetProperty("value").GetString() ?? ""))
+                .Where(san => san.Type != "uri" || !UriPrefixes.Any(prefix =>
+                    san.Value.StartsWith(prefix, StringComparison.Ordinal) && san.Value.Length > prefix.Length))
+                .Select(san => $"{san.Type} '{san.Value}'")
+                .ToList();
+
+            if (notAllowed.Count > 0)
+            {
+                return Problem(403, "name-not-allowed", "The client may not ask for that name.",
+                    $"This app may ask only for uri names that start with {string.Join(" or ", UriPrefixes)}. Not allowed: {string.Join(", ", notAllowed)}.");
+            }
         }
 
         var key = request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null;

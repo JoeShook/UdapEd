@@ -23,6 +23,12 @@ public class MyCertificateOffer
 
     public List<MyCertificateProfile> Profiles { get; set; } = [];
 
+    /// <summary>
+    /// One sentence about where a certificate's subject alternative name comes from: the prefix the certificate
+    /// service set for this UdapEd, or this UdapEd's own address. Null when nothing is offered.
+    /// </summary>
+    public string? NamesFrom { get; set; }
+
     /// <summary>How many certificates a person may have that are issued and not yet expired.</summary>
     public int MaxPerAccount { get; set; }
 }

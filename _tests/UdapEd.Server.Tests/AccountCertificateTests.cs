@@ -517,6 +517,8 @@ public class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLifetime
 
         refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         said.ShouldContain("Try again in 2 minutes");
+        // Which limit it was is said in Sigyll's words, the detail included.
+        said.ShouldContain("Too many certificates. This client has had 20 certificates in the last hour.");
         (await Rows()).ShouldBe(0);
         _certificateKeys.Disabled.ShouldBe([_certificateKeys.Stored.Keys.Single()]);
         (await List(person)).ShouldBeEmpty();
@@ -566,6 +568,98 @@ public class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLifetime
         (await Rows()).ShouldBe(0);
         _certificateKeys.Disabled.Count.ShouldBe(1);
         _sigyll.Revoked.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task WhenSigyllSetsAPrefixForUdapEdEveryNameStartsWithItAndThePageSaysSo()
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+
+        // Without a prefix the name comes from this UdapEd's own address, and the page says that.
+        var before = (await person.GetFromJsonAsync<MyCertificateOffer>($"{Mine}/profiles"))!;
+        before.NamesFrom.ShouldBe("Names start with https://localhost/client/ which is this UdapEd's own address.");
+        (await Order(person, "Before")).SubjectAltName.ShouldStartWith("https://localhost/client/");
+
+        _sigyll.UriPrefixes.Add("https://udaped.fhirlabs.net/client/");
+
+        var offer = (await person.GetFromJsonAsync<MyCertificateOffer>($"{Mine}/profiles"))!;
+        offer.NamesFrom.ShouldBe("Names start with https://udaped.fhirlabs.net/client/ as set for UdapEd in Sigyll.");
+
+        var ordered = await Order(person, "After");
+        ordered.SubjectAltName.ShouldBe($"https://udaped.fhirlabs.net/client/{ordered.Id:N}");
+        var sent = _sigyll.LastOrder!.Value.GetProperty("subjectAltNames").EnumerateArray().ShouldHaveSingleItem();
+        sent.GetProperty("type").GetString().ShouldBe("uri");
+        sent.GetProperty("value").GetString().ShouldBe(ordered.SubjectAltName);
+    }
+
+    [Fact]
+    public async Task ANameSigyllDoesNotAllowIsRefusedInSigyllsWordsAndShownInTheMechanics()
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+        _sigyll.UriPrefixes.Add("https://udaped.fhirlabs.net/client/");
+
+        // The prefix changes at Sigyll between reading the profiles and the order: the name no longer fits.
+        _sigyll.InFront = request =>
+        {
+            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/api/v1/certificates")
+            {
+                _sigyll.UriPrefixes[0] = "https://elsewhere.example/apps/";
+            }
+
+            return null;
+        };
+
+        var response = await Ask(person, showMechanics: true);
+        var said = await response.Content.ReadAsStringAsync();
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var refusal = JsonSerializer.Deserialize<MyCertificateRefusal>(said, Web)!;
+        refusal.Message.ShouldStartWith("Sigyll refused while ordering the certificate. Sigyll said: The client may not ask for that name. " +
+            "This app may ask only for uri names that start with https://elsewhere.example/apps/. Not allowed: uri 'https://udaped.fhirlabs.net/client/");
+        var answer = refusal.Mechanics.ShouldNotBeNull().Exchanges[^1];
+        answer.Status.ShouldBe(403);
+        answer.ResponseBody.ShouldNotBeNull().ShouldContain("name-not-allowed");
+        answer.ResponseBody.ShouldContain("This app may ask only for uri names that start with https://elsewhere.example/apps/");
+        (await Rows()).ShouldBe(0);
+        ShouldHoldNothingToUseAgain(said);
+    }
+
+    [Fact]
+    public async Task AKindTheTrustDomainNoLongerOffersIsLeftOutAndAnOrderForItSaysTheAuthoritysReason()
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+        const string reason = "The profile 'Client' was removed from this trust domain.";
+
+        // Withdrawn between reading the profiles and the order: Sigyll refuses, and its reason reaches the person.
+        _sigyll.InFront = request =>
+        {
+            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/api/v1/certificates")
+            {
+                _sigyll.NoLongerOffered[(Domain, Profile)] = reason;
+            }
+
+            return null;
+        };
+
+        var response = await Ask(person, showMechanics: true);
+        var refusal = JsonSerializer.Deserialize<MyCertificateRefusal>(await response.Content.ReadAsStringAsync(), Web)!;
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        refusal.Message.ShouldBe($"Sigyll refused while ordering the certificate. Sigyll said: The certificate authority refused to issue. {reason}");
+        var answer = refusal.Mechanics.ShouldNotBeNull().Exchanges[^1];
+        answer.Status.ShouldBe(400);
+        answer.ResponseBody.ShouldNotBeNull().ShouldContain("issuance-refused");
+        answer.ResponseBody.ShouldContain(reason);
+
+        // From then on the kind is not offered, and naming it anyway never reaches Sigyll's order.
+        _sigyll.InFront = null;
+        (await person.GetFromJsonAsync<MyCertificateOffer>($"{Mine}/profiles"))!.Profiles.ShouldBeEmpty();
+        var orders = _sigyll.ApiCalls;
+        (await Ask(person)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        _sigyll.ApiCalls.ShouldBe(orders + 1);
     }
 
     [Fact]
@@ -858,9 +952,42 @@ public class AccountCertificateChoiceTests
         }
 
         var context = new SubjectAltNameContext(
-            Guid.Parse("01234567-89ab-cdef-0123-456789abcdef"), "https://localhost:7041", "https://accounts.example/", "someone", "udap://test-community");
+            Guid.Parse("01234567-89ab-cdef-0123-456789abcdef"), "https://localhost:7041", "https://accounts.example/", "someone", "udap://test-community", []);
 
         new TemplateSubjectAltNameBuilder(Options.Create(options)).Build(context).ShouldBe(expected);
+    }
+
+    [Fact]
+    public void WithAPrefixFromSigyllTheNameIsThatPrefixAndTheIdAndTheTemplateIsNotUsed()
+    {
+        var builder = new TemplateSubjectAltNameBuilder(Options.Create(new AccountCertificateOptions
+        {
+            PublicOrigin = "https://udaped.example", SubjectAltNameTemplate = "{origin}/apps/{id}/fhir"
+        }));
+        var id = Guid.Parse("01234567-89ab-cdef-0123-456789abcdef");
+        string[] prefixes = ["https://udaped.fhirlabs.net/client/", "https://second.example/"];
+
+        builder.Build(new SubjectAltNameContext(id, "https://localhost:7041", "https://accounts.example/", "someone", "udap://test-community", prefixes))
+            .ShouldBe("https://udaped.fhirlabs.net/client/0123456789abcdef0123456789abcdef");
+
+        builder.Describe("https://localhost:7041", prefixes)
+            .ShouldBe("Names start with https://udaped.fhirlabs.net/client/ as set for UdapEd in Sigyll.");
+        builder.Describe("https://localhost:7041", [])
+            .ShouldBe("Names start with https://udaped.example/apps/ which is this UdapEd's own address.");
+        new TemplateSubjectAltNameBuilder(Options.Create(new AccountCertificateOptions())).Describe("https://localhost:7041", [])
+            .ShouldBe("Names start with https://localhost:7041/client/ which is this UdapEd's own address.");
+    }
+
+    [Theory]
+    [InlineData("udaped/client/")]
+    [InlineData("https://udaped example/client/")]
+    public void APrefixThatMakesNoUriIsRefused(string prefix)
+    {
+        var builder = new TemplateSubjectAltNameBuilder(Options.Create(new AccountCertificateOptions()));
+
+        Should.Throw<InvalidOperationException>(() => builder.Build(
+                new SubjectAltNameContext(Guid.NewGuid(), "https://localhost", "https://accounts.example/", "someone", "udap://test-community", [prefix])))
+            .Message.ShouldContain(prefix);
     }
 
     [Theory]
@@ -872,7 +999,7 @@ public class AccountCertificateChoiceTests
         var builder = new TemplateSubjectAltNameBuilder(Options.Create(new AccountCertificateOptions { SubjectAltNameTemplate = template }));
 
         Should.Throw<InvalidOperationException>(() => builder.Build(
-            new SubjectAltNameContext(Guid.NewGuid(), "https://localhost", "https://accounts.example/", "someone", "udap://test-community")));
+            new SubjectAltNameContext(Guid.NewGuid(), "https://localhost", "https://accounts.example/", "someone", "udap://test-community", [])));
     }
 
     [Theory]

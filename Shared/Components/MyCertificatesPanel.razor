@@ -108,6 +108,10 @@
             {
                 <MudText Typo="Typo.body2" Class="mb-2">
                     Choose the kind of certificate and give it a name you will recognise. UdapEd makes the key and chooses the certificate's subject alternative name; you may hold @offer.MaxPerAccount at a time.
+                    @if (!string.IsNullOrEmpty(offer.NamesFrom))
+                    {
+                        <span data-testid="my-certificates-names-from">@offer.NamesFrom</span>
+                    }
                 </MudText>
                 <div class="d-flex align-start flex-wrap gap-4">
                     <div style="width: 420px; max-width: 100%;">
