@@ -8,6 +8,7 @@
 #endregion
 
 using System.Net.Http.Json;
+using System.Text.Json;
 using UdapEd.Shared.Model;
 using UdapEd.Shared.Services;
 
@@ -40,7 +41,24 @@ public class MyCertificateService(HttpClient http) : IMyCertificateService
     {
         using var response = await http.PostAsJsonAsync(Certificates, request);
 
+        // A refusal that comes with how far the order got is an object, not the bare sentence.
+        if ((int)response.StatusCode is 400 or 409)
+        {
+            var said = (await response.Content.ReadAsStringAsync()).Trim();
+
+            throw said.StartsWith('{') && JsonSerializer.Deserialize<MyCertificateRefusal>(said, JsonSerializerOptions.Web) is { } refusal
+                ? new MyCertificateRefusedException(refusal.Message, refusal.Mechanics)
+                : new MyCertificateRefusedException(said.Trim('"'));
+        }
+
         return await Read<MyCertificate>(response);
+    }
+
+    public async Task<CertificateDetails?> DetailsAsync(Guid id)
+    {
+        using var response = await http.GetAsync($"{Certificates}/{id}/details");
+
+        return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<CertificateDetails>() : null;
     }
 
     public async Task<CertificateStatusViewModel> UseAsync(Guid id)

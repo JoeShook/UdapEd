@@ -1,0 +1,14 @@
+@* Names and values the server read out of a key, a signing request or a certificate. Nothing is decoded here. *@
+<dl class="udaped-mechanics-fields" data-testid="@TestId">
+    @foreach (var field in Fields)
+    {
+        <dt>@field.Name</dt>
+        <dd>@field.Value</dd>
+    }
+</dl>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<SigyllField> Fields { get; set; } = [];
+
+    [Parameter] public string? TestId { get; set; }
+}

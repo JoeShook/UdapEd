@@ -28,6 +28,9 @@ public sealed record CertificateOwner(string Issuer, string Subject, string Requ
 public sealed class AccountCertificateException(string message, bool invalid = false) : Exception(message)
 {
     public bool Invalid { get; } = invalid;
+
+    /// <summary>How far an order got before it was refused, when the order asked to be shown that.</summary>
+    public CertificateMechanics? Mechanics { get; set; }
 }
 
 /// <summary>A person's certificate with its private key and issuers, as a PKCS#12 that lives only for one call.</summary>
@@ -93,9 +96,40 @@ public sealed class AccountCertificateService(
     /// asked, so there is never a certificate whose key was lost; when the order or the record fails, the
     /// stored key is disabled again.
     /// </summary>
+    /// <remarks>
+    /// With <see cref="MyCertificateRequest.ShowMechanics"/> the answer, or the refusal, says how it went:
+    /// the key, the signing request, what was sent to Sigyll and what came back. That is written down for this
+    /// one call and handed back with it; nothing of it is kept.
+    /// </remarks>
     /// <param name="requestOrigin">Scheme and host the person's browser reached this UdapEd at.</param>
     public async Task<MyCertificate> OrderAsync(
         CertificateOwner owner, MyCertificateRequest request, string requestOrigin, CancellationToken token = default)
+    {
+        if (!request.ShowMechanics)
+        {
+            return await OrderAsync(owner, request, requestOrigin, null, token);
+        }
+
+        var mechanics = new CertificateMechanics();
+        using var recording = sigyll.Record(mechanics.Exchanges);
+
+        try
+        {
+            var ordered = await OrderAsync(owner, request, requestOrigin, mechanics, token);
+            ordered.Mechanics = mechanics;
+
+            return ordered;
+        }
+        catch (AccountCertificateException refused)
+        {
+            refused.Mechanics = mechanics.IsEmpty ? null : mechanics;
+            throw;
+        }
+    }
+
+    private async Task<MyCertificate> OrderAsync(
+        CertificateOwner owner, MyCertificateRequest request, string requestOrigin, CertificateMechanics? mechanics,
+        CancellationToken token)
     {
         var label = (request.Label ?? string.Empty).Trim();
 
@@ -140,6 +174,12 @@ public sealed class AccountCertificateService(
         var reference = await vault.StoreAsync(key.ExportPkcs8PrivateKeyPem(), token);
         string? issuedSerial = null;
 
+        if (mechanics != null)
+        {
+            mechanics.Key = KeyShown(algorithm);
+            mechanics.SigningRequest = CertificateDescriber.SigningRequest(order.Csr);
+        }
+
         try
         {
             // The id is new for every request, so a repeat of this very call (a retry after no answer came)
@@ -152,6 +192,11 @@ public sealed class AccountCertificateService(
             await store.InsertAsync(owner.Issuer, owner.Subject, stored, token);
 
             logger.LogInformation("Certificate {Serial} ({Profile} in {TrustDomain}) was issued for an account", stored.SerialNumber, stored.Profile, stored.TrustDomain);
+
+            if (mechanics != null)
+            {
+                mechanics.Certificate = CertificateDescriber.Certificate(stored.CertificatePem, stored.ChainPem);
+            }
 
             return Shown(stored, now);
         }
@@ -170,6 +215,15 @@ public sealed class AccountCertificateService(
                 : ex;
         }
     }
+
+    /// <summary>
+    /// The person's certificate read apart, with the authorities above it, from what was recorded when it was
+    /// issued. Null when they have no such certificate. A revoked or expired one can still be read.
+    /// </summary>
+    public async Task<CertificateDetails?> DetailsAsync(CertificateOwner owner, Guid id, CancellationToken token = default) =>
+        await store.GetAsync(owner.Issuer, owner.Subject, id, token) is { } stored
+            ? CertificateDescriber.Certificate(stored.CertificatePem, stored.ChainPem)
+            : null;
 
     /// <summary>
     /// The person's certificate with its key and issuers, ready to become a session's client certificate.
@@ -257,6 +311,15 @@ public sealed class AccountCertificateService(
 
     /// <summary>Printable, without spaces, and short enough for Sigyll's Idempotency-Key header.</summary>
     public static string IdempotencyKey(Guid certificateId) => "udaped-account-certificate-" + certificateId.ToString("N");
+
+    /// <summary>What a person is told about the key pair. The key itself is never part of it.</summary>
+    private static List<SigyllField> KeyShown(string algorithm) =>
+    [
+        new() { Name = "Made by", Value = "UdapEd's server, for this one certificate" },
+        new() { Name = "Algorithm", Value = algorithm },
+        new() { Name = "Public key", Value = "Goes into the signing request below, and from there into the certificate." },
+        new() { Name = "Private key", Value = "Stored in UdapEd's key vault before Sigyll was asked. It is not shown, not sent to Sigyll and cannot be downloaded." }
+    ];
 
     private static bool TakesUriName(SigyllProfile profile) => profile.SanTypes.Contains(UriName, StringComparer.OrdinalIgnoreCase);
 

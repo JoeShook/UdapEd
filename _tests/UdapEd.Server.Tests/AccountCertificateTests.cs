@@ -108,8 +108,28 @@ public class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLifetime
         return factory;
     }
 
-    private static Task<HttpResponseMessage> Ask(HttpClient person, string label = "My laptop", string profile = Profile) =>
-        person.PostAsJsonAsync(Mine, new MyCertificateRequest { TrustDomain = Domain, Profile = profile, Label = label });
+    private static Task<HttpResponseMessage> Ask(HttpClient person, string label = "My laptop", string profile = Profile, bool showMechanics = false) =>
+        person.PostAsJsonAsync(Mine, new MyCertificateRequest { TrustDomain = Domain, Profile = profile, Label = label, ShowMechanics = showMechanics });
+
+    /// <summary>
+    /// Nothing that could be used again is in what goes to the page: no access token, no whole JWT (so no
+    /// signature of an assertion or a proof), and no private key in any form the vault holds it in.
+    /// </summary>
+    private void ShouldHoldNothingToUseAgain(string said)
+    {
+        _sigyll.TokensGiven.ShouldNotBeEmpty();
+        _sigyll.TokensGiven.ShouldAllBe(token => !said.Contains(token));
+        // Every assertion, proof and token is a JWT, and a JWT's header starts like this.
+        said.ShouldNotContain("eyJ");
+        said.ShouldNotContain("PRIVATE KEY", Case.Sensitive);
+
+        foreach (var pem in _certificateKeys.Stored.Values.Concat(_sigyllKeys.Stored.Values))
+        {
+            // The key itself, whatever is written around it: the first line of its base64 is enough to know it by.
+            var firstLine = pem.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)[1];
+            said.ShouldNotContain(firstLine);
+        }
+    }
 
     private static async Task<MyCertificate> Order(HttpClient person, string label = "My laptop")
     {
@@ -197,6 +217,149 @@ public class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLifetime
         reader.GetString(3).ShouldBe(issued.SerialNumber);
         reader.GetString(4).ShouldBe("issued");
         reader.GetString(5).ShouldBe(_sigyll.Authority.ChainPem);
+    }
+
+    [Fact]
+    public async Task AnOrderThatAsksIsShownHowItWentWithoutAnythingThatCouldBeUsedAgain()
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+        // Whatever token the server holds has run out, so this order has to ask for one.
+        _sigyll.Clock.Now += TimeSpan.FromHours(1);
+
+        var response = await Ask(person, "My laptop", showMechanics: true);
+        var said = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, said);
+        var issued = JsonSerializer.Deserialize<MyCertificate>(said, Web)!;
+        var mechanics = issued.Mechanics.ShouldNotBeNull();
+
+        // The key pair: which kind, and where the private key went. Never the key.
+        mechanics.Key.Single(f => f.Name == "Algorithm").Value.ShouldBe(CertificateKeys.EcdsaP384);
+        mechanics.Key.Single(f => f.Name == "Private key").Value.ShouldContain("key vault");
+
+        // The signing request, read apart, and as it was sent.
+        var request = mechanics.SigningRequest.ShouldNotBeNull();
+        request.Pem.ShouldBe(_sigyll.LastOrder!.Value.GetProperty("csr").GetString()!.Trim());
+        request.Fields.Single(f => f.Name == "Subject").Value.ShouldBe("CN=My laptop");
+        request.Fields.Single(f => f.Name == "Subject alternative name").Value.ShouldBe("URI: " + issued.SubjectAltName);
+        request.Fields.Single(f => f.Name == "Public key").Value.ShouldBe("ECDSA, curve P-384");
+        request.Fields.Single(f => f.Name == "Signature algorithm").Value.ShouldBe("ECDSA with SHA-384");
+
+        // What went to Sigyll, in order: a token because none was held, the check of what may be asked for, the order.
+        mechanics.Exchanges.Select(e => $"{e.Step} {e.Method} {new Uri(e.Address).AbsolutePath}")
+            .ShouldBe(["token POST /connect/token", "api GET /api/v1/profiles", "api POST /api/v1/certificates"]);
+        mechanics.Exchanges.Select(e => e.Status).ShouldBe([200, 200, 201]);
+        mechanics.Exchanges[0].Jwts.Select(j => j.Kind).Take(2).ShouldBe([SigyllShownJwt.Assertion, SigyllShownJwt.Proof]);
+        mechanics.Exchanges[0].ResponseBody.ShouldNotBeNull().ShouldContain("(not shown)");
+
+        var order = mechanics.Exchanges[2];
+        order.RequestHeaders.Single(h => h.Name == "Idempotency-Key").Value.ShouldBe(AccountCertificateService.IdempotencyKey(issued.Id));
+        order.RequestHeaders.Single(h => h.Name == "Authorization").Value.ShouldStartWith("DPoP (");
+        order.RequestHeaders.Single(h => h.Name == "DPoP").Value.ShouldNotContain(".");
+        order.Jwts.ShouldHaveSingleItem().Claims.ShouldContain("\"ath\"");
+        var sent = JsonDocument.Parse(order.RequestBody.ShouldNotBeNull()).RootElement;
+        sent.GetProperty("trustDomain").GetString().ShouldBe(Domain);
+        sent.GetProperty("csr").GetString()!.Trim().ShouldBe(request.Pem);
+        order.ResponseBody.ShouldNotBeNull().ShouldContain("BEGIN CERTIFICATE");
+
+        // The certificate that came back, and the two authorities above it, the issuer first.
+        var certificate = mechanics.Certificate.ShouldNotBeNull();
+        certificate.Fields.Single(f => f.Name == "Serial number").Value.ShouldBe(issued.SerialNumber);
+        certificate.Fields.Single(f => f.Name == "Subject alternative name").Value.ShouldBe("URI: " + issued.SubjectAltName);
+        certificate.Fields.Single(f => f.Name == "Issuer").Value.ShouldBe(_sigyll.Authority.Intermediate.Subject);
+        certificate.Chain.Select(c => c.Subject).ShouldBe([_sigyll.Authority.Intermediate.Subject, _sigyll.Authority.Root.Subject]);
+        certificate.Chain.ShouldAllBe(c => c.Linked);
+        certificate.Chain.Select(c => c.Root).ShouldBe([false, true]);
+
+        ShouldHoldNothingToUseAgain(said);
+
+        // The next order uses the token the server now holds, and says so by showing no token request.
+        var second = JsonSerializer.Deserialize<MyCertificate>(await (await Ask(person, "Second", showMechanics: true)).Content.ReadAsStringAsync(), Web)!;
+        second.Mechanics.ShouldNotBeNull().Exchanges.Select(e => e.Step).ShouldBe(["api", "api"]);
+
+        // It is given once, with the order that asked. An order that does not ask gets none, and none is kept.
+        (await (await Ask(person, "Third")).Content.ReadAsStringAsync()).ShouldNotContain("mechanics");
+        (await person.GetStringAsync(Mine)).ShouldNotContain("mechanics");
+        mechanics.Exchanges.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task ARefusedOrderThatAsksIsShownHowFarItGot()
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+        _sigyll.Clock.Now += TimeSpan.FromHours(1);
+        _sigyll.Instead = request => request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/api/v1/certificates"
+            ? _sigyll.Problem(403, "not-granted", "The client may not use this trust domain and profile.", null)
+            : null;
+
+        var response = await Ask(person, showMechanics: true);
+        var said = await response.Content.ReadAsStringAsync();
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var refusal = JsonSerializer.Deserialize<MyCertificateRefusal>(said, Web)!;
+        refusal.Message.ShouldContain("may not use this trust domain and profile");
+        var mechanics = refusal.Mechanics.ShouldNotBeNull();
+        mechanics.Key.ShouldNotBeEmpty();
+        mechanics.SigningRequest.ShouldNotBeNull();
+        mechanics.Exchanges.Select(e => e.Status).ShouldBe([200, 200, 403]);
+        mechanics.Exchanges[2].ResponseBody.ShouldNotBeNull().ShouldContain("not-granted");
+        mechanics.Certificate.ShouldBeNull();
+        ShouldHoldNothingToUseAgain(said);
+
+        // An order refused before anything was made or sent has nothing to show, and is answered with the sentence alone.
+        var unnamed = await Ask(person, label: " ", showMechanics: true);
+        unnamed.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await unnamed.Content.ReadAsStringAsync()).ShouldNotContain("mechanics");
+
+        // When Sigyll does not let UdapEd sign in, that is as far as it got: no key was made.
+        _sigyll.Instead = null;
+        _sigyll.RegisteredKeys.Clear();
+        _sigyll.Clock.Now += TimeSpan.FromHours(1);
+        var notSignedIn = await Ask(person, showMechanics: true);
+        var why = await notSignedIn.Content.ReadAsStringAsync();
+        var stopped = JsonSerializer.Deserialize<MyCertificateRefusal>(why, Web)!.Mechanics.ShouldNotBeNull();
+        stopped.Exchanges.ShouldHaveSingleItem().Status.ShouldBe(401);
+        stopped.Key.ShouldBeEmpty();
+        stopped.SigningRequest.ShouldBeNull();
+        ShouldHoldNothingToUseAgain(why);
+    }
+
+    [Fact]
+    public async Task ACertificatesDetailsAreReadFromWhatWasRecordedAndOnlyForItsOwner()
+    {
+        var server = await ConnectedServer();
+        using var alice = server.SignedIn(Person());
+        using var bob = server.SignedIn(Person());
+        using var visitor = server.CreateClient();
+        _sigyll.Authority.NamesAddresses = true;
+        var issued = await Order(alice);
+        var calls = _sigyll.ApiCalls;
+
+        var details = (await alice.GetFromJsonAsync<CertificateDetails>($"{Mine}/{issued.Id}/details", Web))!;
+
+        string Value(string name) => details.Fields.Single(f => f.Name == name).Value;
+        Value("Subject").ShouldBe("CN=My laptop");
+        Value("Serial number").ShouldBe(issued.SerialNumber);
+        Value("Subject alternative name").ShouldBe("URI: " + issued.SubjectAltName);
+        Value("Key usage").ShouldBe("digital signature");
+        Value("Extended key usage").ShouldBe("client authentication (1.3.6.1.5.5.7.3.2)");
+        Value("Basic constraints").ShouldStartWith("Not a certificate authority");
+        Value("Revocation list (CRL)").ShouldBe(TestCertificateAuthority.CrlAddress);
+        Value("Issuer's certificate (AIA)").ShouldBe(TestCertificateAuthority.IssuerAddress);
+        Value("Thumbprint (SHA-1)").ShouldBe(issued.Thumbprint);
+        details.Chain.Select(c => c.Issued).ShouldBe(["CN=My laptop", _sigyll.Authority.Intermediate.Subject]);
+        // Read from the database, not asked of Sigyll again.
+        _sigyll.ApiCalls.ShouldBe(calls);
+
+        // To anyone else the certificate is not there, and so is one that never was.
+        (await bob.GetAsync($"{Mine}/{issued.Id}/details")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await alice.GetAsync($"{Mine}/{Guid.NewGuid()}/details")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await visitor.GetAsync($"{Mine}/{issued.Id}/details")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+
+        // A revoked certificate can still be read.
+        (await alice.PostAsync($"{Mine}/{issued.Id}/revoke", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await alice.GetAsync($"{Mine}/{issued.Id}/details")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     [Fact]

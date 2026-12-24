@@ -13,46 +13,7 @@
         {
             var exchange = Exchanges[i];
 
-            <div class="udaped-mechanics-step" data-testid="sigyll-mechanics-step" data-mechanics-step="@exchange.Step">
-                <div class="d-flex align-center flex-wrap gap-2 mb-1">
-                    <span class="udaped-flow-badge">@(i + 1)</span>
-                    <MudText Typo="Typo.subtitle2">@Title(exchange)</MudText>
-                    <MudSpacer />
-                    @if (exchange.Status is { } status)
-                    {
-                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(status < 400 ? Color.Success : Color.Error)"
-                                 data-testid="sigyll-mechanics-status">@status</MudChip>
-                    }
-                    else
-                    {
-                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" data-testid="sigyll-mechanics-status">No answer</MudChip>
-                    }
-                </div>
-                <MudText Typo="Typo.body2" Class="mb-2">@Why(exchange)</MudText>
-
-                <MudText Typo="Typo.overline">Request</MudText>
-                <pre class="udaped-mechanics-wire" data-testid="sigyll-mechanics-request">@Request(exchange)</pre>
-
-                @foreach (var jwt in exchange.Jwts.Where(j => j.Kind != SigyllShownJwt.AccessToken))
-                {
-                    <SigyllJwtView Jwt="jwt" />
-                }
-
-                <MudText Typo="Typo.overline">Answer</MudText>
-                @if (exchange.Status == null)
-                {
-                    <MudText Typo="Typo.body2" Class="mb-2" data-testid="sigyll-mechanics-failure">@exchange.Failure</MudText>
-                }
-                else
-                {
-                    <pre class="udaped-mechanics-wire" data-testid="sigyll-mechanics-answer">@Answer(exchange)</pre>
-
-                    @foreach (var jwt in exchange.Jwts.Where(j => j.Kind == SigyllShownJwt.AccessToken))
-                    {
-                        <SigyllJwtView Jwt="jwt" />
-                    }
-                }
-            </div>
+            <SigyllExchangeView Exchange="exchange" Number="@(i + 1)" Title="@Title(exchange)" Why="@Why(exchange)" />
         }
     </MudExpansionPanel>
 </MudExpansionPanels>
@@ -67,35 +28,4 @@
     private static string Why(SigyllExchange exchange) => exchange.Step == "token"
         ? "A client credentials request. No secret is sent: the assertion, signed with the client key in use, says which client is asking, and the DPoP proof names a second key that the token will be tied to."
         : "The list of certificate profiles, which changes nothing. The token goes in the Authorization header with a new proof, made for this one request with the key the token is tied to.";
-
-    private static string Request(SigyllExchange exchange)
-    {
-        var lines = new List<string> { $"{exchange.Method} {exchange.Address}" };
-        lines.AddRange(exchange.RequestHeaders.Select(h => $"{h.Name}: {h.Value}"));
-
-        if (exchange.Form.Count > 0)
-        {
-            // The blank line is the one HTTP puts between the headers and the body.
-            lines.Add(string.Empty);
-            lines.Add("Body, a form (on the wire one line, name=value joined by &):");
-            lines.AddRange(exchange.Form.Select(f => $"  {f.Name} = {f.Value}"));
-        }
-
-        return string.Join("\n", lines);
-    }
-
-    private static string Answer(SigyllExchange exchange)
-    {
-        var lines = new List<string> { $"HTTP {exchange.Status}" };
-        lines.AddRange(exchange.ResponseHeaders.Select(h => $"{h.Name}: {h.Value}"));
-
-        if (!string.IsNullOrEmpty(exchange.ResponseBody))
-        {
-            lines.Add(string.Empty);
-            lines.Add("Body:");
-            lines.Add(exchange.ResponseBody);
-        }
-
-        return string.Join("\n", lines);
-    }
 }

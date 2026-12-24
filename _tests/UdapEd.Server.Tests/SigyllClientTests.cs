@@ -554,6 +554,58 @@ public class SigyllClientTests : IDisposable
     }
 
     [Fact]
+    public async Task ARecordingWritesDownOnlyWhatItsOwnerSendsWhileItIsOpenAndKeepsBackAKeyAndItsPassword()
+    {
+        using var client = Client();
+        await client.GetProfilesAsync();
+        List<UdapEd.Shared.Model.SigyllExchange> written;
+
+        // Someone else's call, started before the recording was opened and sent while it is open.
+        var go = new TaskCompletionSource();
+        var someoneElse = Task.Run(async () =>
+        {
+            await go.Task;
+            await client.GetProfilesAsync();
+        });
+
+        using (var recording = client.Record())
+        {
+            written = recording.Exchanges;
+            go.SetResult();
+            await someoneElse;
+
+            var issued = await client.OrderCertificateAsync(new SigyllCertificateOrder
+            {
+                TrustDomain = "udap://test-community",
+                Profile = "UDAP client",
+                SubjectAltNames = [new("uri", "https://udaped.example/people/1")],
+                KeyAlgorithm = "ECDSA-P384",
+                P12Password = "for-the-test-only"
+            }, idempotencyKey: "order-1");
+
+            // The caller still gets the P12 it asked for; only what is written down leaves it out.
+            issued.Pkcs12.ShouldNotBeNullOrEmpty();
+            var order = written.ShouldHaveSingleItem();
+            order.Method.ShouldBe("POST");
+            order.RequestHeaders.Single(h => h.Name == "Idempotency-Key").Value.ShouldBe("order-1");
+            order.RequestHeaders.Single(h => h.Name == "Content-Type").Value.ShouldBe("application/json");
+            order.RequestBody.ShouldNotBeNull().ShouldContain("\"p12Password\": \"(not shown)\"");
+            order.RequestBody.ShouldContain("https://udaped.example/people/1");
+            order.ResponseBody.ShouldNotBeNull().ShouldContain("\"pkcs12\": \"(not shown)\"");
+
+            var said = System.Text.Json.JsonSerializer.Serialize(written);
+            said.ShouldNotContain("for-the-test-only");
+            said.ShouldNotContain(issued.Pkcs12);
+            _sigyll.TokensGiven.ShouldAllBe(given => !said.Contains(given));
+            said.ShouldNotContain("eyJ");
+        }
+
+        // Closed: nothing more is written down.
+        await client.GetProfilesAsync();
+        written.Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task NothingSecretIsLoggedOrPutInAnError()
     {
         using var client = Client();

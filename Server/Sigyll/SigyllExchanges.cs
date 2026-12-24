@@ -16,13 +16,14 @@ using UdapEd.Shared.Model;
 namespace UdapEd.Server.Sigyll;
 
 /// <summary>
-/// Turns a request to Sigyll and its answer into something an administrator can be shown. What could be used
-/// again is left out: a JWT's signature, and the access token wherever it appears.
+/// Turns a request to Sigyll and its answer into something a person can be shown. What could be used again is
+/// left out: a JWT's signature, the access token wherever it appears, and a P12 or its password.
 /// </summary>
 internal static class SigyllExchanges
 {
     private const string NotShown = "(not shown)";
-    private const int LongestBody = 16 * 1024;
+    // An answer with a certificate and its chain is a few thousand characters; this leaves room for larger keys.
+    private const int LongestBody = 256 * 1024;
 
     // Written as it is read: a "+" stays a "+". The page shows this as text, never as markup or script.
     private static readonly JsonSerializerOptions Indented = new()
@@ -31,7 +32,14 @@ internal static class SigyllExchanges
         Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    private static readonly string[] AnswerHeaders = ["Content-Type", "Cache-Control", "WWW-Authenticate", "DPoP-Nonce", "Retry-After"];
+    private static readonly string[] AnswerHeaders =
+        ["Content-Type", "Cache-Control", "WWW-Authenticate", "DPoP-Nonce", "Retry-After", "Idempotency-Replayed"];
+
+    /// <summary>Request headers that say something about the call and hold nothing to keep back.</summary>
+    private static readonly string[] PlainRequestHeaders = ["Idempotency-Key"];
+
+    /// <summary>What a JSON body may hold that must not be shown: a P12 carries a private key.</summary>
+    private static readonly string[] KeptBack = ["access_token", "p12Password", "pkcs12"];
 
     public static async Task<SigyllExchange> RequestAsync(HttpRequestMessage request, string step, CancellationToken cancel)
     {
@@ -56,6 +64,20 @@ internal static class SigyllExchanges
         if (request.Headers.Accept.Count > 0)
         {
             exchange.RequestHeaders.Add(Field("Accept", request.Headers.Accept.ToString()));
+        }
+
+        foreach (var name in PlainRequestHeaders)
+        {
+            if (request.Headers.TryGetValues(name, out var values))
+            {
+                exchange.RequestHeaders.Add(Field(name, string.Join(", ", values)));
+            }
+        }
+
+        if (request.Content?.Headers.ContentType?.MediaType == "application/json")
+        {
+            exchange.RequestHeaders.Add(Field("Content-Type", "application/json"));
+            exchange.RequestBody = Shown(await request.Content.ReadAsStringAsync(cancel)) ?? "(not JSON: not shown)";
         }
 
         if (request.Content?.Headers.ContentType?.MediaType == "application/x-www-form-urlencoded")
@@ -102,8 +124,8 @@ internal static class SigyllExchanges
 
         if (text.Length > LongestBody)
         {
-            // Too long to read as JSON and so to take a token out of: the start is shown only when it is not a token answer.
-            exchange.ResponseBody = exchange.Step == SigyllSteps.Token ? "(too long to show)" : text[..LongestBody] + "\n(cut short)";
+            // Too long to read as JSON, and so to take out of it what must not be shown.
+            exchange.ResponseBody = "(too long to show)";
             return;
         }
 
@@ -118,15 +140,43 @@ internal static class SigyllExchanges
                     exchange.Jwts.Add(shown);
                 }
 
-                answer["access_token"] = NotShown;
-            }
+                }
 
-            exchange.ResponseBody = body?.ToJsonString(Indented);
+            exchange.ResponseBody = Shown(body);
         }
         catch (JsonException)
         {
             exchange.ResponseBody = exchange.Step == SigyllSteps.Token ? "(not JSON: not shown)" : text;
         }
+    }
+
+    /// <summary>A JSON body, indented, with what must not be shown taken out. Null when the text is not JSON.</summary>
+    private static string? Shown(string json)
+    {
+        try
+        {
+            return Shown(JsonNode.Parse(json));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? Shown(JsonNode? body)
+    {
+        if (body is JsonObject fields)
+        {
+            foreach (var name in KeptBack)
+            {
+                if (fields[name] is JsonValue)
+                {
+                    fields[name] = NotShown;
+                }
+            }
+        }
+
+        return body?.ToJsonString(Indented);
     }
 
     /// <summary>The header and claims of a JWT as indented JSON. Null when the text is not a JWT.</summary>

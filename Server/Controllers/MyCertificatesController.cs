@@ -72,6 +72,18 @@ public class MyCertificatesController(ILogger<MyCertificatesController> logger) 
         }
     }
 
+    /// <summary>The certificate read apart, with the authorities above it. To anyone but its owner it is not there.</summary>
+    [HttpGet("{id:guid}/details")]
+    public async Task<ActionResult<CertificateDetails>> Details(Guid id, CancellationToken token)
+    {
+        if (Who(out var certificates, out var owner) is { } refusal)
+        {
+            return refusal;
+        }
+
+        return await certificates.DetailsAsync(owner, id, token) is { } details ? details : NotFound();
+    }
+
     /// <summary>Makes the certificate the client certificate this browser session signs with.</summary>
     [HttpPost("{id:guid}/use")]
     public async Task<ActionResult<CertificateStatusViewModel>> Use(Guid id, CancellationToken token)
@@ -144,8 +156,18 @@ public class MyCertificatesController(ILogger<MyCertificatesController> logger) 
         return revoked;
     }
 
-    private ActionResult Refused(AccountCertificateException refusal) =>
-        refusal.Invalid ? BadRequest(refusal.Message) : Conflict(refusal.Message);
+    /// <summary>
+    /// The sentence for the person. An order that asked how it went, and got far enough to have something to
+    /// show, is answered with the sentence and that together.
+    /// </summary>
+    private ActionResult Refused(AccountCertificateException refusal)
+    {
+        object answer = refusal.Mechanics == null
+            ? refusal.Message
+            : new MyCertificateRefusal { Message = refusal.Message, Mechanics = refusal.Mechanics };
+
+        return refusal.Invalid ? BadRequest(answer) : Conflict(answer);
+    }
 
     /// <summary>Returns the refusal, or null with the service and the person filled in.</summary>
     private ActionResult? Who(out AccountCertificateService certificates, out CertificateOwner owner)

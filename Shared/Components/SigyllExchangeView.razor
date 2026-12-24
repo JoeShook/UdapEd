@@ -1,0 +1,94 @@
+@*
+    One request UdapEd's server sent to Sigyll and what came back, as the server wrote it down: JWTs decoded and
+    without their signatures, the access token never here. The caller says what the request was for.
+*@
+<div class="udaped-mechanics-step" data-testid="sigyll-mechanics-step" data-mechanics-step="@Exchange.Step">
+    <div class="d-flex align-center flex-wrap gap-2 mb-1">
+        <span class="udaped-flow-badge">@Number</span>
+        <MudText Typo="Typo.subtitle2">@Title</MudText>
+        <MudSpacer />
+        @if (Exchange.Status is { } status)
+        {
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@(status < 400 ? Color.Success : Color.Error)"
+                     data-testid="sigyll-mechanics-status">@status</MudChip>
+        }
+        else
+        {
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" data-testid="sigyll-mechanics-status">No answer</MudChip>
+        }
+    </div>
+    <MudText Typo="Typo.body2" Class="mb-2">@Why</MudText>
+
+    <MudText Typo="Typo.overline">Request</MudText>
+    <pre class="udaped-mechanics-wire" data-testid="sigyll-mechanics-request">@Request()</pre>
+
+    @foreach (var jwt in Exchange.Jwts.Where(j => j.Kind != SigyllShownJwt.AccessToken))
+    {
+        <SigyllJwtView Jwt="jwt" />
+    }
+
+    <MudText Typo="Typo.overline">Answer</MudText>
+    @if (Exchange.Status == null)
+    {
+        <MudText Typo="Typo.body2" Class="mb-2" data-testid="sigyll-mechanics-failure">@Exchange.Failure</MudText>
+    }
+    else
+    {
+        <pre class="udaped-mechanics-wire" data-testid="sigyll-mechanics-answer">@Answer()</pre>
+
+        @foreach (var jwt in Exchange.Jwts.Where(j => j.Kind == SigyllShownJwt.AccessToken))
+        {
+            <SigyllJwtView Jwt="jwt" />
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SigyllExchange Exchange { get; set; } = new();
+
+    /// <summary>Where this request stands among the steps shown.</summary>
+    [Parameter, EditorRequired] public int Number { get; set; }
+
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+
+    /// <summary>One or two sentences on why the request is made and what to look at in it.</summary>
+    [Parameter, EditorRequired] public string Why { get; set; } = string.Empty;
+
+    private string Request()
+    {
+        var lines = new List<string> { $"{Exchange.Method} {Exchange.Address}" };
+        lines.AddRange(Exchange.RequestHeaders.Select(h => $"{h.Name}: {h.Value}"));
+
+        if (Exchange.Form.Count > 0)
+        {
+            // The blank line is the one HTTP puts between the headers and the body.
+            lines.Add(string.Empty);
+            lines.Add("Body, a form (on the wire one line, name=value joined by &):");
+            lines.AddRange(Exchange.Form.Select(f => $"  {f.Name} = {f.Value}"));
+        }
+
+        if (!string.IsNullOrEmpty(Exchange.RequestBody))
+        {
+            lines.Add(string.Empty);
+            lines.Add("Body:");
+            lines.Add(Exchange.RequestBody);
+        }
+
+        return string.Join("\n", lines);
+    }
+
+    private string Answer()
+    {
+        var lines = new List<string> { $"HTTP {Exchange.Status}" };
+        lines.AddRange(Exchange.ResponseHeaders.Select(h => $"{h.Name}: {h.Value}"));
+
+        if (!string.IsNullOrEmpty(Exchange.ResponseBody))
+        {
+            lines.Add(string.Empty);
+            lines.Add("Body:");
+            lines.Add(Exchange.ResponseBody);
+        }
+
+        return string.Join("\n", lines);
+    }
+}

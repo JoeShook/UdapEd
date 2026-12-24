@@ -54,6 +54,12 @@ public class MyCertificateRequest
 
     /// <summary>What the person calls the certificate. It is also the common name in the certificate's subject.</summary>
     public string Label { get; set; } = string.Empty;
+
+    /// <summary>
+    /// True to get back, with the answer, how the certificate was issued: the key, the signing request, what
+    /// was sent to the certificate service and what came back. Nothing is written down when this is false.
+    /// </summary>
+    public bool ShowMechanics { get; set; }
 }
 
 /// <summary>One of the signed-in person's own client certificates. The private key is never part of this.</summary>
@@ -98,4 +104,8 @@ public class MyCertificate
 
     /// <summary>A revoked certificate cannot be used; an expired one can, to see how a server refuses it.</summary>
     public bool Usable => State != Revoked;
+
+    /// <summary>How it was issued. Only in the answer to the order that asked for it; it is not kept.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CertificateMechanics? Mechanics { get; set; }
 }
