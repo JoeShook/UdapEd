@@ -57,11 +57,25 @@ var udaped = builder.AddDotnetProject("udaped", Path.Combine(root, "Server", "Ud
 // the same PostgreSQL container, and UdapEd signs people in with it. Its folder is LocalAccounts:Repository
 // in appsettings.json, by default the folder "securedcontrols-accounts" beside this repository. Without that
 // folder UdapEd starts as before, with no sign-in.
+//
+// There is one accounts server on a machine. When one already answers at its address (another AppHost
+// started it, Sigyll's for example) this AppHost starts no second one and UdapEd signs people in with the
+// one that is there. That one stops with the AppHost that started it; restart this AppHost afterwards and
+// it starts its own.
 var local = builder.Configuration.GetSection("LocalAccounts");
+var authority = local["Authority"] ?? "https://accounts.dev.localhost:7300";
 var accountsRoot = Path.GetFullPath(Path.Combine(root, local["Repository"] ?? Path.Combine("..", "securedcontrols-accounts")));
 var accountsProject = Path.Combine(accountsRoot, "src", "Accounts.Server", "Accounts.Server.csproj");
 
-if (File.Exists(accountsProject))
+if (AlreadyAnswers(authority))
+{
+    Console.WriteLine($"[udaped] An accounts server already answers at {authority}. UdapEd uses it; none is started here.");
+
+    udaped
+        .WithEnvironment("Accounts__Authority", authority)
+        .WithEnvironment("Accounts__ClientId", local["ClientId"] ?? "udaped-local");
+}
+else if (File.Exists(accountsProject))
 {
     var accountsDb = postgres.AddDatabase("accounts-db", databaseName: "accounts");
 
@@ -114,9 +128,28 @@ if (File.Exists(accountsProject))
     }
 
     udaped
-        .WithEnvironment("Accounts__Authority", local["Authority"] ?? "https://accounts.dev.localhost:7300")
+        .WithEnvironment("Accounts__Authority", authority)
         .WithEnvironment("Accounts__ClientId", local["ClientId"] ?? "udaped-local")
         .WaitFor(accounts);
 }
 
 builder.Build().Run();
+
+// True when something accepts a connection on the address's port on this machine.
+static bool AlreadyAnswers(string address)
+{
+    if (!Uri.TryCreate(address, UriKind.Absolute, out var uri))
+    {
+        return false;
+    }
+
+    try
+    {
+        using var client = new System.Net.Sockets.TcpClient();
+        return client.ConnectAsync(System.Net.IPAddress.Loopback, uri.Port).Wait(TimeSpan.FromSeconds(1)) && client.Connected;
+    }
+    catch (Exception exception) when (exception is AggregateException or System.Net.Sockets.SocketException)
+    {
+        return false;
+    }
+}

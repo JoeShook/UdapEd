@@ -37,6 +37,10 @@ The accounts server's emails (confirm your address, reset your password) go to M
 `http://localhost:8025`; nothing leaves the machine. The container, `dev-mailpit`, is the one Sigyll's AppHost
 uses: whichever starts first creates it and the other reuses it.
 
+There is one accounts server on a machine. When another AppHost (Sigyll's, for example) has already started
+it, this AppHost starts no second one and UdapEd signs people in with the one that is there. It stops with the
+AppHost that started it; restart this AppHost afterwards and it starts its own.
+
 ## Tests
 
 `_tests/UdapEd.Server.Tests` starts PostgreSQL and Flyway in containers, so it needs Docker.
