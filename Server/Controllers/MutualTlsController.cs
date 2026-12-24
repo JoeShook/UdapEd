@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Udap.Common.Certificates;
 using Udap.Util.Extensions;
+using UdapEd.Server.Certificates;
 using UdapEd.Server.Extensions;
 using UdapEd.Shared;
 using UdapEd.Shared.Extensions;
@@ -36,8 +37,13 @@ public class MutualTlsController : Controller
     }
 
     [HttpPut("UploadTestClientCertificate")]
-    public IActionResult UploadTestClientCertificate([FromBody] string testClientCert)
+    public IActionResult UploadTestClientCertificate([FromBody] string testClientCert, [FromServices] PackagedCertificates packaged)
     {
+        if (packaged.PathOf(testClientCert) is not { } path)
+        {
+            return BadRequest(PackagedCertificates.Refusal);
+        }
+
         var result = new CertificateStatusViewModel
         {
             CertLoaded = CertLoadedEnum.Negative
@@ -45,7 +51,7 @@ public class MutualTlsController : Controller
 
         try
         {
-            var certificate = X509CertificateLoader.LoadPkcs12FromFile(testClientCert, "udap-test", X509KeyStorageFlags.Exportable);
+            var certificate = X509CertificateLoader.LoadPkcs12FromFile(path, "udap-test", X509KeyStorageFlags.Exportable);
             var clientCertWithKeyBytes = certificate.Export(X509ContentType.Pkcs12, "ILikePasswords");
             HttpContext.Session.SetString(UdapEdConstants.MTLS_CLIENT_CERTIFICATE_WITH_KEY,
                 Convert.ToBase64String(clientCertWithKeyBytes));

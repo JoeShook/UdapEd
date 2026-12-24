@@ -36,6 +36,9 @@ public class InfrastructureController : Controller
         _accounts = accounts.Value;
     }
 
+    /// <summary>How long one call may spend fetching issuer certificates named in a certificate, all of them together.</summary>
+    public static readonly TimeSpan AiaTimeout = TimeSpan.FromSeconds(5);
+
     // Where UdapEd signs people in, the certificate packs of the Certificates page are for people who are
     // signed in. A server without sign-in hands them out as before.
     private bool MustSignInFirst => _accounts.Enabled && User.Identity?.IsAuthenticated != true;
@@ -223,12 +226,34 @@ public class InfrastructureController : Controller
 
             if (aiaExtension != null)
             {
+                // The addresses come out of the certificate, which may be anyone's upload, and the pages call
+                // this as a step on the way to something else. So the whole of it gets a few seconds, and an
+                // issuer that cannot be fetched or read is left out: what came in the PKCS#12 still counts.
+                var deadline = DateTime.UtcNow + AiaTimeout;
+
                 foreach (var aiaUrl in aiaExtension.EnumerateCAIssuersUris())
                 {
-                    var encodedCert = await _infrastructure.GetIntermediateX509(aiaUrl);
-                    if (encodedCert != null)
+                    var left = deadline - DateTime.UtcNow;
+
+                    if (left <= TimeSpan.Zero)
                     {
-                        aiaCerts.Add(X509CertificateLoader.LoadCertificate(Convert.FromBase64String(encodedCert)));
+                        _logger.LogWarning("The time for fetching issuer certificates ran out before {Url} was tried", aiaUrl);
+                        break;
+                    }
+
+                    try
+                    {
+                        var encodedCert = await _infrastructure.GetIntermediateX509(aiaUrl).WaitAsync(left, token);
+                        if (encodedCert != null)
+                        {
+                            aiaCerts.Add(X509CertificateLoader.LoadCertificate(Convert.FromBase64String(encodedCert)));
+                        }
+                    }
+                    catch (Exception ex) when (ex is HttpRequestException or TimeoutException or TaskCanceledException
+                                                   or InvalidOperationException or FormatException or System.Security.Cryptography.CryptographicException
+                                               && !token.IsCancellationRequested)
+                    {
+                        _logger.LogWarning("The issuer certificate at {Url} could not be fetched: {Reason}", aiaUrl, ex.Message);
                     }
                 }
             }

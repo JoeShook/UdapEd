@@ -18,6 +18,7 @@ using Microsoft.IdentityModel.Tokens;
 using Udap.Model;
 using Udap.Model.Registration;
 using Udap.Util.Extensions;
+using UdapEd.Server.Certificates;
 using UdapEd.Server.Extensions;
 using UdapEd.Shared;
 using UdapEd.Shared.Extensions;
@@ -43,8 +44,13 @@ public class CertificationsController : Controller
     }
 
     [HttpPut("LoadTestCertificate")]
-    public IActionResult LoadTestCertificate([FromBody] string testClientCert)
+    public IActionResult LoadTestCertificate([FromBody] string testClientCert, [FromServices] PackagedCertificates packaged)
     {
+        if (packaged.PathOf(testClientCert) is not { } path)
+        {
+            return BadRequest(PackagedCertificates.Refusal);
+        }
+
         var result = new CertificateStatusViewModel
         {
             CertLoaded = CertLoadedEnum.Negative,
@@ -53,7 +59,7 @@ public class CertificationsController : Controller
 
         try
         {
-            var certificate = X509CertificateLoader.LoadPkcs12FromFile(testClientCert, "udap-test", X509KeyStorageFlags.Exportable);
+            var certificate = X509CertificateLoader.LoadPkcs12FromFile(path, "udap-test", X509KeyStorageFlags.Exportable);
          
             var subjectName = certificate.SubjectName.Name;
             var clientCertWithKeyBytes = certificate.Export(X509ContentType.Pkcs12, "ILikePasswords");
@@ -62,7 +68,7 @@ public class CertificationsController : Controller
             HttpContext.Session.StorePkcs12Intermediates(
                 UdapEdConstants.CERTIFICATION_INTERMEDIATE_CERTIFICATES,
                 UdapEdConstants.CERTIFICATION_PKCS12_INTERMEDIATE_CERTIFICATES,
-                System.IO.File.ReadAllBytes(testClientCert),
+                System.IO.File.ReadAllBytes(path),
                 "udap-test",
                 certificate,
                 _logger);
