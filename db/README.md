@@ -37,6 +37,9 @@ The accounts server's emails (confirm your address, reset your password) go to M
 `http://localhost:8025`; nothing leaves the machine. The container, `dev-mailpit`, is the one Sigyll's AppHost
 uses: whichever starts first creates it and the other reuses it.
 
+The accounts server's per-address rate limits are off here, because on one machine everything comes from one
+address. `LocalAccounts:RateLimits` = `on` in the AppHost's settings keeps them, for a run that proves them.
+
 There is one accounts server on a machine. When another AppHost (Sigyll's, for example) has already started
 it, this AppHost starts no second one and UdapEd signs people in with the one that is there. It stops with the
 AppHost that started it; restart this AppHost afterwards and it starts its own.

@@ -103,6 +103,14 @@ else if (File.Exists(accountsProject))
         .WithEnvironment("Accounts__BootstrapAdmin__Password", setupPassword)
         .WaitForCompletion(accountsFlyway);
 
+    // On this machine everything comes from one address, so the accounts server's per-address limits (five
+    // new accounts an hour, for one) would stop ordinary work and repeated test runs. They are off unless
+    // LocalAccounts:RateLimits is "on", for a run that proves the limits. Lockout after wrong passwords stays.
+    if (!string.Equals(local["RateLimits"], "on", StringComparison.OrdinalIgnoreCase))
+    {
+        accounts.WithEnvironment("RateLimits__Enabled", "false");
+    }
+
     // Mail on this machine: Mailpit takes what the accounts server sends (confirm your address, reset your
     // password) and shows it in a web inbox, http://localhost:8025; nothing leaves the machine. A persistent
     // container on fixed ports, described exactly as Sigyll's AppHost describes it (resource "mailpit", the
