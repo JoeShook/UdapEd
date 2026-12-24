@@ -1,0 +1,36 @@
+@* One JWT from a test of the connection to Sigyll: what it is for, then its decoded header and claims. *@
+<div class="udaped-mechanics-jwt" data-testid="sigyll-mechanics-jwt" data-mechanics-jwt="@Jwt.Kind">
+    <MudText Typo="Typo.subtitle2">@Name</MudText>
+    <MudText Typo="Typo.body2" Class="mb-1">@Purpose</MudText>
+    <MudGrid Spacing="2">
+        <MudItem xs="12" md="5">
+            <MudText Typo="Typo.caption">Header</MudText>
+            <pre class="udaped-mechanics-wire">@Jwt.Header</pre>
+        </MudItem>
+        <MudItem xs="12" md="7">
+            <MudText Typo="Typo.caption">Claims</MudText>
+            <pre class="udaped-mechanics-wire">@Jwt.Claims</pre>
+        </MudItem>
+    </MudGrid>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SigyllShownJwt Jwt { get; set; } = new();
+
+    private string Name => Jwt.Kind switch
+    {
+        SigyllShownJwt.Assertion => "Client assertion (RFC 7523)",
+        SigyllShownJwt.Proof => "DPoP proof (RFC 9449)",
+        _ => "Access token"
+    };
+
+    private string Purpose => Jwt.Kind switch
+    {
+        SigyllShownJwt.Assertion =>
+            "Proves which client is asking. kid names the client key that signed it; Sigyll checks the signature against the public key registered for the client in iss and sub. aud is Sigyll, jti makes it single use, and exp ends it within minutes.",
+        SigyllShownJwt.Proof =>
+            "Proves UdapEd holds a second key, made by this server when it started and shown as jwk in the header. htm and htu tie the proof to this one request. On an API call, ath is the hash of the access token sent with it.",
+        _ =>
+            "What Sigyll gave, decoded. cnf.jkt is the thumbprint of the DPoP key: the token works only with a proof signed by that key, so a copy of the token alone is no use."
+    };
+}

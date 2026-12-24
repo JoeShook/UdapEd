@@ -512,6 +512,46 @@ public class SigyllClientTests : IDisposable
     }
 
     [Fact]
+    public async Task TheTestShowsWhatItSentAndGotBackWithoutAnythingThatCouldBeUsedAgain()
+    {
+        using var client = Client();
+
+        var worked = await client.TestAsync();
+
+        worked.Exchanges.Select(e => e.Step).ShouldBe(["token", "api"]);
+        var token = worked.Exchanges[0];
+        token.Method.ShouldBe("POST");
+        token.Address.ShouldBe($"{FakeSigyll.Address}/connect/token");
+        token.Status.ShouldBe(200);
+        token.Form.Single(f => f.Name == "grant_type").Value.ShouldBe("client_credentials");
+        token.Form.Single(f => f.Name == "client_assertion").Value.ShouldNotContain(".");
+        token.Jwts.Select(j => j.Kind).Take(2).ShouldBe([UdapEd.Shared.Model.SigyllShownJwt.Assertion, UdapEd.Shared.Model.SigyllShownJwt.Proof]);
+        token.Jwts[0].Header.ShouldContain(_key.KeyId);
+        token.Jwts[0].Claims.ShouldContain(_sigyll.ClientId);
+        token.Jwts[1].Claims.ShouldContain("\"htm\": \"POST\"");
+        token.ResponseBody.ShouldNotBeNull().ShouldContain("(not shown)");
+
+        var api = worked.Exchanges[1];
+        api.Method.ShouldBe("GET");
+        api.Status.ShouldBe(200);
+        api.RequestHeaders.Single(h => h.Name == "Authorization").Value.ShouldStartWith("DPoP (");
+        api.Jwts.ShouldHaveSingleItem().Claims.ShouldContain("\"ath\"");
+        api.ResponseBody.ShouldNotBeNull().ShouldContain("UDAP client");
+
+        // Neither the token nor a whole JWT is in what goes to the page.
+        var said = System.Text.Json.JsonSerializer.Serialize(worked);
+        _sigyll.TokensGiven.ShouldAllBe(given => !said.Contains(given));
+        said.ShouldNotContain("eyJ");
+
+        // A refusal is shown as well, and a call outside the test writes nothing down.
+        _sigyll.RegisteredKeys.Clear();
+        var refused = await client.TestAsync();
+        refused.Exchanges.ShouldHaveSingleItem().Status.ShouldBe(401);
+        refused.Exchanges[0].ResponseBody.ShouldNotBeNull().ShouldContain("invalid_client");
+        worked.Exchanges.Count.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task NothingSecretIsLoggedOrPutInAnError()
     {
         using var client = Client();
