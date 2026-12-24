@@ -45,6 +45,7 @@ public class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLifetime
     private readonly MemoryVault _sigyllKeys = new();
     private readonly FakeSigyll _sigyll = new();
     private readonly List<WebApplicationFactory<Program>> _factories = [];
+    private readonly string _packaged = Directory.CreateTempSubdirectory("udaped-packaged-").FullName;
 
     public async Task InitializeAsync()
     {
@@ -65,6 +66,7 @@ public class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLifetime
         }
 
         _sigyll.Authority.Dispose();
+        Directory.Delete(_packaged, recursive: true);
     }
 
     private static string Person() => "person-" + Guid.NewGuid().ToString("N");
@@ -93,6 +95,8 @@ public class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLifetime
                 }));
                 services.AddSingleton<TimeProvider>(_sigyll.Clock);
                 services.AddHttpClient(SigyllClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => _sigyll);
+                services.RemoveAll<PackagedCertificates>();
+                services.AddSingleton(new PackagedCertificates(_packaged));
             });
         });
         _factories.Add(factory);
@@ -780,24 +784,18 @@ public class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLifetime
         var server = await ConnectedServer();
         using var browser = server.SignedIn(Person());
 
-        // A packaged certificate is a file on the server with a well-known password; here, one made for the test.
+        // A packaged certificate is a file in the server's own folder with a well-known password; here, one
+        // made for the test and put where the first packaged entry is looked for.
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var packaged = new CertificateRequest("CN=packaged", key, HashAlgorithmName.SHA256)
             .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
-        var file = Path.Combine(Path.GetTempPath(), $"udaped-test-{Guid.NewGuid():N}.pfx");
-        await File.WriteAllBytesAsync(file, packaged.Export(X509ContentType.Pkcs12, "udap-test"));
+        var name = PrePackagedClientCerts.Entries[0].CertificateName;
+        await File.WriteAllBytesAsync(Path.Combine(_packaged, Path.GetFileName(name)), packaged.Export(X509ContentType.Pkcs12, "udap-test"));
 
-        try
-        {
-            var loaded = await (await browser.PutAsJsonAsync("Register/UploadTestClientCertificate", file)).Content.ReadFromJsonAsync<CertificateStatusViewModel>(Web);
-            loaded!.CertLoaded.ShouldBe(CertLoadedEnum.Positive);
-            loaded.Thumbprint.ShouldBe(packaged.Thumbprint);
-            loaded.UserSuppliedCertificate.ShouldBeFalse();
-        }
-        finally
-        {
-            File.Delete(file);
-        }
+        var loaded = await (await browser.PutAsJsonAsync("Register/UploadTestClientCertificate", name)).Content.ReadFromJsonAsync<CertificateStatusViewModel>(Web);
+        loaded!.CertLoaded.ShouldBe(CertLoadedEnum.Positive);
+        loaded.Thumbprint.ShouldBe(packaged.Thumbprint);
+        loaded.UserSuppliedCertificate.ShouldBeFalse();
 
         BecomeInTheSameBrowser(browser, null);
         (await Loaded(browser)).Thumbprint.ShouldBe(packaged.Thumbprint);

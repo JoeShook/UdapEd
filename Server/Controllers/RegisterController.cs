@@ -47,14 +47,19 @@ public class RegisterController : Controller
     }
 
     [HttpPut("UploadTestClientCertificate")]
-    public IActionResult UploadTestClientCertificate([FromBody] string testClientCert)
+    public IActionResult UploadTestClientCertificate([FromBody] string testClientCert, [FromServices] PackagedCertificates packaged)
     {
+        if (packaged.PathOf(testClientCert) is not { } path)
+        {
+            return BadRequest(PackagedCertificates.Refusal);
+        }
+
         CertificateStatusViewModel result;
 
         try
         {
             result = HttpContext.Session.ActivateClientCertificate(
-                System.IO.File.ReadAllBytes(testClientCert), _logger, "udap-test", _configuration["sampleKeyC"]);
+                System.IO.File.ReadAllBytes(path), _logger, "udap-test", _configuration["sampleKeyC"]);
 
             if (result.CertLoaded != CertLoadedEnum.InvalidPassword)
             {

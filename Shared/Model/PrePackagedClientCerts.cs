@@ -13,6 +13,9 @@ public record ClientCertEntry(string Name, string CertificateName, string Descri
 
 public static class PrePackagedClientCerts
 {
+    /// <summary>The one packaged client certificate of the mTLS page.</summary>
+    public const string MutualTls = "FhirLabs_mTLS_Client.pfx";
+
     public static readonly IReadOnlyList<ClientCertEntry> Entries = new List<ClientCertEntry>
     {
         new("FhirLabs Community", "CertificateStore/fhirlabs.net.client.pfx",

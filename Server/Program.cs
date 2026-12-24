@@ -196,6 +196,7 @@ builder.Services.AddHttpClient<FhirClientWithUrlProvider>((sp, httpClient) =>
 
 builder.Services.AddTransient<IClientCertificateProvider, ClientCertificateProvider>();
 builder.Services.AddScoped<IInfrastructure, Infrastructure>();
+builder.Services.AddSingleton(new PackagedCertificates(Path.Combine(builder.Environment.ContentRootPath, PackagedCertificates.Folder)));
 builder.Services.AddHttpClient<ICdsService, CdsService>();
 builder.Services.AddHttpClient<IServiceExchange, ServiceExchange>();
 
