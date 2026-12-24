@@ -10,6 +10,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
@@ -31,6 +32,10 @@ public sealed class TestClock : TimeProvider
 /// (its <c>ApiAccess</c>, <c>Dpop</c> and <c>ApiCertificateEndpoints</c>): the client assertion against the keys
 /// registered for the client, a DPoP proof on every request, the token bound to the proof's key. It reads
 /// the JWTs with Microsoft.IdentityModel, as Sigyll does, so nothing here shares code with the client under test.
+/// <para>
+/// An order that carries a signing request gets a real certificate for the request's key, issued by a
+/// certificate authority made here for the life of this object: a root and one intermediate under it.
+/// </para>
 /// </summary>
 public sealed class FakeSigyll : HttpMessageHandler
 {
@@ -84,6 +89,21 @@ public sealed class FakeSigyll : HttpMessageHandler
     public List<string> Refusals { get; } = [];
 
     public JsonElement? LastOrder { get; private set; }
+
+    /// <summary>The Idempotency-Key of the last order that reached the check for it; null when it sent none.</summary>
+    public string? LastIdempotencyKey { get; private set; }
+
+    /// <summary>The kinds of name a granted profile takes, when not the usual uri and dns.</summary>
+    public Dictionary<(string TrustDomain, string Profile), string[]> SanTypes { get; } = [];
+
+    /// <summary>The keys Sigyll would make for a granted profile, when not the usual RSA-2048 and ECDSA-P384.</summary>
+    public Dictionary<(string TrustDomain, string Profile), string[]> KeyAlgorithms { get; } = [];
+
+    /// <summary>The serial numbers revoked so far, in order.</summary>
+    public List<string> Revoked { get; } = [];
+
+    /// <summary>The authority that signs what is ordered with a signing request.</summary>
+    public TestCertificateAuthority Authority { get; } = new();
 
     public string? LastQuery { get; private set; }
 
@@ -336,8 +356,8 @@ public sealed class FakeSigyll : HttpMessageHandler
                 ["profiles"] = Grants.Select(g => new Dictionary<string, object?>
                 {
                     ["trustDomain"] = g.TrustDomain, ["profile"] = g.Profile, ["description"] = null, ["certificateType"] = "EndEntityClient",
-                    ["sanTypes"] = new[] { "uri", "dns" }, ["maxValidityDays"] = 365, ["serverMadeKey"] = true, ["p12IncludesRoot"] = false,
-                    ["keyAlgorithms"] = new[] { "RSA-2048", "ECDSA-P384" }
+                    ["sanTypes"] = SanTypes.GetValueOrDefault(g, ["uri", "dns"]), ["maxValidityDays"] = 365, ["serverMadeKey"] = true, ["p12IncludesRoot"] = false,
+                    ["keyAlgorithms"] = KeyAlgorithms.GetValueOrDefault(g, ["RSA-2048", "ECDSA-P384"])
                 }).ToList()
             });
         }
@@ -378,6 +398,7 @@ public sealed class FakeSigyll : HttpMessageHandler
                 reason = JsonDocument.Parse(body).RootElement.GetProperty("reason").GetString() ?? reason;
             }
 
+            Revoked.Add(Uri.UnescapeDataString(revoked));
             certificate["status"] = "revoked";
             certificate["revokedAt"] = now.UtcDateTime;
             certificate["revocationReason"] = reason;
@@ -418,6 +439,8 @@ public sealed class FakeSigyll : HttpMessageHandler
 
         var key = request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null;
 
+        LastIdempotencyKey = key;
+
         if (key != null && _ordersByKey.TryGetValue(key, out var earlier))
         {
             var again = Reply(HttpStatusCode.OK, "application/json", _certificates[earlier]);
@@ -425,17 +448,25 @@ public sealed class FakeSigyll : HttpMessageHandler
             return again;
         }
 
-        var serial = Convert.ToHexString(RandomNumberGenerator.GetBytes(10));
+        // A signing request gets a real certificate; a key Sigyll is to make gets bytes that only look like one.
+        using var signed = hasCsr ? Authority.Issue(Text("csr")!, sans, now) : null;
+
+        if (hasCsr && signed == null)
+        {
+            return Problem(400, "invalid-request", "The request is not valid.", "csr is not a PKCS #10 signing request.");
+        }
+
+        var serial = signed?.SerialNumber ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(10));
         var certificate = new Dictionary<string, object?>
         {
             ["id"] = (_certificates.Count + 1).ToString(),
             ["serialNumber"] = serial,
-            ["thumbprint"] = Convert.ToHexString(RandomNumberGenerator.GetBytes(20)),
+            ["thumbprint"] = signed?.Thumbprint ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(20)),
             ["trustDomain"] = Text("trustDomain"),
             ["profile"] = Text("profile"),
             ["subject"] = "CN=" + sans[0].GetProperty("value").GetString(),
             ["subjectAltNames"] = sans,
-            ["keyAlgorithm"] = hasCsr ? "ECDSA-P256" : Text("keyAlgorithm"),
+            ["keyAlgorithm"] = signed != null ? TestCertificateAuthority.KeyAlgorithmOf(signed) : Text("keyAlgorithm"),
             ["serverMadeKey"] = !hasCsr,
             ["notBefore"] = now.UtcDateTime,
             ["notAfter"] = now.UtcDateTime.AddDays(365),
@@ -444,8 +475,8 @@ public sealed class FakeSigyll : HttpMessageHandler
             ["createdAt"] = now.UtcDateTime,
             ["revokedAt"] = null,
             ["revocationReason"] = null,
-            ["certificate"] = "-----BEGIN CERTIFICATE-----\nnot a real one\n-----END CERTIFICATE-----\n",
-            ["chain"] = "-----BEGIN CERTIFICATE-----\nnor this\n-----END CERTIFICATE-----\n",
+            ["certificate"] = signed?.ExportCertificatePem() ?? "-----BEGIN CERTIFICATE-----\nnot a real one\n-----END CERTIFICATE-----\n",
+            ["chain"] = signed != null ? Authority.ChainPem : "-----BEGIN CERTIFICATE-----\nnor this\n-----END CERTIFICATE-----\n",
             ["pkcs12"] = hasCsr ? null : Convert.ToBase64String(RandomNumberGenerator.GetBytes(64)),
             ["pkcs12IncludesRoot"] = hasCsr ? null : false
         };
@@ -622,4 +653,115 @@ public sealed class FakeSigyll : HttpMessageHandler
     {
         Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, mediaType)
     };
+}
+
+/// <summary>
+/// A certificate authority that lasts as long as a test: a root, one intermediate under it, and client
+/// certificates under that. Nothing is written anywhere.
+/// </summary>
+public sealed class TestCertificateAuthority : IDisposable
+{
+    private readonly ECDsa _rootKey = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+    private readonly ECDsa _intermediateKey = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+
+    public TestCertificateAuthority()
+    {
+        var from = DateTimeOffset.UtcNow.AddDays(-1);
+
+        var root = new CertificateRequest("CN=Fake Sigyll Root", _rootKey, HashAlgorithmName.SHA384);
+        root.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        root.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        root.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(root.PublicKey, false));
+        Root = root.CreateSelfSigned(from, from.AddYears(10));
+
+        var intermediate = new CertificateRequest("CN=Fake Sigyll Intermediate", _intermediateKey, HashAlgorithmName.SHA384);
+        intermediate.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+        intermediate.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        intermediate.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(intermediate.PublicKey, false));
+        intermediate.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(Root, true, false));
+        Intermediate = intermediate.Create(Root, from, from.AddYears(5), Serial());
+    }
+
+    public X509Certificate2 Root { get; }
+
+    public X509Certificate2 Intermediate { get; }
+
+    /// <summary>The issuing chain as Sigyll returns it: the issuer first, then up to the root.</summary>
+    public string ChainPem => Intermediate.ExportCertificatePem() + "\n" + Root.ExportCertificatePem() + "\n";
+
+    /// <summary>
+    /// A certificate for the key in the signing request, naming <paramref name="subjectAltNames"/> as the
+    /// order gave them. Null when the request cannot be read or was not signed with its own key.
+    /// </summary>
+    public X509Certificate2? Issue(string csrPem, JsonElement subjectAltNames, DateTimeOffset now)
+    {
+        CertificateRequest asked;
+
+        try
+        {
+            asked = CertificateRequest.LoadSigningRequestPem(csrPem, HashAlgorithmName.SHA384);
+        }
+        catch (Exception ex) when (ex is CryptographicException or ArgumentException)
+        {
+            return null;
+        }
+
+        var request = new CertificateRequest(asked.SubjectName, asked.PublicKey, HashAlgorithmName.SHA384);
+        var names = new SubjectAlternativeNameBuilder();
+
+        foreach (var name in subjectAltNames.EnumerateArray())
+        {
+            var value = name.GetProperty("value").GetString()!;
+
+            if (name.GetProperty("type").GetString() == "dns")
+            {
+                names.AddDnsName(value);
+            }
+            else
+            {
+                names.AddUri(new Uri(value));
+            }
+        }
+
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        request.CertificateExtensions.Add(names.Build());
+        request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+        request.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(Intermediate, true, false));
+
+        return request.Create(
+            Intermediate.SubjectName, X509SignatureGenerator.CreateForECDsa(_intermediateKey), now.AddMinutes(-5), now.AddDays(365), Serial());
+    }
+
+    /// <summary>The certificate's key as Sigyll names it.</summary>
+    public static string KeyAlgorithmOf(X509Certificate2 certificate)
+    {
+        using var ecdsa = certificate.GetECDsaPublicKey();
+
+        if (ecdsa != null)
+        {
+            return $"ECDSA-P{ecdsa.KeySize}";
+        }
+
+        using var rsa = certificate.GetRSAPublicKey();
+
+        return $"RSA-{rsa!.KeySize}";
+    }
+
+    public void Dispose()
+    {
+        Root.Dispose();
+        Intermediate.Dispose();
+        _rootKey.Dispose();
+        _intermediateKey.Dispose();
+    }
+
+    // Positive and without a leading zero, so the certificate's own text for it is these bytes in hex.
+    private static byte[] Serial()
+    {
+        var serial = RandomNumberGenerator.GetBytes(10);
+        serial[0] = (byte)(serial[0] & 0x7F | 0x01);
+
+        return serial;
+    }
 }

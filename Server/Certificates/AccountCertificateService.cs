@@ -1,0 +1,399 @@
+#region (c) 2026 Joseph Shook. All rights reserved.
+// /*
+//  Authors:
+//     Joseph Shook   Joseph.Shook@Surescripts.com
+//
+//  See LICENSE in the project root for license information.
+// */
+#endregion
+
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Microsoft.Extensions.Options;
+using Npgsql;
+using UdapEd.Server.Admin;
+using UdapEd.Server.Sigyll;
+using UdapEd.Shared.Model;
+
+namespace UdapEd.Server.Certificates;
+
+/// <summary>Who is asking: the person as their sign-in names them, and what the certificate service is told about them.</summary>
+/// <param name="Requester">The person's email address when the sign-in gave one, else their subject. Sigyll's staff read it.</param>
+public sealed record CertificateOwner(string Issuer, string Subject, string Requester);
+
+/// <summary>
+/// A request that could not be done, with a sentence for the person. <see cref="Invalid"/> says the request
+/// itself was wrong; otherwise it was refused as things stand (a limit, the certificate service, the vault).
+/// </summary>
+public sealed class AccountCertificateException(string message, bool invalid = false) : Exception(message)
+{
+    public bool Invalid { get; } = invalid;
+}
+
+/// <summary>A person's certificate with its private key and issuers, as a PKCS#12 that lives only for one call.</summary>
+public sealed record CertificateWithKey(byte[] Pkcs12, string Password);
+
+/// <summary>
+/// A signed-in person's own client certificates. UdapEd makes the key pair and asks Sigyll for the
+/// certificate with a signing request, so the private key never crosses the wire: it goes to the key vault
+/// first, and only its reference is written to the database. Every call names the person, and a certificate
+/// that is not theirs is, to them, not there.
+/// </summary>
+public sealed class AccountCertificateService(
+    AccountCertificateStore store, SigyllClient sigyll, PrivateKeyVaults vaults, ISubjectAltNameBuilder names,
+    IOptions<AccountCertificateOptions> options, ILogger<AccountCertificateService> logger, TimeProvider? clock = null)
+{
+    /// <summary>The kind of key these are, to the key vault: a vault of their own, apart from UdapEd's client keys.</summary>
+    public const string VaultPurpose = "account-certificates";
+
+    /// <summary>The only kind of name these certificates carry.</summary>
+    private const string UriName = "uri";
+
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
+    private AccountCertificateOptions Options => options.Value;
+
+    /// <summary>
+    /// What the person can ask for: the profiles Sigyll granted this UdapEd that take a URI name. When Sigyll
+    /// cannot be asked, the offer says why and holds no profiles; it does not throw.
+    /// </summary>
+    public async Task<MyCertificateOffer> OfferAsync(CancellationToken token = default)
+    {
+        var offer = new MyCertificateOffer { Available = true, MaxPerAccount = Options.MaxPerAccount };
+
+        if (vaults.For(VaultPurpose).Problem is { } problem)
+        {
+            offer.Problem = problem;
+            return offer;
+        }
+
+        try
+        {
+            offer.Profiles = [.. (await sigyll.GetProfilesAsync(token)).Where(TakesUriName).Select(Offered)];
+            offer.Connected = true;
+        }
+        catch (SigyllException ex)
+        {
+            offer.Problem = Explain(ex, "reading what UdapEd may ask for");
+        }
+
+        return offer;
+    }
+
+    /// <summary>The person's certificates, newest first.</summary>
+    public async Task<List<MyCertificate>> ListAsync(CertificateOwner owner, CancellationToken token = default)
+    {
+        var now = _clock.GetUtcNow();
+
+        return [.. (await store.ListAsync(owner.Issuer, owner.Subject, token)).Select(stored => Shown(stored, now))];
+    }
+
+    /// <summary>
+    /// Makes a key pair, orders a certificate for it and records it. The key is in the vault before Sigyll is
+    /// asked, so there is never a certificate whose key was lost; when the order or the record fails, the
+    /// stored key is disabled again.
+    /// </summary>
+    /// <param name="requestOrigin">Scheme and host the person's browser reached this UdapEd at.</param>
+    public async Task<MyCertificate> OrderAsync(
+        CertificateOwner owner, MyCertificateRequest request, string requestOrigin, CancellationToken token = default)
+    {
+        var label = (request.Label ?? string.Empty).Trim();
+
+        if (label.Length is 0 or > MyCertificateRequest.MaxLabelLength || label.Any(char.IsControl))
+        {
+            throw new AccountCertificateException(
+                $"Give the certificate a name of at most {MyCertificateRequest.MaxLabelLength} characters.", invalid: true);
+        }
+
+        var vault = vaults.For(VaultPurpose);
+
+        if (vault.Problem is { } problem)
+        {
+            throw new AccountCertificateException(problem);
+        }
+
+        var now = _clock.GetUtcNow();
+
+        if (await store.CountLiveAsync(owner.Issuer, owner.Subject, now, token) >= Options.MaxPerAccount)
+        {
+            throw new AccountCertificateException(
+                $"You already have {Options.MaxPerAccount} certificates that are issued and not expired, which is the most one account may have. Revoke one you no longer use, then ask again.");
+        }
+
+        var profile = await ProfileAsync(request, token);
+        var id = Guid.NewGuid();
+        var subjectAltName = names.Build(new SubjectAltNameContext(id, requestOrigin, owner.Issuer, owner.Subject, profile.TrustDomain));
+        var algorithm = CertificateKeys.Choose(profile.KeyAlgorithms);
+
+        using var key = CertificateKeys.Create(algorithm);
+
+        var order = new SigyllCertificateOrder
+        {
+            TrustDomain = profile.TrustDomain,
+            Profile = profile.Profile,
+            SubjectAltNames = [new SigyllSubjectAltName(UriName, subjectAltName)],
+            ValidityDays = ValidityDays(profile),
+            Requester = owner.Requester.Length > 256 ? owner.Requester[..256] : owner.Requester,
+            Csr = CertificateKeys.SigningRequestPem(key, label, subjectAltName)
+        };
+
+        var reference = await vault.StoreAsync(key.ExportPkcs8PrivateKeyPem(), token);
+        string? issuedSerial = null;
+
+        try
+        {
+            // The id is new for every request, so a repeat of this very call (a retry after no answer came)
+            // gets the first certificate again and never a second one.
+            var issued = await sigyll.OrderCertificateAsync(order, IdempotencyKey(id), token);
+            issuedSerial = issued.SerialNumber;
+
+            var stored = Recorded(id, label, profile, subjectAltName, algorithm, key, issued, reference, now);
+            issuedSerial = stored.SerialNumber;
+            await store.InsertAsync(owner.Issuer, owner.Subject, stored, token);
+
+            logger.LogInformation("Certificate {Serial} ({Profile} in {TrustDomain}) was issued for an account", stored.SerialNumber, stored.Profile, stored.TrustDomain);
+
+            return Shown(stored, now);
+        }
+        catch (Exception ex)
+        {
+            // Nothing points at the stored key; do not leave it usable.
+            await vault.DisableAsync(reference, CancellationToken.None);
+
+            if (issuedSerial != null)
+            {
+                await RevokeUnrecorded(issuedSerial);
+            }
+
+            throw ex is SigyllException refused
+                ? new AccountCertificateException(Explain(refused, "ordering the certificate"))
+                : ex;
+        }
+    }
+
+    /// <summary>
+    /// The person's certificate with its key and issuers, ready to become a session's client certificate.
+    /// Null when they have no such certificate. An expired one is still given, to see a server refuse it; a
+    /// revoked one is not, and its key is disabled anyway.
+    /// </summary>
+    public async Task<CertificateWithKey?> WithKeyAsync(CertificateOwner owner, Guid id, CancellationToken token = default)
+    {
+        if (await store.GetAsync(owner.Issuer, owner.Subject, id, token) is not { } stored)
+        {
+            return null;
+        }
+
+        if (stored.State == MyCertificate.Revoked)
+        {
+            throw new AccountCertificateException("This certificate was revoked and cannot be used.");
+        }
+
+        string keyPem;
+
+        try
+        {
+            keyPem = await vaults.For(VaultPurpose).ReadAsync(stored.VaultReference, token);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException)
+        {
+            // The message names what the vault answered, never the key.
+            logger.LogWarning("The key of certificate {Serial} could not be read from the key vault: {Reason}", stored.SerialNumber, ex.Message);
+            throw new AccountCertificateException("The certificate's private key could not be read from the key vault.");
+        }
+
+        using var certificate = X509Certificate2.CreateFromPem(stored.CertificatePem, keyPem);
+        var bundle = new X509Certificate2Collection(certificate);
+        bundle.ImportFromPem(stored.ChainPem);
+
+        try
+        {
+            // The password guards the bytes only between here and the session, within one request.
+            var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+
+            return new CertificateWithKey(bundle.Export(X509ContentType.Pkcs12, password)!, password);
+        }
+        finally
+        {
+            foreach (var issuer in bundle.Skip(1))
+            {
+                issuer.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Revokes the person's certificate at Sigyll, records it and disables its key. Null when they have no
+    /// such certificate. Revoking one that is already revoked changes nothing.
+    /// </summary>
+    public async Task<MyCertificate?> RevokeAsync(CertificateOwner owner, Guid id, CancellationToken token = default)
+    {
+        if (await store.GetAsync(owner.Issuer, owner.Subject, id, token) is not { } stored)
+        {
+            return null;
+        }
+
+        var now = _clock.GetUtcNow();
+
+        if (stored.State == MyCertificate.Revoked)
+        {
+            return Shown(stored, now);
+        }
+
+        try
+        {
+            // Sigyll first: a certificate recorded as revoked here that others still trust would be the worse mistake.
+            await sigyll.RevokeCertificateAsync(stored.SerialNumber, token: token);
+        }
+        catch (SigyllException ex)
+        {
+            throw new AccountCertificateException(Explain(ex, "revoking the certificate"));
+        }
+
+        var revoked = await store.RevokeAsync(owner.Issuer, owner.Subject, id, now, token) ?? stored;
+        await vaults.For(VaultPurpose).DisableAsync(stored.VaultReference, token);
+
+        return Shown(revoked, now);
+    }
+
+    /// <summary>Printable, without spaces, and short enough for Sigyll's Idempotency-Key header.</summary>
+    public static string IdempotencyKey(Guid certificateId) => "udaped-account-certificate-" + certificateId.ToString("N");
+
+    private static bool TakesUriName(SigyllProfile profile) => profile.SanTypes.Contains(UriName, StringComparer.OrdinalIgnoreCase);
+
+    private MyCertificateProfile Offered(SigyllProfile profile) => new()
+    {
+        TrustDomain = profile.TrustDomain,
+        Profile = profile.Profile,
+        Description = profile.Description,
+        ValidityDays = ValidityDays(profile) ?? profile.MaxValidityDays,
+        KeyAlgorithm = CertificateKeys.Choose(profile.KeyAlgorithms)
+    };
+
+    /// <summary>The configured lifetime, never longer than the profile's; null leaves it to the profile.</summary>
+    private int? ValidityDays(SigyllProfile profile)
+    {
+        if (Options.ValidityDays is not (int days and > 0))
+        {
+            return null;
+        }
+
+        return profile.MaxValidityDays > 0 ? Math.Min(days, profile.MaxValidityDays) : days;
+    }
+
+    /// <summary>The granted profile the person chose, read from Sigyll now: what was granted may have changed since the page loaded.</summary>
+    private async Task<SigyllProfile> ProfileAsync(MyCertificateRequest request, CancellationToken token)
+    {
+        IReadOnlyList<SigyllProfile> granted;
+
+        try
+        {
+            granted = await sigyll.GetProfilesAsync(token);
+        }
+        catch (SigyllException ex)
+        {
+            throw new AccountCertificateException(Explain(ex, "reading what UdapEd may ask for"));
+        }
+
+        return granted.FirstOrDefault(profile =>
+                   profile.TrustDomain == request.TrustDomain && profile.Profile == request.Profile && TakesUriName(profile))
+               ?? throw new AccountCertificateException("That kind of certificate is not offered here. Choose one from the list.", invalid: true);
+    }
+
+    /// <summary>
+    /// What goes in the database, read from the certificate itself. A certificate that is not for the key
+    /// just made is refused: recording it would leave a certificate nobody can sign with.
+    /// </summary>
+    private static StoredAccountCertificate Recorded(
+        Guid id, string label, SigyllProfile profile, string subjectAltName, string algorithm, AsymmetricAlgorithm key,
+        SigyllCertificate issued, string reference, DateTimeOffset now)
+    {
+        X509Certificate2 certificate;
+
+        try
+        {
+            certificate = X509Certificate2.CreateFromPem(issued.Certificate ?? string.Empty);
+        }
+        catch (CryptographicException)
+        {
+            throw new AccountCertificateException("Sigyll answered the order without a certificate UdapEd could read.");
+        }
+
+        using (certificate)
+        {
+            if (!certificate.PublicKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(key.ExportSubjectPublicKeyInfo()))
+            {
+                throw new AccountCertificateException("Sigyll answered the order with a certificate for a different key.");
+            }
+
+            return new StoredAccountCertificate(
+                id, label, profile.TrustDomain, profile.Profile, subjectAltName,
+                string.IsNullOrWhiteSpace(issued.SerialNumber) ? certificate.SerialNumber : issued.SerialNumber,
+                certificate.Thumbprint, algorithm,
+                new DateTimeOffset(certificate.NotBefore.ToUniversalTime()), new DateTimeOffset(certificate.NotAfter.ToUniversalTime()),
+                certificate.ExportCertificatePem(), issued.Chain ?? string.Empty, reference, MyCertificate.Issued, now, null);
+        }
+    }
+
+    /// <summary>A certificate was issued but could not be recorded: nobody can use it, so it should not stay trusted.</summary>
+    private async Task RevokeUnrecorded(string serialNumber)
+    {
+        try
+        {
+            await sigyll.RevokeCertificateAsync(serialNumber, "cessationOfOperation", CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is SigyllException or NpgsqlException or HttpRequestException)
+        {
+            logger.LogError("Certificate {Serial} was issued but not recorded, and could not be revoked at Sigyll: {Reason}", serialNumber, ex.Message);
+        }
+    }
+
+    private static MyCertificate Shown(StoredAccountCertificate stored, DateTimeOffset now) => new()
+    {
+        Id = stored.Id,
+        Label = stored.Label,
+        SubjectAltName = stored.SubjectAltName,
+        TrustDomain = stored.TrustDomain,
+        Profile = stored.Profile,
+        SerialNumber = stored.SerialNumber,
+        Thumbprint = stored.Thumbprint,
+        KeyAlgorithm = stored.KeyAlgorithm,
+        NotBefore = stored.NotBefore,
+        NotAfter = stored.NotAfter,
+        // Revoked is recorded; expired is only what the dates say.
+        State = stored.State == MyCertificate.Revoked ? MyCertificate.Revoked : stored.NotAfter <= now ? MyCertificate.Expired : MyCertificate.Issued,
+        CreatedAt = stored.CreatedAt,
+        RevokedAt = stored.RevokedAt,
+        CertificatePem = stored.CertificatePem
+    };
+
+    /// <summary>
+    /// A sentence for the person that says which step failed. What Sigyll said is about the request; it never
+    /// holds a token, a signed request or a key.
+    /// </summary>
+    private static string Explain(SigyllException failure, string doing)
+    {
+        if (failure.Status == 429)
+        {
+            return failure.RetryAfter is { } wait && wait > TimeSpan.Zero
+                ? $"Sigyll is not taking more requests from UdapEd for now. Try again in {Wait(wait)}."
+                : "Sigyll is not taking more requests from UdapEd for now. Try again later.";
+        }
+
+        // No answer at all: the message already says where Sigyll was looked for and what went wrong.
+        if (failure.Status == null && failure.Step != SigyllSteps.Setup)
+        {
+            return failure.Message;
+        }
+
+        return failure.Step switch
+        {
+            SigyllSteps.Setup => $"UdapEd is not connected to Sigyll, the certificate service. {failure.Message}",
+            SigyllSteps.Token => $"Sigyll did not let UdapEd sign in, so {doing} was not tried. Sigyll said: {failure.Message}",
+            _ => $"Sigyll refused while {doing}. Sigyll said: {failure.Message}"
+        };
+    }
+
+    private static string Wait(TimeSpan wait) => wait.TotalMinutes >= 1.5
+        ? $"{Math.Ceiling(wait.TotalMinutes):0} minutes"
+        : $"{Math.Max(1, Math.Ceiling(wait.TotalSeconds)):0} seconds";
+}

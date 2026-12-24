@@ -37,6 +37,12 @@
     }
     else if (Selected == null)
     {
+        @if (_account.SignedIn)
+        {
+            @* A person's own certificates come first. The panel shows nothing where the server keeps none. *@
+            <MyCertificatesPanel />
+        }
+
         <MudGrid data-testid="certificates-cards">
             @foreach (var kind in Kinds)
             {

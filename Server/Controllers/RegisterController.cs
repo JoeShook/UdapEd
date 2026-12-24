@@ -20,6 +20,7 @@ using Udap.Model;
 using Udap.Model.Registration;
 using Udap.Model.Statement;
 using Udap.Util.Extensions;
+using UdapEd.Server.Certificates;
 using UdapEd.Server.Extensions;
 using UdapEd.Shared;
 using UdapEd.Shared.Extensions;
@@ -48,61 +49,25 @@ public class RegisterController : Controller
     [HttpPut("UploadTestClientCertificate")]
     public IActionResult UploadTestClientCertificate([FromBody] string testClientCert)
     {
-        var result = new CertificateStatusViewModel
-        {
-            CertLoaded = CertLoadedEnum.Negative,
-            UserSuppliedCertificate = false
-        };
+        CertificateStatusViewModel result;
 
         try
         {
-            X509Certificate2 certificate;
-            string? password = "udap-test";
+            result = HttpContext.Session.ActivateClientCertificate(
+                System.IO.File.ReadAllBytes(testClientCert), _logger, "udap-test", _configuration["sampleKeyC"]);
 
-            try
+            if (result.CertLoaded != CertLoadedEnum.InvalidPassword)
             {
-                certificate = X509CertificateLoader.LoadPkcs12FromFile(testClientCert, password, X509KeyStorageFlags.Exportable);
+                HttpContext.Session.SetInt32(UdapEdConstants.UDAP_CLIENT_UPLOADED_CERTIFICATE, 0);
             }
-            catch
-            {
-                password = _configuration["sampleKeyC"];
-                certificate = X509CertificateLoader.LoadPkcs12FromFile(testClientCert, password, X509KeyStorageFlags.Exportable);
-            }
-
-            var clientCertWithKeyBytes = certificate.Export(X509ContentType.Pkcs12, "ILikePasswords");
-            HttpContext.Session.SetString(UdapEdConstants.UDAP_CLIENT_CERTIFICATE_WITH_KEY, Convert.ToBase64String(clientCertWithKeyBytes));
-            HttpContext.Session.SetInt32(UdapEdConstants.UDAP_CLIENT_UPLOADED_CERTIFICATE, 0);
-            HttpContext.Session.StorePkcs12Intermediates(
-                UdapEdConstants.UDAP_INTERMEDIATE_CERTIFICATES,
-                UdapEdConstants.UDAP_PKCS12_INTERMEDIATE_CERTIFICATES,
-                System.IO.File.ReadAllBytes(testClientCert),
-                password,
-                certificate,
-                _logger);
-            result.DistinguishedName = certificate.SubjectName.Name;
-            result.Thumbprint = certificate.Thumbprint;
-            result.CertLoaded = CertLoadedEnum.Positive;
-
-            if (certificate.NotAfter < DateTime.Now.Date)
-            {
-                result.CertLoaded = CertLoadedEnum.Expired;
-            }
-
-            result.SubjectAltNames = certificate
-                .GetSubjectAltNames(n => n.TagNo == (int)X509Extensions.GeneralNameType.URI)
-            .Select(tuple => tuple.Item2)
-                .ToList();
-
-            result.PublicKeyAlgorithm = certificate.GetPublicKeyAlgorithm();
-            result.Issuer = certificate.IssuerName.EnumerateRelativeDistinguishedNames().FirstOrDefault()?.GetSingleElementValue() ?? string.Empty;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex.Message);
-            result.CertLoaded = CertLoadedEnum.InvalidPassword;
-
-            return Ok(result);
+            result = new CertificateStatusViewModel { CertLoaded = CertLoadedEnum.InvalidPassword };
         }
+
+        result.UserSuppliedCertificate = false;
 
         return Ok(result);
     }
@@ -121,13 +86,6 @@ public class RegisterController : Controller
     [HttpPost("ValidateCertificate")]
     public IActionResult ValidateCertificate([FromBody] string password)
     {
-        // Console.WriteLine(HttpContext.Session.GetInt32(UdapEdConstants.UDAP_CLIENT_UPLOADED_CERTIFICATE));
-        var result = new CertificateStatusViewModel
-        {
-            CertLoaded = CertLoadedEnum.Negative,
-            UserSuppliedCertificate = (HttpContext.Session.GetInt32(UdapEdConstants.UDAP_CLIENT_UPLOADED_CERTIFICATE) ?? 0) != 0
-        };
-
         var clientCertSession = HttpContext.Session.GetString(UdapEdConstants.UDAP_CLIENT_CERTIFICATE);
 
         if (clientCertSession == null)
@@ -135,41 +93,20 @@ public class RegisterController : Controller
             return Ok(CertLoadedEnum.Negative);
         }
 
-        var certBytes = Convert.FromBase64String(clientCertSession);
         try
         {
-            var certificate = X509CertificateLoader.LoadPkcs12(certBytes, password, X509KeyStorageFlags.Exportable);
-
-            var clientCertWithKeyBytes = certificate.Export(X509ContentType.Pkcs12, "ILikePasswords");
-            HttpContext.Session.SetString(UdapEdConstants.UDAP_CLIENT_CERTIFICATE_WITH_KEY, Convert.ToBase64String(clientCertWithKeyBytes));
-            HttpContext.Session.StorePkcs12Intermediates(
-                UdapEdConstants.UDAP_INTERMEDIATE_CERTIFICATES,
-                UdapEdConstants.UDAP_PKCS12_INTERMEDIATE_CERTIFICATES, certBytes, password, certificate, _logger);
-            result.DistinguishedName = certificate.SubjectName.Name;
-            result.Thumbprint = certificate.Thumbprint;
-            result.CertLoaded = CertLoadedEnum.Positive;
-            
-            if (certificate.NotAfter < DateTime.Now.Date)
-            {
-                result.CertLoaded = CertLoadedEnum.Expired;
-            }
-
-            result.SubjectAltNames = certificate
-                .GetSubjectAltNames(n => n.TagNo == (int)X509Extensions.GeneralNameType.URI)
-                .Select(tuple => tuple.Item2)
-                .ToList();
-
-            result.PublicKeyAlgorithm = certificate.GetPublicKeyAlgorithm();
-            result.Issuer = certificate.IssuerName.EnumerateRelativeDistinguishedNames().FirstOrDefault()?.GetSingleElementValue() ?? string.Empty;
+            return Ok(HttpContext.Session.ActivateClientCertificate(Convert.FromBase64String(clientCertSession), _logger, password));
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex.Message);
-            result.CertLoaded = CertLoadedEnum.InvalidPassword;
-            return Ok(result);
-        }
 
-        return Ok(result);
+            return Ok(new CertificateStatusViewModel
+            {
+                CertLoaded = CertLoadedEnum.InvalidPassword,
+                UserSuppliedCertificate = (HttpContext.Session.GetInt32(UdapEdConstants.UDAP_CLIENT_UPLOADED_CERTIFICATE) ?? 0) != 0
+            });
+        }
     }
 
     [HttpGet("IsClientCertificateLoaded")]

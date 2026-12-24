@@ -1,0 +1,101 @@
+#region (c) 2026 Joseph Shook. All rights reserved.
+// /*
+//  Authors:
+//     Joseph Shook   Joseph.Shook@Surescripts.com
+//
+//  See LICENSE in the project root for license information.
+// */
+#endregion
+
+namespace UdapEd.Shared.Model;
+
+/// <summary>What a signed-in person can ask this UdapEd for: the kinds of client certificate, or why there are none.</summary>
+public class MyCertificateOffer
+{
+    /// <summary>False where a person's own certificates are not kept at all: the desktop app, a server without a database.</summary>
+    public bool Available { get; set; }
+
+    /// <summary>True when the certificate service answered. False with <see cref="Problem"/> saying why not.</summary>
+    public bool Connected { get; set; }
+
+    /// <summary>One sentence for the page when <see cref="Connected"/> is false.</summary>
+    public string? Problem { get; set; }
+
+    public List<MyCertificateProfile> Profiles { get; set; } = [];
+
+    /// <summary>How many certificates a person may have that are issued and not yet expired.</summary>
+    public int MaxPerAccount { get; set; }
+}
+
+/// <summary>One kind of certificate the certificate service lets this UdapEd ask for.</summary>
+public class MyCertificateProfile
+{
+    public string TrustDomain { get; set; } = string.Empty;
+
+    public string Profile { get; set; } = string.Empty;
+
+    public string? Description { get; set; }
+
+    /// <summary>How long a certificate of this kind lasts here, in days.</summary>
+    public int ValidityDays { get; set; }
+
+    /// <summary>The key UdapEd makes for a certificate of this kind, for example ECDSA-P384.</summary>
+    public string KeyAlgorithm { get; set; } = string.Empty;
+}
+
+/// <summary>A request for a certificate. The person chooses the kind and a name for it; UdapEd chooses the rest.</summary>
+public class MyCertificateRequest
+{
+    public const int MaxLabelLength = 64;
+
+    public string TrustDomain { get; set; } = string.Empty;
+
+    public string Profile { get; set; } = string.Empty;
+
+    /// <summary>What the person calls the certificate. It is also the common name in the certificate's subject.</summary>
+    public string Label { get; set; } = string.Empty;
+}
+
+/// <summary>One of the signed-in person's own client certificates. The private key is never part of this.</summary>
+public class MyCertificate
+{
+    public const string Issued = "issued";
+    public const string Revoked = "revoked";
+    public const string Expired = "expired";
+
+    public Guid Id { get; set; }
+
+    public string Label { get; set; } = string.Empty;
+
+    public string SubjectAltName { get; set; } = string.Empty;
+
+    public string TrustDomain { get; set; } = string.Empty;
+
+    public string Profile { get; set; } = string.Empty;
+
+    public string SerialNumber { get; set; } = string.Empty;
+
+    /// <summary>SHA-1, as the client certificate loader shows it.</summary>
+    public string Thumbprint { get; set; } = string.Empty;
+
+    public string KeyAlgorithm { get; set; } = string.Empty;
+
+    public DateTimeOffset NotBefore { get; set; }
+
+    public DateTimeOffset NotAfter { get; set; }
+
+    /// <summary><see cref="Issued"/>, <see cref="Revoked"/> or <see cref="Expired"/>. Expired comes from the dates.</summary>
+    public string State { get; set; } = Issued;
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public DateTimeOffset? RevokedAt { get; set; }
+
+    public string CertificatePem { get; set; } = string.Empty;
+
+    /// <summary>True when this is the client certificate this browser session signs with now.</summary>
+    public bool Active { get; set; }
+
+    /// <summary>A revoked certificate cannot be used; an expired one can, to see how a server refuses it.</summary>
+    public bool Usable => State != Revoked;
+}

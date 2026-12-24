@@ -62,7 +62,16 @@ public sealed class PrivateKeyVaults(IReadOnlyDictionary<string, IPrivateKeyVaul
     /// <see cref="DefaultAccountsSecret"/>. A name without its project is looked for in the project of the
     /// Sigyll key's secret. Null when no project is known.
     /// </summary>
-    public static string? AccountsSecret(string? configured, string? sigyllSecret)
+    public static string? AccountsSecret(string? configured, string? sigyllSecret) =>
+        SecretName(configured, sigyllSecret, DefaultAccountsSecret);
+
+    /// <summary>
+    /// The name of the Secret Manager secret for one kind of key. <paramref name="configured"/> is the whole
+    /// name, <c>projects/{project}/secrets/{name}</c>, or only the last part; left out, the last part is
+    /// <paramref name="defaultName"/>. A name without its project is looked for in the project of the Sigyll
+    /// key's secret. Null when no project is known.
+    /// </summary>
+    public static string? SecretName(string? configured, string? sigyllSecret, string defaultName)
     {
         configured = configured?.Trim().TrimEnd('/');
 
@@ -74,7 +83,7 @@ public sealed class PrivateKeyVaults(IReadOnlyDictionary<string, IPrivateKeyVaul
         var parts = (sigyllSecret ?? string.Empty).Trim().Split('/');
 
         return parts is ["projects", { Length: > 0 } project, "secrets", ..]
-            ? $"projects/{project}/secrets/{(string.IsNullOrEmpty(configured) ? DefaultAccountsSecret : configured)}"
+            ? $"projects/{project}/secrets/{(string.IsNullOrEmpty(configured) ? defaultName : configured)}"
             : null;
     }
 

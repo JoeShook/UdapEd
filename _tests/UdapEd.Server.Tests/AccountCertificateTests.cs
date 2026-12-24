@@ -1,0 +1,724 @@
+#region (c) 2026 Joseph Shook. All rights reserved.
+// /*
+//  Authors:
+//     Joseph Shook   Joseph.Shook@Surescripts.com
+//
+//  See LICENSE in the project root for license information.
+// */
+#endregion
+
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
+using Npgsql;
+using Shouldly;
+using UdapEd.Server.Admin;
+using UdapEd.Server.Certificates;
+using UdapEd.Server.Sigyll;
+using UdapEd.Shared.Model;
+
+namespace UdapEd.Server.Tests;
+
+/// <summary>
+/// A signed-in person's own client certificates, end to end: the server makes the key, a stand-in for Sigyll
+/// signs a real certificate for the signing request it is sent, and the certificate becomes the client
+/// certificate of the browser session the same way an uploaded file does.
+/// </summary>
+[Collection(DatabaseCollection.Name)]
+[Trait("Category", "Database")]
+public class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLifetime
+{
+    private const string Mine = "api/my-certificates";
+    private const string Domain = "udap://test-community";
+    private const string Profile = "UDAP client";
+    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
+
+    private readonly MemoryVault _certificateKeys = new();
+    private readonly MemoryVault _sigyllKeys = new();
+    private readonly FakeSigyll _sigyll = new();
+    private readonly List<WebApplicationFactory<Program>> _factories = [];
+
+    public async Task InitializeAsync()
+    {
+        // Each test starts with no certificates, no client key and no saved connection; the tables are shared by the collection.
+        await using var owner = NpgsqlDataSource.Create(fixture.OwnerConnectionString);
+        await using var command = owner.CreateCommand(
+            "DELETE FROM udaped.account_certificate; DELETE FROM udaped.api_client_key; DELETE FROM udaped.sigyll_connection");
+        await command.ExecuteNonQueryAsync();
+
+        _sigyll.Grants.Add((Domain, Profile));
+    }
+
+    public async Task DisposeAsync()
+    {
+        foreach (var factory in _factories)
+        {
+            await factory.DisposeAsync();
+        }
+
+        _sigyll.Authority.Dispose();
+    }
+
+    private static string Person() => "person-" + Guid.NewGuid().ToString("N");
+
+    /// <summary>A server that calls the stand-in for Sigyll, with an administrator's key already registered there.</summary>
+    private async Task<WebApplicationFactory<Program>> ConnectedServer(int? maxPerAccount = null, bool connect = true)
+    {
+        var factory = ServerFactory.Create(fixture.RuntimeConnectionString, accounts: true).WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("SigyllApi:BaseAddress", FakeSigyll.Address);
+            builder.UseSetting("SigyllApi:ClientId", _sigyll.ClientId);
+
+            if (maxPerAccount is { } max)
+            {
+                builder.UseSetting("AccountCertificates:MaxPerAccount", max.ToString());
+            }
+
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<PrivateKeyVaults>();
+                services.AddSingleton(new PrivateKeyVaults(new Dictionary<string, IPrivateKeyVault>
+                {
+                    [ApiClientKeyService.Sigyll] = _sigyllKeys,
+                    [ApiClientKeyService.Accounts] = new MemoryVault(),
+                    [AccountCertificateService.VaultPurpose] = _certificateKeys
+                }));
+                services.AddSingleton<TimeProvider>(_sigyll.Clock);
+                services.AddHttpClient(SigyllClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => _sigyll);
+            });
+        });
+        _factories.Add(factory);
+
+        if (connect)
+        {
+            using var admin = factory.SignedIn("admin-" + Guid.NewGuid().ToString("N"), "admin");
+            var key = (await (await admin.PostAsync("api/admin/sigyll-keys", null)).Content.ReadFromJsonAsync<ApiClientKey>())!;
+            (await admin.PostAsync($"api/admin/sigyll-keys/{key.KeyId}/confirm", null)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+            _sigyll.RegisteredKeys.Add(key.PublicJwk);
+        }
+
+        return factory;
+    }
+
+    private static Task<HttpResponseMessage> Ask(HttpClient person, string label = "My laptop", string profile = Profile) =>
+        person.PostAsJsonAsync(Mine, new MyCertificateRequest { TrustDomain = Domain, Profile = profile, Label = label });
+
+    private static async Task<MyCertificate> Order(HttpClient person, string label = "My laptop")
+    {
+        var response = await Ask(person, label);
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+
+        return JsonSerializer.Deserialize<MyCertificate>(body, Web)!;
+    }
+
+    private static async Task<List<MyCertificate>> List(HttpClient person) =>
+        (await person.GetFromJsonAsync<List<MyCertificate>>(Mine))!;
+
+    private static async Task<CertificateStatusViewModel> Loaded(HttpClient person) =>
+        (await person.GetFromJsonAsync<CertificateStatusViewModel>("Register/IsClientCertificateLoaded", Web))!;
+
+    private async Task<long> Rows()
+    {
+        await using var command = fixture.Database.Source.CreateCommand("SELECT count(*) FROM udaped.account_certificate");
+
+        return (long)(await command.ExecuteScalarAsync())!;
+    }
+
+    [Fact]
+    public async Task AnOrderMakesTheKeyHereAndSendsSigyllOnlyASigningRequest()
+    {
+        var server = await ConnectedServer();
+        var subject = Person();
+        using var person = server.SignedIn(subject);
+
+        var response = await Ask(person, "My laptop");
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+        var issued = JsonSerializer.Deserialize<MyCertificate>(body, Web)!;
+
+        // The name is the server's own: this UdapEd's address, then the certificate's id. The person typed none of it.
+        issued.SubjectAltName.ShouldBe($"https://localhost/client/{issued.Id:N}");
+        issued.Label.ShouldBe("My laptop");
+        issued.State.ShouldBe(MyCertificate.Issued);
+        issued.KeyAlgorithm.ShouldBe(CertificateKeys.EcdsaP384);
+        issued.TrustDomain.ShouldBe(Domain);
+        issued.Profile.ShouldBe(Profile);
+
+        // What Sigyll was sent: a signing request and no key to make, the generated name, who asked, a key for a retry.
+        var order = _sigyll.LastOrder.ShouldNotBeNull();
+        order.TryGetProperty("keyAlgorithm", out _).ShouldBeFalse();
+        order.TryGetProperty("p12Password", out _).ShouldBeFalse();
+        order.GetRawText().ShouldNotContain("PRIVATE");
+        order.GetProperty("requester").GetString().ShouldBe($"{subject}@example.org");
+        var sent = order.GetProperty("subjectAltNames").EnumerateArray().ShouldHaveSingleItem();
+        sent.GetProperty("type").GetString().ShouldBe("uri");
+        sent.GetProperty("value").GetString().ShouldBe(issued.SubjectAltName);
+        _sigyll.LastIdempotencyKey.ShouldBe(AccountCertificateService.IdempotencyKey(issued.Id));
+
+        var request = CertificateRequest.LoadSigningRequestPem(
+            order.GetProperty("csr").GetString()!, HashAlgorithmName.SHA384, CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
+        request.SubjectName.Name.ShouldBe("CN=My laptop");
+        var asked = request.CertificateExtensions.OfType<X509SubjectAlternativeNameExtension>().ShouldHaveSingleItem();
+        asked.Format(false).ShouldContain(issued.SubjectAltName);
+
+        // The certificate is a real one for that request's key, with the name, under the stand-in's intermediate.
+        using var certificate = X509Certificate2.CreateFromPem(issued.CertificatePem);
+        certificate.Thumbprint.ShouldBe(issued.Thumbprint);
+        certificate.SerialNumber.ShouldBe(issued.SerialNumber);
+        certificate.Issuer.ShouldBe(_sigyll.Authority.Intermediate.Subject);
+        certificate.PublicKey.ExportSubjectPublicKeyInfo().ShouldBe(request.PublicKey.ExportSubjectPublicKeyInfo());
+
+        // The private key is in the vault for these keys and nowhere in the answer; the database has only the reference.
+        body.ShouldNotContain("PRIVATE");
+        var stored = _certificateKeys.Stored.ShouldHaveSingleItem();
+        _certificateKeys.Disabled.ShouldBeEmpty();
+        _sigyllKeys.Stored.Keys.ShouldNotContain(stored.Key);
+        using var key = ECDsa.Create();
+        key.ImportFromPem(stored.Value);
+        key.ExportSubjectPublicKeyInfo().ShouldBe(certificate.PublicKey.ExportSubjectPublicKeyInfo());
+
+        await using var command = fixture.Database.Source.CreateCommand(
+            "SELECT issuer, subject, vault_reference, serial_number, state, chain_pem FROM udaped.account_certificate WHERE id = $1");
+        command.Parameters.AddWithValue(issued.Id);
+        await using var reader = await command.ExecuteReaderAsync();
+        (await reader.ReadAsync()).ShouldBeTrue();
+        reader.GetString(0).ShouldBe(TestSignIn.Issuer);
+        reader.GetString(1).ShouldBe(subject);
+        reader.GetString(2).ShouldBe(stored.Key);
+        reader.GetString(3).ShouldBe(issued.SerialNumber);
+        reader.GetString(4).ShouldBe("issued");
+        reader.GetString(5).ShouldBe(_sigyll.Authority.ChainPem);
+    }
+
+    [Fact]
+    public async Task APersonSeesOnlyTheirOwnCertificatesNewestFirst()
+    {
+        var server = await ConnectedServer();
+        using var alice = server.SignedIn(Person());
+        using var bob = server.SignedIn(Person());
+
+        var first = await Order(alice, "First");
+        _sigyll.Clock.Now += TimeSpan.FromMinutes(1);
+        var second = await Order(alice, "Second");
+        var bobs = await Order(bob, "Bob's");
+
+        (await List(alice)).Select(c => c.Id).ShouldBe([second.Id, first.Id]);
+        (await List(bob)).Select(c => c.Id).ShouldBe([bobs.Id]);
+
+        // Someone else's certificate is, to this person, not there: not to use, not to revoke.
+        (await bob.PostAsync($"{Mine}/{first.Id}/use", null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await bob.PostAsync($"{Mine}/{first.Id}/revoke", null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await bob.PostAsync($"{Mine}/{Guid.NewGuid()}/use", null)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await Loaded(bob)).CertLoaded.ShouldBe(CertLoadedEnum.Negative);
+        _sigyll.Revoked.ShouldBeEmpty();
+        _certificateKeys.Disabled.ShouldBeEmpty();
+        (await List(alice)).ShouldAllBe(c => c.State == MyCertificate.Issued);
+    }
+
+    [Fact]
+    public async Task UsingACertificateMakesItTheSessionsClientCertificateWithItsKeyAndIssuer()
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+        var issued = await Order(person);
+
+        var response = await person.PostAsync($"{Mine}/{issued.Id}/use", null);
+        var body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+        body.ShouldNotContain("PRIVATE");
+        var status = JsonSerializer.Deserialize<CertificateStatusViewModel>(body, Web)!;
+
+        status.CertLoaded.ShouldBe(CertLoadedEnum.Positive);
+        status.Thumbprint.ShouldBe(issued.Thumbprint);
+        status.SubjectAltNames.ShouldBe([issued.SubjectAltName]);
+        status.DistinguishedName.ShouldBe("CN=My laptop");
+        status.Issuer.ShouldBe("Fake Sigyll Intermediate");
+        status.UserSuppliedCertificate.ShouldBeFalse();
+
+        // The endpoint every page asks opens the session's certificate with its key: it is the one just used.
+        var loaded = await Loaded(person);
+        loaded.CertLoaded.ShouldBe(CertLoadedEnum.Positive);
+        loaded.Thumbprint.ShouldBe(issued.Thumbprint);
+        (await List(person)).ShouldHaveSingleItem().Active.ShouldBeTrue();
+
+        // The chain Sigyll returned is what the session can put in x5c: the intermediate, and never the root.
+        var included = (await person.GetFromJsonAsync<List<string>>("Infrastructure/ResolveAiaIntermediates"))!;
+        included.ShouldBe([Convert.ToBase64String(_sigyll.Authority.Intermediate.RawData)]);
+
+        // The code that signs finds it: a software statement is signed, with the certificate and its issuer in x5c.
+        var statement = await person.PostAsJsonAsync("Register/BuildSoftwareStatement/ClientCredentials?alg=ES384", new
+        {
+            client_name = "test", grant_types = new[] { "client_credentials" }, token_endpoint_auth_method = "private_key_jwt",
+            scope = "system/*.read", iss = issued.SubjectAltName, sub = issued.SubjectAltName, aud = "https://server.example/register"
+        });
+        statement.StatusCode.ShouldBe(HttpStatusCode.OK, await statement.Content.ReadAsStringAsync());
+        using var header = JsonDocument.Parse((await statement.Content.ReadFromJsonAsync<RawSoftwareStatementAndHeader>(Web))!.Header);
+        using var certificate = X509Certificate2.CreateFromPem(issued.CertificatePem);
+        header.RootElement.GetProperty("alg").GetString().ShouldBe("ES384");
+        header.RootElement.GetProperty("x5c").EnumerateArray().Select(c => c.GetString()).ShouldBe(
+            [Convert.ToBase64String(certificate.RawData), Convert.ToBase64String(_sigyll.Authority.Intermediate.RawData)]);
+    }
+
+    [Fact]
+    public async Task RevokingTellsSigyllDisablesTheKeyAndTakesTheCertificateOutOfTheSession()
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+        var issued = await Order(person);
+        (await person.PostAsync($"{Mine}/{issued.Id}/use", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Loaded(person)).CertLoaded.ShouldBe(CertLoadedEnum.Positive);
+
+        var response = await person.PostAsync($"{Mine}/{issued.Id}/revoke", null);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var revoked = (await response.Content.ReadFromJsonAsync<MyCertificate>())!;
+
+        revoked.State.ShouldBe(MyCertificate.Revoked);
+        revoked.RevokedAt.ShouldNotBeNull();
+        _sigyll.Revoked.ShouldBe([issued.SerialNumber]);
+        _certificateKeys.Disabled.ShouldBe([_certificateKeys.Stored.Keys.Single()]);
+        (await Loaded(person)).CertLoaded.ShouldBe(CertLoadedEnum.Negative);
+        (await List(person)).ShouldHaveSingleItem().State.ShouldBe(MyCertificate.Revoked);
+
+        // A revoked certificate cannot be put back in the session, and revoking it again asks Sigyll nothing.
+        var again = await person.PostAsync($"{Mine}/{issued.Id}/use", null);
+        again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await again.Content.ReadAsStringAsync()).ShouldContain("revoked");
+        (await person.PostAsync($"{Mine}/{issued.Id}/revoke", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        _sigyll.Revoked.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task RevokingAnotherCertificateLeavesTheSessionsCertificateAlone()
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+        var used = await Order(person, "In use");
+        var other = await Order(person, "Spare");
+        (await person.PostAsync($"{Mine}/{used.Id}/use", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        (await person.PostAsync($"{Mine}/{other.Id}/revoke", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        (await Loaded(person)).Thumbprint.ShouldBe(used.Thumbprint);
+    }
+
+    [Fact]
+    public async Task APersonMayHoldOnlySoManyCertificatesThatAreIssuedAndNotExpired()
+    {
+        var server = await ConnectedServer(maxPerAccount: 2);
+        using var person = server.SignedIn(Person());
+        using var someoneElse = server.SignedIn(Person());
+        var first = await Order(person, "One");
+        await Order(person, "Two");
+
+        var refused = await Ask(person, "Three");
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync()).ShouldContain("already have 2 certificates");
+        _certificateKeys.Stored.Count.ShouldBe(2);
+
+        // The limit is each person's own, and a revoked certificate no longer counts.
+        await Order(someoneElse, "Theirs");
+        (await person.PostAsync($"{Mine}/{first.Id}/revoke", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await Order(person, "Three");
+
+        // Nor does an expired one: the stand-in's certificates last a year.
+        (await Ask(person, "Four")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        _sigyll.Clock.Now += TimeSpan.FromDays(366);
+        (await List(person)).Where(c => c.State == MyCertificate.Expired).Count().ShouldBe(2);
+        await Order(person, "Four");
+    }
+
+    [Fact]
+    public async Task WhenSigyllRefusesAnOrderNothingIsRecordedAndTheKeyIsDisabled()
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+        _sigyll.Instead = request => request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/api/v1/certificates"
+            ? _sigyll.Problem(429, "rate-limited", "Too many certificates.", "This client has had 20 certificates in the last hour.", retryAfterSeconds: 120)
+            : null;
+
+        var refused = await Ask(person);
+        var said = await refused.Content.ReadAsStringAsync();
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        said.ShouldContain("Try again in 2 minutes");
+        (await Rows()).ShouldBe(0);
+        _certificateKeys.Disabled.ShouldBe([_certificateKeys.Stored.Keys.Single()]);
+        (await List(person)).ShouldBeEmpty();
+
+        // Any other refusal is passed on in Sigyll's words, with the step that failed, and no token.
+        _sigyll.Instead = request => request.Method == HttpMethod.Post
+            ? _sigyll.Problem(403, "not-granted", "The client may not use this trust domain and profile.", null)
+            : null;
+        var notGranted = await Ask(person);
+        var why = await notGranted.Content.ReadAsStringAsync();
+
+        notGranted.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        why.ShouldContain("ordering the certificate");
+        why.ShouldContain("may not use this trust domain and profile");
+        _sigyll.TokensGiven.ShouldAllBe(token => !why.Contains(token) && !said.Contains(token));
+        (await Rows()).ShouldBe(0);
+        _certificateKeys.Disabled.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ACertificateForADifferentKeyIsNotRecordedAndIsRevokedAtSigyll()
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+        using var another = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        var swapped = false;
+
+        // Something between UdapEd and Sigyll swaps the signing request for one of its own.
+        _sigyll.InFront = request =>
+        {
+            if (!swapped && request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/api/v1/certificates")
+            {
+                swapped = true;
+                var order = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(request.Content!.ReadAsStream())!;
+                var csr = new CertificateRequest("CN=someone else", another, HashAlgorithmName.SHA384).CreateSigningRequestPem();
+                order["csr"] = JsonSerializer.SerializeToElement(csr);
+                request.Content = JsonContent.Create(order);
+            }
+
+            return null;
+        };
+
+        var refused = await Ask(person);
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync()).ShouldContain("different key");
+        (await Rows()).ShouldBe(0);
+        _certificateKeys.Disabled.Count.ShouldBe(1);
+        _sigyll.Revoked.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task OnlyProfilesThatTakeAUriNameAreOfferedWithTheKeyUdapEdWillMake()
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+        _sigyll.Grants.Add((Domain, "Server"));
+        _sigyll.SanTypes[(Domain, "Server")] = ["dns"];
+        _sigyll.Grants.Add((Domain, "RSA only"));
+        _sigyll.KeyAlgorithms[(Domain, "RSA only")] = ["RSA-2048"];
+
+        var offer = (await person.GetFromJsonAsync<MyCertificateOffer>($"{Mine}/profiles"))!;
+
+        offer.Available.ShouldBeTrue();
+        offer.Connected.ShouldBeTrue();
+        offer.MaxPerAccount.ShouldBe(5);
+        offer.Profiles.Select(p => (p.Profile, p.KeyAlgorithm, p.ValidityDays)).ShouldBe(
+            [(Profile, CertificateKeys.EcdsaP384, 365), ("RSA only", CertificateKeys.Rsa2048, 365)]);
+
+        // A profile that is not offered cannot be ordered by naming it anyway.
+        var refused = await Ask(person, profile: "Server");
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        _sigyll.LastOrder.ShouldBeNull();
+        _certificateKeys.Stored.ShouldBeEmpty();
+
+        // An RSA key is made where that is the profile's key, and the certificate still loads with it.
+        var rsa = await (await Ask(person, "RSA", "RSA only")).Content.ReadFromJsonAsync<MyCertificate>();
+        rsa!.KeyAlgorithm.ShouldBe(CertificateKeys.Rsa2048);
+        (await person.PostAsync($"{Mine}/{rsa.Id}/use", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Loaded(person)).Thumbprint.ShouldBe(rsa.Thumbprint);
+    }
+
+    [Fact]
+    public async Task WithoutAConnectionToSigyllThePageIsToldWhyAndNothingIsOrdered()
+    {
+        var server = await ConnectedServer(connect: false);
+        using var person = server.SignedIn(Person());
+
+        var offer = (await person.GetFromJsonAsync<MyCertificateOffer>($"{Mine}/profiles"))!;
+        offer.Available.ShouldBeTrue();
+        offer.Connected.ShouldBeFalse();
+        offer.Problem.ShouldNotBeNull().ShouldContain("not connected to Sigyll");
+        offer.Profiles.ShouldBeEmpty();
+
+        var refused = await Ask(person);
+        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (await refused.Content.ReadAsStringAsync()).ShouldContain("not connected to Sigyll");
+        _certificateKeys.Stored.ShouldBeEmpty();
+        _sigyll.TokenRequests.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("A name that is much longer than the sixty-four characters a common name may be")]
+    public async Task ACertificateNeedsAShortName(string label)
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+
+        (await Ask(person, label)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        _certificateKeys.Stored.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AVisitorIsRefusedAndAServerWithoutADatabaseHasNoSuchAddress()
+    {
+        var server = await ConnectedServer();
+        using var visitor = server.Visitor();
+
+        (await visitor.GetAsync(Mine)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await visitor.GetAsync($"{Mine}/profiles")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await Ask(visitor)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await visitor.PostAsync($"{Mine}/{Guid.NewGuid()}/use", null)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await visitor.PostAsync($"{Mine}/{Guid.NewGuid()}/revoke", null)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        _sigyll.ApiCalls.ShouldBe(0);
+
+        await using var withoutDatabase = ServerFactory.Create(accounts: true);
+        using var person = withoutDatabase.SignedIn(Person());
+
+        (await person.GetAsync(Mine)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await person.GetAsync($"{Mine}/profiles")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await Ask(person)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task SigningOutTakesTheAccountsCertificateOutOfTheSession()
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+        var issued = await Order(person);
+        (await person.PostAsync($"{Mine}/{issued.Id}/use", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Loaded(person)).CertLoaded.ShouldBe(CertLoadedEnum.Positive);
+
+        // The provider is not there to sign out at in a test; the session is cleared before it is asked.
+        try
+        {
+            await person.GetAsync("account/sign-out");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException)
+        {
+        }
+
+        (await Loaded(person)).CertLoaded.ShouldBe(CertLoadedEnum.Negative);
+        (await List(person)).ShouldHaveSingleItem().Active.ShouldBeFalse();
+    }
+
+    /// <summary>The same browser, with its session cookie, now signed in as someone else or as nobody.</summary>
+    private static void BecomeInTheSameBrowser(HttpClient browser, string? subject)
+    {
+        browser.DefaultRequestHeaders.Remove(TestSignIn.Header);
+
+        if (subject != null)
+        {
+            browser.DefaultRequestHeaders.Add(TestSignIn.Header, subject);
+        }
+    }
+
+    [Fact]
+    public async Task WhenTheSignInIsGoneTheAccountsCertificateLeavesTheSessionAtTheNextRequest()
+    {
+        var server = await ConnectedServer();
+        var subject = Person();
+        using var browser = server.SignedIn(subject);
+        var issued = await Order(browser);
+        (await browser.PostAsync($"{Mine}/{issued.Id}/use", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Loaded(browser)).CertLoaded.ShouldBe(CertLoadedEnum.Positive);
+
+        // The account cookie ran out, or the person signed out in another tab: the session cookie is still sent.
+        BecomeInTheSameBrowser(browser, null);
+
+        (await Loaded(browser)).CertLoaded.ShouldBe(CertLoadedEnum.Negative);
+
+        // It does not come back when the same person signs in again: they choose it again.
+        BecomeInTheSameBrowser(browser, subject);
+        (await Loaded(browser)).CertLoaded.ShouldBe(CertLoadedEnum.Negative);
+        (await List(browser)).ShouldHaveSingleItem().Active.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AnotherPersonInTheSameBrowserDoesNotInheritTheCertificate()
+    {
+        var server = await ConnectedServer();
+        using var browser = server.SignedIn(Person());
+        var issued = await Order(browser);
+        (await browser.PostAsync($"{Mine}/{issued.Id}/use", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        BecomeInTheSameBrowser(browser, Person());
+
+        // The very first request as the other person already finds no certificate to sign with.
+        var statement = await browser.PostAsJsonAsync("Register/BuildSoftwareStatement/ClientCredentials?alg=ES384", new
+        {
+            client_name = "test", grant_types = new[] { "client_credentials" }, iss = issued.SubjectAltName, sub = issued.SubjectAltName
+        });
+        statement.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await Loaded(browser)).CertLoaded.ShouldBe(CertLoadedEnum.Negative);
+        (await browser.GetFromJsonAsync<List<string>>("Infrastructure/ResolveAiaIntermediates"))!.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AnUploadedCertificateLoadsThroughTheSameCodeAndStaysAtSignOut()
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+        var issued = await Order(person);
+        (await person.PostAsync($"{Mine}/{issued.Id}/use", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // The person then uploads a file of their own, with its issuer inside, over the account's certificate.
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var names = _sigyll.LastOrder!.Value.GetProperty("subjectAltNames");
+        var csr = new CertificateRequest("CN=uploaded", key, HashAlgorithmName.SHA256).CreateSigningRequestPem();
+        using var signed = _sigyll.Authority.Issue(csr, names, DateTimeOffset.UtcNow)!;
+        using var withKey = signed.CopyWithPrivateKey(key);
+        var file = new X509Certificate2Collection { withKey, _sigyll.Authority.Intermediate, _sigyll.Authority.Root }
+            .Export(X509ContentType.Pkcs12, "file-password")!;
+
+        (await person.PostAsJsonAsync("Register/UploadClientCertificate", Convert.ToBase64String(file))).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        var wrong = await (await person.PostAsJsonAsync("Register/ValidateCertificate", "not-the-password")).Content.ReadFromJsonAsync<CertificateStatusViewModel>(Web);
+        wrong!.CertLoaded.ShouldBe(CertLoadedEnum.InvalidPassword);
+        wrong.UserSuppliedCertificate.ShouldBeTrue();
+        // A wrong password changes nothing: the account's certificate is still the session's.
+        (await Loaded(person)).Thumbprint.ShouldBe(issued.Thumbprint);
+
+        var right = await (await person.PostAsJsonAsync("Register/ValidateCertificate", "file-password")).Content.ReadFromJsonAsync<CertificateStatusViewModel>(Web);
+        right!.CertLoaded.ShouldBe(CertLoadedEnum.Positive);
+        right.Thumbprint.ShouldBe(signed.Thumbprint);
+        right.DistinguishedName.ShouldBe("CN=uploaded");
+        right.UserSuppliedCertificate.ShouldBeTrue();
+        (await List(person)).ShouldHaveSingleItem().Active.ShouldBeFalse();
+        (await person.GetFromJsonAsync<List<string>>("Infrastructure/ResolveAiaIntermediates"))!
+            .ShouldBe([Convert.ToBase64String(_sigyll.Authority.Intermediate.RawData)]);
+
+        // It was never the account's, so signing out leaves it.
+        try
+        {
+            await person.GetAsync("account/sign-out");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or IOException)
+        {
+        }
+
+        (await Loaded(person)).Thumbprint.ShouldBe(signed.Thumbprint);
+
+        // Nor does it leave when the browser is nobody's, or someone else's: it belongs to the browser session.
+        BecomeInTheSameBrowser(person, null);
+        (await Loaded(person)).Thumbprint.ShouldBe(signed.Thumbprint);
+        BecomeInTheSameBrowser(person, Person());
+        (await Loaded(person)).Thumbprint.ShouldBe(signed.Thumbprint);
+    }
+
+    [Fact]
+    public async Task APackagedTestCertificateStaysWhoeverIsSignedIn()
+    {
+        var server = await ConnectedServer();
+        using var browser = server.SignedIn(Person());
+
+        // A packaged certificate is a file on the server with a well-known password; here, one made for the test.
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var packaged = new CertificateRequest("CN=packaged", key, HashAlgorithmName.SHA256)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+        var file = Path.Combine(Path.GetTempPath(), $"udaped-test-{Guid.NewGuid():N}.pfx");
+        await File.WriteAllBytesAsync(file, packaged.Export(X509ContentType.Pkcs12, "udap-test"));
+
+        try
+        {
+            var loaded = await (await browser.PutAsJsonAsync("Register/UploadTestClientCertificate", file)).Content.ReadFromJsonAsync<CertificateStatusViewModel>(Web);
+            loaded!.CertLoaded.ShouldBe(CertLoadedEnum.Positive);
+            loaded.Thumbprint.ShouldBe(packaged.Thumbprint);
+            loaded.UserSuppliedCertificate.ShouldBeFalse();
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+
+        BecomeInTheSameBrowser(browser, null);
+        (await Loaded(browser)).Thumbprint.ShouldBe(packaged.Thumbprint);
+        BecomeInTheSameBrowser(browser, Person());
+        (await Loaded(browser)).Thumbprint.ShouldBe(packaged.Thumbprint);
+    }
+}
+
+/// <summary>The decisions that need no server: which key to make, and what a certificate is named.</summary>
+public class AccountCertificateChoiceTests
+{
+    [Theory]
+    [InlineData(new[] { "RSA-2048", "ECDSA-P384" }, CertificateKeys.EcdsaP384)]
+    [InlineData(new[] { "RSA-2048", "ECDSA-P256", "ECDSA-P384" }, CertificateKeys.EcdsaP384)]
+    [InlineData(new[] { "RSA-2048", "ECDSA-P256" }, CertificateKeys.EcdsaP256)]
+    [InlineData(new[] { "ecdsa_p256" }, CertificateKeys.EcdsaP256)]
+    [InlineData(new[] { "RSA-2048", "RSA-4096" }, CertificateKeys.Rsa2048)]
+    // A profile names the keys Sigyll would make. One that names none, or none UdapEd makes, still takes a signing request.
+    [InlineData(new string[0], CertificateKeys.EcdsaP384)]
+    [InlineData(new[] { "ML-DSA-65", "RSA-4096" }, CertificateKeys.EcdsaP384)]
+    [InlineData(null, CertificateKeys.EcdsaP384)]
+    public void TheKeyIsTheStrongestTheProfileNamesThatUdapEdMakes(string[]? profileAlgorithms, string expected) =>
+        CertificateKeys.Choose(profileAlgorithms).ShouldBe(expected);
+
+    [Theory]
+    [InlineData(CertificateKeys.EcdsaP384, 384)]
+    [InlineData(CertificateKeys.EcdsaP256, 256)]
+    [InlineData(CertificateKeys.Rsa2048, 2048)]
+    public void EveryKeyThatCanBeChosenCanBeMadeAndAskedFor(string algorithm, int size)
+    {
+        using var key = CertificateKeys.Create(algorithm);
+        key.KeySize.ShouldBe(size);
+
+        // A name without a path stays as written: no slash is added to it.
+        var request = CertificateRequest.LoadSigningRequestPem(
+            CertificateKeys.SigningRequestPem(key, "A, \"quoted\" name", "https://udaped.example"),
+            HashAlgorithmName.SHA256, CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
+
+        request.SubjectName.EnumerateRelativeDistinguishedNames().ShouldHaveSingleItem().GetSingleElementValue().ShouldBe("A, \"quoted\" name");
+        var names = request.CertificateExtensions.OfType<X509SubjectAlternativeNameExtension>().ShouldHaveSingleItem();
+        System.Text.Encoding.ASCII.GetString(names.RawData).ShouldEndWith("https://udaped.example");
+    }
+
+    [Fact]
+    public void AKeyUdapEdDoesNotMakeIsRefused() =>
+        Should.Throw<ArgumentOutOfRangeException>(() => CertificateKeys.Create("ML-DSA-65"));
+
+    [Theory]
+    [InlineData(null, null, "https://localhost:7041/client/0123456789abcdef0123456789abcdef")]
+    [InlineData(null, "https://udaped.fhirlabs.net/", "https://udaped.fhirlabs.net/client/0123456789abcdef0123456789abcdef")]
+    [InlineData("urn:udaped:{id}", null, "urn:udaped:0123456789abcdef0123456789abcdef")]
+    [InlineData("{origin}/apps/{id}/fhir", "https://udaped.example", "https://udaped.example/apps/0123456789abcdef0123456789abcdef/fhir")]
+    public void TheNameIsTheTemplateFilledIn(string? template, string? publicOrigin, string expected)
+    {
+        var options = new AccountCertificateOptions { PublicOrigin = publicOrigin };
+
+        if (template != null)
+        {
+            options.SubjectAltNameTemplate = template;
+        }
+
+        var context = new SubjectAltNameContext(
+            Guid.Parse("01234567-89ab-cdef-0123-456789abcdef"), "https://localhost:7041", "https://accounts.example/", "someone", "udap://test-community");
+
+        new TemplateSubjectAltNameBuilder(Options.Create(options)).Build(context).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("{origin}/client/")]
+    [InlineData("client/{id}")]
+    [InlineData("{origin}/client {id}")]
+    public void ATemplateThatMakesNoUsableUriIsRefused(string template)
+    {
+        var builder = new TemplateSubjectAltNameBuilder(Options.Create(new AccountCertificateOptions { SubjectAltNameTemplate = template }));
+
+        Should.Throw<InvalidOperationException>(() => builder.Build(
+            new SubjectAltNameContext(Guid.NewGuid(), "https://localhost", "https://accounts.example/", "someone", "udap://test-community")));
+    }
+
+    [Theory]
+    [InlineData(null, "projects/p/secrets/udaped-sigyll-key", "projects/p/secrets/udaped-account-certificate-keys")]
+    [InlineData("other-name", "projects/p/secrets/udaped-sigyll-key", "projects/p/secrets/other-name")]
+    [InlineData("projects/q/secrets/elsewhere", "projects/p/secrets/udaped-sigyll-key", "projects/q/secrets/elsewhere")]
+    [InlineData(null, null, null)]
+    public void TheCertificateKeysHaveASecretOfTheirOwn(string? configured, string? sigyllSecret, string? expected) =>
+        PrivateKeyVaults.SecretName(configured, sigyllSecret, AccountCertificateOptions.DefaultKeySecret).ShouldBe(expected);
+}
