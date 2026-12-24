@@ -110,6 +110,13 @@ and says so in its output; a line that starts `CLEAN UP BY HAND` means that did 
 
 The deploy workflow does not set `UDAPED_E2E_ORDER_CERTIFICATE`, so its smoke run skips this test. Do not add it there.
 
+To run it on GitHub against the deployed UdapEd, start the workflow **E2E - my certificates**
+(`.github/workflows/e2e-my-certificates.yml`) from the Actions tab. It runs only when started by hand, one run at a
+time, with the repository secrets `E2E_ACCOUNT_EMAIL` and `E2E_ACCOUNT_PASSWORD`. Its inputs are `register`
+(`UDAPED_E2E_CERTIFICATE_REGISTER`), `kind` (`UDAPED_E2E_CERTIFICATE_KIND`) and `url` (default
+`https://udaped.fhirlabs.net`). The test results, and the Playwright trace of a failed run, are kept as the
+artifact `my-certificates-results`.
+
 ```bash
 # deployed
 UDAPED_URL=https://udaped.fhirlabs.net UDAPED_E2E_ORDER_CERTIFICATE=true \
