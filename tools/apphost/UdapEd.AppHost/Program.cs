@@ -46,6 +46,7 @@ var flyway = builder.AddContainer("udaped-flyway", "flyway/flyway", "11")
     .WithEnvironment("FLYWAY_PLACEHOLDERS_RUNTIMELOGIN", "udaped-server-not-on-this-machine")
     .WithEnvironment("FLYWAY_CONNECT_RETRIES", "10")
     .WithArgs("migrate")
+    .WithParentRelationship(udapedDb)
     .WaitFor(udapedDb);
 
 // UdapEd itself, with its own launch profile (https://udaped.dev.localhost:7041).
@@ -88,6 +89,7 @@ else if (File.Exists(accountsProject))
         .WithEnvironment("FLYWAY_DEFAULT_SCHEMA", "flyway")
         .WithEnvironment("FLYWAY_CONNECT_RETRIES", "10")
         .WithArgs("migrate")
+        .WithParentRelationship(accountsDb)
         .WaitFor(accountsDb);
 
     // The first account on this machine, an administrator. Its setup password is made on the first run, kept
