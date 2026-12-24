@@ -25,7 +25,7 @@
                 <MudAlert Severity="Severity.Warning" Class="mb-3" data-testid="admin-key-problem">@_problem</MudAlert>
             }
 
-            <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" NoIcon="true" Class="mb-4" data-testid="admin-key-expiry-story">
+            <MudPaper Outlined="true" Class="pa-3 mb-4" data-testid="admin-key-expiry-story">
                 <MudText Typo="Typo.subtitle2">Expiry and replacing a key</MudText>
                 <MudText Typo="Typo.body2">
                     Every key has a date it expires, and the date goes to the other service with the public key: as <code>exp</code> in a JWK or JWK Set,
@@ -35,7 +35,7 @@
                     To replace a key before its date: make a replacement key pair, register its public key @Where beside the one in use,
                     then confirm it here. UdapEd warns from 30 days before the date.
                 </MudText>
-            </MudAlert>
+            </MudPaper>
 
             <div class="d-flex align-end flex-wrap gap-4">
                 <MudDatePicker @bind-Date="_expires" Label="Expires" Clearable="true" MinDate="DateTime.Today.AddDays(1)"
