@@ -53,7 +53,7 @@ public sealed class FirstAccountsKey(ApiClientKeyService keys, ILogger<FirstAcco
 
             var key = await keys.CreateAsync(purpose, MadeBy, stoppingToken);
             await keys.ConfirmAsync(purpose, key.KeyId, stoppingToken);
-            logger.LogInformation("Made the accounts key {KeyId} at first start. Its public half is on the page \"Accounts sign-in key\", for an administrator to give to the provider.", key.KeyId);
+            logger.LogInformation("Made the accounts key {KeyId} at first start. Its public half is on the page \"Sign-in provider\", for an administrator to give to the provider.", key.KeyId);
         }
         catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.UniqueViolation)
         {
