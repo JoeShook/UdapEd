@@ -1,0 +1,91 @@
+@*
+    UDAP discovery as a picture: the community's certificate authority hands a trust anchor to the client and a
+    signing certificate to the server, then the client reads the server's signed metadata and checks it. Colour ties
+    each check to what it relies on: the signing certificate or the trust anchor. Every colour comes from the theme,
+    so the diagram follows light and dark mode.
+*@
+<div class="udaped-discovery" data-testid="@TestId">
+
+    <div class="udaped-discovery-phase">Before discovery: the community hands out trust</div>
+
+    <div class="udaped-discovery-authority">
+        <MudIcon Icon="@Icons.Material.Outlined.WorkspacePremium" />
+        <div>
+            <div class="udaped-discovery-name">Community certificate authority</div>
+            <div class="udaped-discovery-sub">One for each trust community</div>
+        </div>
+    </div>
+
+    <div class="udaped-discovery-issue">
+        <div class="udaped-discovery-issued is-anchor"><span>Trust anchor</span></div>
+        <div class="udaped-discovery-issued is-signer"><span>Signing certificate</span></div>
+    </div>
+
+    <div class="udaped-discovery-actors">
+        <div class="udaped-discovery-actor is-anchor" data-discovery-actor="client">
+            <div class="udaped-discovery-name"><MudIcon Icon="@Icons.Material.Outlined.Terminal" Size="Size.Small" /> Client app</div>
+            <div class="udaped-discovery-sub">Installs the trust anchor</div>
+        </div>
+        <div class="udaped-discovery-actor is-signer" data-discovery-actor="server">
+            <div class="udaped-discovery-name"><MudIcon Icon="@Icons.Material.Outlined.Shield" Size="Size.Small" /> FHIR server</div>
+            <div class="udaped-discovery-sub">Holds the certificate and its private key</div>
+        </div>
+    </div>
+
+    <div class="udaped-discovery-seq">
+        <div class="udaped-discovery-phase">Discovery</div>
+
+        <div class="udaped-discovery-message to-right" data-discovery-step="1">
+            <div class="udaped-discovery-label"><span class="udaped-flow-badge">1</span> <code>GET {base URL}/.well-known/udap</code></div>
+            <div class="udaped-discovery-arrow"></div>
+            <div class="udaped-discovery-sub">Add <code>?community=</code> to ask for one community when the server belongs to several.</div>
+        </div>
+
+        <div class="udaped-discovery-note at-server is-signer" data-discovery-step="2">
+            <span class="udaped-flow-badge">2</span>
+            <div>
+                <div class="udaped-discovery-name">Builds the metadata and signs it</div>
+                <div class="udaped-discovery-sub">
+                    <code>signed_metadata</code> is a JWT signed with the certificate's private key. The certificate chain travels in its <code>x5c</code> header.
+                </div>
+            </div>
+        </div>
+
+        <div class="udaped-discovery-message to-left" data-discovery-step="3">
+            <div class="udaped-discovery-label"><span class="udaped-flow-badge">3</span> <code>200 OK</code> metadata with <code>signed_metadata</code></div>
+            <div class="udaped-discovery-arrow"></div>
+        </div>
+
+        <div class="udaped-discovery-note at-client is-signer" data-discovery-step="4">
+            <span class="udaped-flow-badge">4</span>
+            <div>
+                <div class="udaped-discovery-name">Checks the signature</div>
+                <div class="udaped-discovery-sub">
+                    The JWT must verify with the certificate in <code>x5c</code>, and its <code>iss</code> must match the server's base URL and a name in that certificate.
+                </div>
+            </div>
+        </div>
+
+        <div class="udaped-discovery-note at-client is-anchor" data-discovery-step="5">
+            <span class="udaped-flow-badge">5</span>
+            <div>
+                <div class="udaped-discovery-name">Checks the certificate chain</div>
+                <div class="udaped-discovery-sub">
+                    The chain must lead up to an installed trust anchor, with nothing expired or revoked.
+                </div>
+            </div>
+        </div>
+
+        <div class="udaped-discovery-note at-client is-trusted" data-discovery-step="trusted">
+            <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" Size="Size.Small" />
+            <div>
+                <div class="udaped-discovery-name">Trusted</div>
+                <div class="udaped-discovery-sub">The endpoints in the metadata can now be used to register and get a token.</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string? TestId { get; set; }
+}
