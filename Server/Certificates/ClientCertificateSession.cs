@@ -30,7 +30,8 @@ public static class ClientCertificateSession
     /// </summary>
     public const string StoredPassword = "ILikePasswords";
 
-    // The id of the person's own certificate, while that is the session's certificate.
+    // While the session's certificate is a person's own: its id, who signed that person in, and the subject
+    // that sign-in named, one to a line. Neither an issuer nor a subject holds a line break.
     private const string FromAccount = "udap_clientCertificateFromAccount";
 
     /// <summary>
@@ -75,13 +76,25 @@ public static class ClientCertificateSession
         return result;
     }
 
-    /// <summary>Records that the session's certificate is the signed-in person's own, so it leaves with them.</summary>
-    public static void MarkClientCertificateFromAccount(this ISession session, Guid id) =>
-        session.SetString(FromAccount, id.ToString("N"));
+    /// <summary>
+    /// Records that the session's certificate is this person's own, so it leaves the session with them:
+    /// when they sign out, and when a request comes from anyone else (<see cref="AccountCertificateOwnerCheck"/>).
+    /// </summary>
+    public static void MarkClientCertificateFromAccount(this ISession session, Guid id, string issuer, string subject) =>
+        session.SetString(FromAccount, $"{id:N}\n{issuer}\n{subject}");
 
     /// <summary>The id of the person's own certificate the session signs with; null when it signs with another, or none.</summary>
     public static Guid? AccountClientCertificate(this ISession session) =>
-        Guid.TryParseExact(session.GetString(FromAccount), "N", out var id) ? id : null;
+        session.GetString(FromAccount)?.Split('\n') is [var id, ..] && Guid.TryParseExact(id, "N", out var parsed) ? parsed : null;
+
+    /// <summary>
+    /// False only when the session's certificate is a person's own and that person is not
+    /// <paramref name="issuer"/> and <paramref name="subject"/>. A certificate that came from a file, a packaged
+    /// test certificate and no certificate at all belong to the browser session, whoever is signed in.
+    /// </summary>
+    public static bool ClientCertificateMayStay(this ISession session, string? issuer, string? subject) =>
+        session.GetString(FromAccount) is not { } marker
+        || (marker.Split('\n') is [_, var ownerIssuer, var ownerSubject] && ownerIssuer == issuer && ownerSubject == subject);
 
     /// <summary>The session has no client certificate afterwards.</summary>
     public static void ClearClientCertificate(this ISession session)

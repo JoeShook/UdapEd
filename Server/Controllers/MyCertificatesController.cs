@@ -105,8 +105,8 @@ public class MyCertificatesController(ILogger<MyCertificatesController> logger) 
             return Conflict("The certificate could not be loaded.");
         }
 
-        // It is the person's own, so it leaves the session when they sign out.
-        HttpContext.Session.MarkClientCertificateFromAccount(id);
+        // It is the person's own, so it leaves the session when they do.
+        HttpContext.Session.MarkClientCertificateFromAccount(id, owner.Issuer, owner.Subject);
 
         return status;
     }

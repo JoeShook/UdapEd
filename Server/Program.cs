@@ -361,6 +361,13 @@ app.UseRateLimiter(); //after routing
 app.UseSession();
 app.UseAuthentication();
 app.UseAuthorization();
+
+if (hasDatabase)
+{
+    // A person's own client certificate does not stay in a browser session that is no longer theirs.
+    app.UseAccountCertificateOwnerCheck();
+}
+
 app.MapRazorPages();
 app.MapControllers().RequireRateLimiting(RateLimitExtensions.Policy);
 

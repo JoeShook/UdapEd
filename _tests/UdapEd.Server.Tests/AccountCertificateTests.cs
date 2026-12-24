@@ -507,6 +507,58 @@ public class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLifetime
         (await List(person)).ShouldHaveSingleItem().Active.ShouldBeFalse();
     }
 
+    /// <summary>The same browser, with its session cookie, now signed in as someone else or as nobody.</summary>
+    private static void BecomeInTheSameBrowser(HttpClient browser, string? subject)
+    {
+        browser.DefaultRequestHeaders.Remove(TestSignIn.Header);
+
+        if (subject != null)
+        {
+            browser.DefaultRequestHeaders.Add(TestSignIn.Header, subject);
+        }
+    }
+
+    [Fact]
+    public async Task WhenTheSignInIsGoneTheAccountsCertificateLeavesTheSessionAtTheNextRequest()
+    {
+        var server = await ConnectedServer();
+        var subject = Person();
+        using var browser = server.SignedIn(subject);
+        var issued = await Order(browser);
+        (await browser.PostAsync($"{Mine}/{issued.Id}/use", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await Loaded(browser)).CertLoaded.ShouldBe(CertLoadedEnum.Positive);
+
+        // The account cookie ran out, or the person signed out in another tab: the session cookie is still sent.
+        BecomeInTheSameBrowser(browser, null);
+
+        (await Loaded(browser)).CertLoaded.ShouldBe(CertLoadedEnum.Negative);
+
+        // It does not come back when the same person signs in again: they choose it again.
+        BecomeInTheSameBrowser(browser, subject);
+        (await Loaded(browser)).CertLoaded.ShouldBe(CertLoadedEnum.Negative);
+        (await List(browser)).ShouldHaveSingleItem().Active.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AnotherPersonInTheSameBrowserDoesNotInheritTheCertificate()
+    {
+        var server = await ConnectedServer();
+        using var browser = server.SignedIn(Person());
+        var issued = await Order(browser);
+        (await browser.PostAsync($"{Mine}/{issued.Id}/use", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        BecomeInTheSameBrowser(browser, Person());
+
+        // The very first request as the other person already finds no certificate to sign with.
+        var statement = await browser.PostAsJsonAsync("Register/BuildSoftwareStatement/ClientCredentials?alg=ES384", new
+        {
+            client_name = "test", grant_types = new[] { "client_credentials" }, iss = issued.SubjectAltName, sub = issued.SubjectAltName
+        });
+        statement.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await Loaded(browser)).CertLoaded.ShouldBe(CertLoadedEnum.Negative);
+        (await browser.GetFromJsonAsync<List<string>>("Infrastructure/ResolveAiaIntermediates"))!.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task AnUploadedCertificateLoadsThroughTheSameCodeAndStaysAtSignOut()
     {
@@ -551,6 +603,43 @@ public class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLifetime
         }
 
         (await Loaded(person)).Thumbprint.ShouldBe(signed.Thumbprint);
+
+        // Nor does it leave when the browser is nobody's, or someone else's: it belongs to the browser session.
+        BecomeInTheSameBrowser(person, null);
+        (await Loaded(person)).Thumbprint.ShouldBe(signed.Thumbprint);
+        BecomeInTheSameBrowser(person, Person());
+        (await Loaded(person)).Thumbprint.ShouldBe(signed.Thumbprint);
+    }
+
+    [Fact]
+    public async Task APackagedTestCertificateStaysWhoeverIsSignedIn()
+    {
+        var server = await ConnectedServer();
+        using var browser = server.SignedIn(Person());
+
+        // A packaged certificate is a file on the server with a well-known password; here, one made for the test.
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var packaged = new CertificateRequest("CN=packaged", key, HashAlgorithmName.SHA256)
+            .CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+        var file = Path.Combine(Path.GetTempPath(), $"udaped-test-{Guid.NewGuid():N}.pfx");
+        await File.WriteAllBytesAsync(file, packaged.Export(X509ContentType.Pkcs12, "udap-test"));
+
+        try
+        {
+            var loaded = await (await browser.PutAsJsonAsync("Register/UploadTestClientCertificate", file)).Content.ReadFromJsonAsync<CertificateStatusViewModel>(Web);
+            loaded!.CertLoaded.ShouldBe(CertLoadedEnum.Positive);
+            loaded.Thumbprint.ShouldBe(packaged.Thumbprint);
+            loaded.UserSuppliedCertificate.ShouldBeFalse();
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+
+        BecomeInTheSameBrowser(browser, null);
+        (await Loaded(browser)).Thumbprint.ShouldBe(packaged.Thumbprint);
+        BecomeInTheSameBrowser(browser, Person());
+        (await Loaded(browser)).Thumbprint.ShouldBe(packaged.Thumbprint);
     }
 }
 
