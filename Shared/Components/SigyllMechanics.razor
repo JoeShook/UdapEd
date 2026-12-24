@@ -75,8 +75,10 @@
 
         if (exchange.Form.Count > 0)
         {
+            // The blank line is the one HTTP puts between the headers and the body.
             lines.Add(string.Empty);
-            lines.AddRange(exchange.Form.Select(f => $"{f.Name} = {f.Value}"));
+            lines.Add("Body, a form (on the wire one line, name=value joined by &):");
+            lines.AddRange(exchange.Form.Select(f => $"  {f.Name} = {f.Value}"));
         }
 
         return string.Join("\n", lines);
@@ -90,6 +92,7 @@
         if (!string.IsNullOrEmpty(exchange.ResponseBody))
         {
             lines.Add(string.Empty);
+            lines.Add("Body:");
             lines.Add(exchange.ResponseBody);
         }
 
