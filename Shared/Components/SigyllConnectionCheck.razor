@@ -1,11 +1,30 @@
 @inject ISigyllConnectionService Connection
 
 @* For the "Sigyll API client key" page. The server makes the calls to Sigyll; this only shows what came of them. *@
-@if (_status is { Configured: true })
+@if (_status is { Available: true })
 {
     <MudPaper Outlined="true" Class="pa-4 mt-4" data-testid="sigyll-connection">
         <MudText Typo="Typo.subtitle1">Connection to Sigyll</MudText>
-        <MudText Typo="Typo.caption" Class="d-block mb-2">@_status.BaseAddress as client @_status.ClientId</MudText>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            Which Sigyll this UdapEd calls, and the client id that Sigyll's portal shows for UdapEd once the public key
+            above is registered there. The address can be saved first and the client id added later.
+        </MudText>
+        <MudTextField @bind-Value="_address" Label="Sigyll's address" Placeholder="@SuggestedAddress"
+                      OnKeyDown="FillSuggestedAddress" HelperText="@(string.IsNullOrEmpty(_address) ? "Press Tab to use the address shown." : null)"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" data-testid="sigyll-connection-address" />
+        <MudTextField @bind-Value="_clientId" Label="UdapEd's client id at that Sigyll" Placeholder="api-..."
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-2" data-testid="sigyll-connection-client-id" />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" Disabled="_busy"
+                   data-testid="sigyll-connection-save">Save</MudButton>
+        @if (_saveMessage != null)
+        {
+            <MudAlert Severity="@(_saveFailed ? Severity.Error : Severity.Success)" Dense="true" Class="mt-3" data-testid="sigyll-connection-saved">@_saveMessage</MudAlert>
+        }
+
+        @if (_status.Configured)
+        {
+        <MudDivider Class="my-4" />
+        <MudText Typo="Typo.caption" Class="d-block mb-2" data-testid="sigyll-connection-current">@_status.BaseAddress as client @_status.ClientId</MudText>
         <MudText Typo="Typo.body2" Class="mb-2">
             The test asks Sigyll for an access token, signed with the key in use, and then reads the list of
             certificate profiles UdapEd may ask for. No certificate is issued and nothing is changed.
@@ -50,13 +69,14 @@
                 }
             </MudAlert>
         }
+        }
+        else
+        {
+            <MudText Typo="Typo.caption" Class="d-block mt-3" data-testid="sigyll-connection-off">
+                UdapEd does not call Sigyll until both the address and the client id are saved.
+            </MudText>
+        }
     </MudPaper>
-}
-else if (_status != null)
-{
-    <MudText Typo="Typo.caption" Class="d-block mt-4" data-testid="sigyll-connection-off">
-        This server is not set up to call Sigyll yet. It needs the settings SigyllApi:BaseAddress and SigyllApi:ClientId.
-    </MudText>
 }
 
 @code {
@@ -64,17 +84,60 @@ else if (_status != null)
     private SigyllConnectionResult? _result;
     private string? _failure;
     private bool _busy;
+    private const string SuggestedAddress = "https://sigyll.securedcontrols.net";
+
+    private string? _address;
+    private string? _clientId;
+    private string? _saveMessage;
+    private bool _saveFailed;
+
+    /// <summary>Tab in the empty address field takes the address shown as its hint.</summary>
+    private void FillSuggestedAddress(KeyboardEventArgs key)
+    {
+        if (key is { Key: "Tab", ShiftKey: false } && string.IsNullOrWhiteSpace(_address))
+        {
+            _address = SuggestedAddress;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
         try
         {
             _status = await Connection.GetStatusAsync();
+            _address = _status.BaseAddress;
+            _clientId = _status.ClientId;
         }
         catch (Exception)
         {
             // The key page works without the connection; show nothing about it.
             _status = null;
+        }
+    }
+
+    private async Task Save()
+    {
+        _busy = true;
+        _saveMessage = null;
+        _result = null;
+        _failure = null;
+
+        try
+        {
+            _status = await Connection.SaveAsync(new SigyllConnectionSettings { BaseAddress = _address, ClientId = _clientId });
+            _address = _status.BaseAddress;
+            _clientId = _status.ClientId;
+            _saveFailed = false;
+            _saveMessage = "Saved.";
+        }
+        catch (Exception ex)
+        {
+            _saveFailed = true;
+            _saveMessage = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
         }
     }
 

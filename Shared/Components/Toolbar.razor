@@ -69,6 +69,12 @@
        Alt="UDAP Icon"
        @onclick="@GoToUdapOrg" />
    </MudTooltip>
+   <MudIconButton Icon="@Icons.Custom.Brands.GitHub" Color="Color.Inherit"
+                   Href="https://github.com/JoeShook" Target="_blank" aria-label="GitHub" />
+   <MudTooltip Text="@(IsDarkMode ? "Switch to light theme" : "Switch to dark theme")">
+       <MudIconButton Icon="@(IsDarkMode ? Icons.Material.Outlined.LightMode : Icons.Material.Outlined.DarkMode)"
+                      Color="Color.Inherit" OnClick="ToggleDarkMode" aria-label="Toggle dark theme" />
+   </MudTooltip>
    @if (_account.SignInAvailable)
    {
        @if (_account.SignedIn)
@@ -86,6 +92,7 @@
                    {
                        <MudMenuItem Href="admin/sigyll-client" data-testid="toolbar-admin-sigyll">Sigyll API client key</MudMenuItem>
                        <MudMenuItem Href="admin/accounts-client" data-testid="toolbar-admin-accounts">Accounts sign-in key</MudMenuItem>
+                       <MudMenuItem OnClick="AdministerAccounts" Icon="@Icons.Material.Outlined.ManageAccounts" data-testid="toolbar-admin-users">Manage accounts and apps</MudMenuItem>
                    }
                    <MudMenuItem OnClick="SignOut" Icon="@Icons.Material.Outlined.Logout" data-testid="toolbar-sign-out">Sign out</MudMenuItem>
                </ChildContent>
@@ -99,12 +106,6 @@
            </MudTooltip>
        }
    }
-   <MudTooltip Text="@(IsDarkMode ? "Switch to light theme" : "Switch to dark theme")">
-       <MudIconButton Icon="@(IsDarkMode ? Icons.Material.Outlined.LightMode : Icons.Material.Outlined.DarkMode)"
-                      Color="Color.Inherit" OnClick="ToggleDarkMode" aria-label="Toggle dark theme" />
-   </MudTooltip>
-   <MudIconButton Icon="@Icons.Custom.Brands.GitHub" Color="Color.Inherit"
-                   Href="https://github.com/JoeShook" Target="_blank" aria-label="GitHub" />
 @*   $1$ <MudIconButton Icon="@Icons.Material.Filled.MoreVert" Color="Color.Dark" Edge="Edge.End" /> #1# *@
 </MudAppBar>
 
@@ -143,6 +144,9 @@
     /// <summary>Signing in leaves the app and comes back to the page the person was on.</summary>
     // A full page load: the address is the server's, not a page of this app.
     private void SignOut() => Nav.NavigateTo("account/sign-out", forceLoad: true);
+
+    // On the accounts server, which asks for its own sign-in and second step.
+    private void AdministerAccounts() => Nav.NavigateTo("account/administration", forceLoad: true);
 
     private void SignIn() =>
         Nav.NavigateTo($"account/sign-in?returnUrl={Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri))}", forceLoad: true);

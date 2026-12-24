@@ -19,6 +19,31 @@ dotnet run --project tools/apphost/UdapEd.AppHost
 starts PostgreSQL in a container that is kept between runs, runs Flyway, then starts UdapEd.Server with the
 connection string. The AppHost is for Windows development only and is not part of `UdapEd.sln`.
 
+By default the AppHost makes its own container, `udaped-postgres`. To use a PostgreSQL container other
+AppHosts on the machine already share, give this AppHost the same values they use, in its user secrets
+(`UserSecretsId` `udaped-apphost`): `Postgres:ContainerName`, `Postgres:DataVolume`,
+`Postgres:AspireVersionVariable` when they stamp the container, `Parameters:postgres-password` and
+`Resources:postgres:tcp:port`. Aspire then reuses the container instead of recreating it. The AppHost starts
+no pgAdmin of its own; the databases `udaped` and `accounts` appear in the one that already looks at the
+shared container.
+
+When the accounts server's source is in the folder `securedcontrols-accounts` beside this repository, the
+AppHost starts it too, at `https://accounts.dev.localhost:7300`, with its own database in the same container,
+and UdapEd has sign-in. The first account is `admin@udaped.dev.localhost`, an administrator. Its setup
+password is made on the first run and shown in the dashboard under Parameters as `accounts-setup-password`;
+the first sign-in asks for a new one. The names are in the AppHost's `appsettings.json` under `LocalAccounts`.
+
+The accounts server's emails (confirm your address, reset your password) go to Mailpit, a local inbox at
+`http://localhost:8025`; nothing leaves the machine. The container, `dev-mailpit`, is the one Sigyll's AppHost
+uses: whichever starts first creates it and the other reuses it.
+
+The accounts server's per-address rate limits are off here, because on one machine everything comes from one
+address. `LocalAccounts:RateLimits` = `on` in the AppHost's settings keeps them, for a run that proves them.
+
+There is one accounts server on a machine. When another AppHost (Sigyll's, for example) has already started
+it, this AppHost starts no second one and UdapEd signs people in with the one that is there. It stops with the
+AppHost that started it; restart this AppHost afterwards and it starts its own.
+
 ## Tests
 
 `_tests/UdapEd.Server.Tests` starts PostgreSQL and Flyway in containers, so it needs Docker.

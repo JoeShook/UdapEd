@@ -32,9 +32,10 @@ public class SigyllConnectionOptions
     /// </summary>
     public string? Audience { get; set; }
 
-    public bool IsConfigured =>
-        !string.IsNullOrWhiteSpace(ClientId) && Uri.TryCreate(BaseAddress?.Trim(), UriKind.Absolute, out var address)
-        && address.Scheme is "https" or "http";
+    public bool HasAddress =>
+        Uri.TryCreate(BaseAddress?.Trim(), UriKind.Absolute, out var address) && address.Scheme is "https" or "http";
+
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(ClientId) && HasAddress;
 }
 
 /// <summary>
@@ -93,16 +94,19 @@ public static class SigyllConnection
 {
     /// <summary>
     /// Registers the client. It needs UdapEd's database, where the client key is recorded, so call it only
-    /// when there is one. Registered without the <c>SigyllApi</c> settings it stays switched off.
+    /// when there is one. It is switched off until it has Sigyll's address and UdapEd's client id there: an
+    /// administrator saves them on the page "Sigyll API client key", or the <c>SigyllApi</c> settings give them.
     /// </summary>
     public static void AddSigyllConnection(this WebApplicationBuilder builder)
     {
         builder.Services.Configure<SigyllConnectionOptions>(builder.Configuration.GetSection(SigyllConnectionOptions.Section));
         builder.Services.AddHttpClient(SigyllClient.HttpClientName, http => http.Timeout = TimeSpan.FromSeconds(30));
         builder.Services.AddSingleton<ISigyllSigningKey, StoredSigyllSigningKey>();
+        builder.Services.AddSingleton<StoredSigyllSettings>();
+        builder.Services.AddSingleton<ISigyllSettings>(services => services.GetRequiredService<StoredSigyllSettings>());
         builder.Services.AddSingleton(services => new SigyllClient(
             services.GetRequiredService<IHttpClientFactory>(),
-            services.GetRequiredService<IOptions<SigyllConnectionOptions>>(),
+            services.GetRequiredService<ISigyllSettings>(),
             services.GetRequiredService<ISigyllSigningKey>(),
             services.GetRequiredService<ILogger<SigyllClient>>(),
             services.GetService<TimeProvider>()));

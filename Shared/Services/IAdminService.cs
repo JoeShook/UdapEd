@@ -23,8 +23,11 @@ public interface IAdminService
     /// <summary>The keys of one kind: <see cref="SigyllKeys"/> or <see cref="AccountsKeys"/>.</summary>
     Task<ApiClientKeys> GetKeysAsync(string purpose);
 
-    /// <summary>Makes a new key pair on the server. Only the public half comes back.</summary>
-    Task<ApiClientKey> CreateKeyAsync(string purpose);
+    /// <summary>
+    /// Makes a new key pair on the server. Only the public half comes back.
+    /// <paramref name="expiresAt"/> is the date the key is to be replaced by, when one is chosen.
+    /// </summary>
+    Task<ApiClientKey> CreateKeyAsync(string purpose, DateTimeOffset? expiresAt = null);
 
     /// <summary>Says the new key is registered at the other service: it becomes the one in use and the previous one is retired.</summary>
     Task ConfirmKeyAsync(string purpose, string keyId);
@@ -37,7 +40,7 @@ public class NullAdminService : IAdminService
 {
     public Task<ApiClientKeys> GetKeysAsync(string purpose) => Task.FromResult(new ApiClientKeys { Problem = "Not available in this app." });
 
-    public Task<ApiClientKey> CreateKeyAsync(string purpose) => throw new NotSupportedException();
+    public Task<ApiClientKey> CreateKeyAsync(string purpose, DateTimeOffset? expiresAt = null) => throw new NotSupportedException();
 
     public Task ConfirmKeyAsync(string purpose, string keyId) => throw new NotSupportedException();
 

@@ -88,6 +88,31 @@ public static class E2ESettings
     public static string CertificateIssuerUrl => Get("UDAPED_CERT_ISSUER_URL", DeployedUdapEdUrl).TrimEnd('/');
 
     /// <summary>
+    /// Where the accounts server's emails can be read: the Mailpit inbox it sends to (UDAPED_MAILPIT_URL, locally
+    /// http://localhost:8025). Null when there is none: the test that follows the links in those emails is skipped.
+    /// </summary>
+    public static IAccountMailbox? AccountMailbox =>
+        Optional("UDAPED_MAILPIT_URL") is { } mailpit ? new MailpitMailbox(mailpit.TrimEnd('/')) : null;
+
+    /// <summary>
+    /// An account at the accounts server that is not an administrator of UdapEd and has no second step
+    /// (UDAPED_ACCOUNT_EMAIL, UDAPED_ACCOUNT_PASSWORD). Unset: the test that signs in with it is skipped.
+    /// </summary>
+    public static string? AccountEmail => Optional("UDAPED_ACCOUNT_EMAIL");
+
+    /// <summary>The password of <see cref="AccountEmail"/>.</summary>
+    public static string? AccountPassword => Optional("UDAPED_ACCOUNT_PASSWORD");
+
+    /// <summary>
+    /// The account to sign in with at <see cref="CertificateIssuerUrl"/> when it hands certificates only to people
+    /// who are signed in (UDAPED_CERT_ISSUER_EMAIL, UDAPED_CERT_ISSUER_PASSWORD). Unset: <see cref="AccountEmail"/>.
+    /// </summary>
+    public static string? CertificateIssuerEmail => Optional("UDAPED_CERT_ISSUER_EMAIL") ?? AccountEmail;
+
+    /// <summary>The password of <see cref="CertificateIssuerEmail"/>.</summary>
+    public static string? CertificateIssuerPassword => Optional("UDAPED_CERT_ISSUER_PASSWORD") ?? AccountPassword;
+
+    /// <summary>
     /// Use only data-testid hooks, never the visible-label fallbacks (UDAPED_STRICT_HOOKS=1). Proves a UdapEd build
     /// carries every hook the tests use.
     /// </summary>
@@ -103,6 +128,9 @@ public static class E2ESettings
 
     /// <summary>Milliseconds to pause between browser actions when watching a run.</summary>
     public static float SlowMo => float.TryParse(Environment.GetEnvironmentVariable("UDAPED_SLOWMO"), out var ms) ? ms : 0;
+
+    private static string? Optional(string name) =>
+        Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
 
     private static string Get(string name, string defaultValue) =>
         Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : defaultValue;

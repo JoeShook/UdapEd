@@ -70,6 +70,38 @@ public class AccountAndProfileTests(DatabaseFixture fixture)
     }
 
     [Fact]
+    public async Task CreatingAnAccountTellsTheProviderWhereInThisUdapEdToComeBackTo()
+    {
+        await using var factory = ServerFactory.Create(fixture.RuntimeConnectionString, accounts: true);
+        using var client = factory.Visitor();
+
+        var sent = (await client.GetAsync("account/sign-up?returnUrl=%2Ftools%2Fcertificates%2Fssraa")).Headers.Location.ShouldNotBeNull();
+
+        sent.GetLeftPart(UriPartial.Path).ShouldBe("https://accounts.example/Account/Register");
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(sent.Query);
+        query["client_id"].ToString().ShouldNotBeNullOrEmpty();
+        query["return"].ToString().ShouldBe("https://localhost/account/sign-in?returnUrl=%2Ftools%2Fcertificates%2Fssraa");
+
+        // An address outside this UdapEd is not passed on.
+        var outside = (await client.GetAsync("account/sign-up?returnUrl=https://elsewhere.example/")).Headers.Location.ShouldNotBeNull();
+        Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(outside.Query)["return"].ToString().ShouldBe("https://localhost/account/sign-in?returnUrl=%2F");
+    }
+
+    [Fact]
+    public async Task OnlyAnAdministratorIsSentToTheProvidersAdministrationPages()
+    {
+        await using var factory = ServerFactory.Create(fixture.RuntimeConnectionString, accounts: true);
+
+        (await factory.Visitor().GetAsync("account/administration")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await factory.SignedIn(Person()).GetAsync("account/administration")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        var sent = await factory.SignedIn(Person(), "admin").GetAsync("account/administration");
+
+        sent.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        sent.Headers.Location!.OriginalString.ShouldBe("https://accounts.example/Admin");
+    }
+
+    [Fact]
     public async Task AVisitorHasNoProfile()
     {
         await using var factory = ServerFactory.Create(fixture.RuntimeConnectionString, accounts: true);

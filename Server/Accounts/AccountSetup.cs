@@ -44,6 +44,19 @@ public class AccountOptions
     /// </summary>
     public string? KeySecret { get; set; }
 
+    /// <summary>
+    /// Whether UdapEd makes its accounts key itself the first time it starts with none. With it, a new
+    /// UdapEd has a key to publish before anyone can sign in, so the provider can register it by its keys
+    /// address from the start. Off, a key exists only once an administrator makes one.
+    /// </summary>
+    public bool MakeFirstKey { get; set; }
+
+    /// <summary>The provider's page for creating an account, under <see cref="Authority"/>.</summary>
+    public string SignUpPath { get; set; } = "Account/Register";
+
+    /// <summary>The provider's own administration pages (accounts and apps), under <see cref="Authority"/>.</summary>
+    public string AdminPath { get; set; } = "Admin";
+
     /// <summary>The role, as the provider names it, that makes an account an administrator of this UdapEd.</summary>
     public string AdminRole { get; set; } = "admin";
 
@@ -54,6 +67,9 @@ public static class AccountSetup
 {
     public const string CookieScheme = "udaped-account";
     public const string ProviderScheme = "udaped-oidc";
+
+    /// <summary>Where UdapEd publishes the public keys it signs in to the provider with.</summary>
+    public const string KeysPath = "account/keys";
 
     /// <summary>
     /// Registers the account cookie always, so the pipeline is the same everywhere, and the OpenID Connect
@@ -126,6 +142,11 @@ public static class AccountSetup
         {
             builder.Services.AddOptions<OpenIdConnectOptions>(ProviderScheme).Configure<IServiceProvider>((oidc, services) =>
                 oidc.BackchannelHttpHandler = SignedRequests(services));
+
+            if (options.MakeFirstKey)
+            {
+                builder.Services.AddHostedService<FirstAccountsKey>();
+            }
         }
 
         // Behind the load balancer the request arrives as http. The provider must be given the https address.

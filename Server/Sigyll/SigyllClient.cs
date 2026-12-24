@@ -55,7 +55,8 @@ public sealed partial class SigyllClient : IDisposable
     };
 
     private readonly IHttpClientFactory _http;
-    private readonly SigyllConnectionOptions _options;
+    private readonly ISigyllSettings _settings;
+    private SigyllConnectionOptions _options;
     private readonly ISigyllSigningKey _signingKey;
     private readonly ILogger<SigyllClient> _logger;
     private readonly TimeProvider _clock;
@@ -71,9 +72,18 @@ public sealed partial class SigyllClient : IDisposable
     public SigyllClient(
         IHttpClientFactory http, IOptions<SigyllConnectionOptions> options, ISigyllSigningKey signingKey,
         ILogger<SigyllClient> logger, TimeProvider? clock = null)
+        : this(http, new FixedSigyllSettings(options.Value), signingKey, logger, clock)
+    {
+        _options = options.Value;
+    }
+
+    public SigyllClient(
+        IHttpClientFactory http, ISigyllSettings settings, ISigyllSigningKey signingKey,
+        ILogger<SigyllClient> logger, TimeProvider? clock = null)
     {
         _http = http;
-        _options = options.Value;
+        _settings = settings;
+        _options = new SigyllConnectionOptions();
         _signingKey = signingKey;
         _logger = logger;
         _clock = clock ?? TimeProvider.System;
@@ -86,10 +96,44 @@ public sealed partial class SigyllClient : IDisposable
         };
     }
 
-    /// <summary>False when this UdapEd has no Sigyll settings: nothing is ever sent then.</summary>
+    /// <summary>
+    /// Reads which Sigyll to call and as which client, as it stands now. Every call to Sigyll does this first;
+    /// call it before reading <see cref="IsConfigured"/>, <see cref="BaseAddress"/> or <see cref="ClientId"/>.
+    /// A token held for another Sigyll or another client id is thrown away.
+    /// </summary>
+    public async Task LoadAsync(CancellationToken token = default)
+    {
+        var now = await _settings.CurrentAsync(token);
+
+        if (ReferenceEquals(now, _options))
+        {
+            return;
+        }
+
+        await _gate.WaitAsync(token);
+
+        try
+        {
+            if (!string.Equals(now.BaseAddress?.Trim(), _options.BaseAddress?.Trim(), StringComparison.Ordinal)
+                || !string.Equals(now.ClientId?.Trim(), _options.ClientId?.Trim(), StringComparison.Ordinal)
+                || !string.Equals(now.Audience?.Trim(), _options.Audience?.Trim(), StringComparison.Ordinal))
+            {
+                _token = null;
+            }
+
+            _options = now;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>False when this UdapEd lacks Sigyll's address or its client id there: nothing is ever sent then.</summary>
     public bool IsConfigured => _options.IsConfigured;
 
-    public string? BaseAddress => IsConfigured ? Root.ToString() : null;
+    /// <summary>Sigyll's address, also when the client id is still missing.</summary>
+    public string? BaseAddress => _options.HasAddress ? Root.ToString() : null;
 
     public string? ClientId => _options.ClientId?.Trim();
 
@@ -148,6 +192,7 @@ public sealed partial class SigyllClient : IDisposable
 
         try
         {
+            await LoadAsync(token);
             // A token already held would hide a key that no longer works.
             await TokenAsync(fresh: true, token);
             result.KeyId = _tokenKeyId;
@@ -182,6 +227,8 @@ public sealed partial class SigyllClient : IDisposable
     private async Task<(T Body, Dictionary<string, string> Headers)> SendAsync<T>(
         HttpMethod method, string path, object? body, Dictionary<string, string>? headers, CancellationToken cancel)
     {
+        await LoadAsync(cancel);
+
         for (var attempt = 0; ; attempt++)
         {
             var token = await TokenAsync(fresh: false, cancel);
@@ -246,7 +293,7 @@ public sealed partial class SigyllClient : IDisposable
             if (!IsConfigured)
             {
                 throw new SigyllException(SigyllSteps.Setup,
-                    "This UdapEd has no connection to Sigyll set up (settings SigyllApi:BaseAddress and SigyllApi:ClientId).");
+                    "This UdapEd has no connection to Sigyll yet: it needs Sigyll's address and the client id Sigyll's portal gave it. An administrator saves both on the page \"Sigyll API client key\".");
             }
 
             var address = new Uri(Root, "connect/token");

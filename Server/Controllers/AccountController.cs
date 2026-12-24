@@ -9,8 +9,10 @@
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 using UdapEd.Server.Accounts;
+using UdapEd.Server.Admin;
 using UdapEd.Server.Data;
 using UdapEd.Shared.Model;
 
@@ -39,6 +41,23 @@ public class AccountController(IOptions<AccountOptions> options) : Controller
         };
     }
 
+    /// <summary>
+    /// The public keys UdapEd signs with when it proves itself to the provider, as a JWK Set. Anyone may read
+    /// them: the provider is registered with this address and fetches the keys itself, so a replaced key
+    /// reaches it without anyone carrying it over. Public halves only; there is nothing here to keep secret.
+    /// </summary>
+    [HttpGet(AccountSetup.KeysPath)]
+    [ResponseCache(Duration = 300, Location = ResponseCacheLocation.Any)]
+    public async Task<IActionResult> Keys(CancellationToken token)
+    {
+        if (!_options.Enabled || HttpContext.RequestServices.GetService<ApiClientKeyService>() is not { } keys)
+        {
+            return NotFound();
+        }
+
+        return Content(await keys.PublishedAsync(ApiClientKeyService.Accounts, token), "application/jwk-set+json");
+    }
+
     [HttpGet("account/sign-in")]
     public IActionResult SignIn(string? returnUrl = null)
     {
@@ -48,6 +67,41 @@ public class AccountController(IOptions<AccountOptions> options) : Controller
         }
 
         return Challenge(new AuthenticationProperties { RedirectUri = LocalOrHome(returnUrl) }, AccountSetup.ProviderScheme);
+    }
+
+    /// <summary>
+    /// To the provider's page for creating an account. It is told which app this is and where to send the
+    /// person once the new account is confirmed: this UdapEd's own sign-in address, which then brings them
+    /// back to <paramref name="returnUrl"/> signed in. The provider accepts only an address of this app's.
+    /// </summary>
+    [HttpGet("account/sign-up")]
+    public IActionResult SignUp(string? returnUrl = null)
+    {
+        if (!_options.Enabled)
+        {
+            return NotFound();
+        }
+
+        var signInHere = $"{Request.Scheme}://{Request.Host}{Request.PathBase}/account/sign-in?returnUrl={Uri.EscapeDataString(LocalOrHome(returnUrl))}";
+
+        return Redirect(QueryHelpers.AddQueryString(
+            _options.Authority!.TrimEnd('/') + "/" + _options.SignUpPath.TrimStart('/'),
+            new Dictionary<string, string?> { ["client_id"] = _options.ClientId, ["return"] = signInHere }));
+    }
+
+    /// <summary>
+    /// To the provider's administration pages, for an administrator of this UdapEd. The provider decides for
+    /// itself who may open them; this only spares everyone else the trip.
+    /// </summary>
+    [HttpGet("account/administration")]
+    public IActionResult ProviderAdministration()
+    {
+        if (!_options.Enabled || User.Identity?.IsAuthenticated != true || !User.IsInRole(_options.AdminRole))
+        {
+            return NotFound();
+        }
+
+        return Redirect(_options.Authority!.TrimEnd('/') + "/" + _options.AdminPath.TrimStart('/'));
     }
 
     [HttpGet("account/sign-out")]

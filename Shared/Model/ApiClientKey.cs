@@ -19,6 +19,15 @@ public class ApiClientKey
     /// <summary>The public key as a JSON Web Key. This is what gets registered at the other service.</summary>
     public string PublicJwk { get; set; } = "{}";
 
+    /// <summary>The same public key as a PEM block (SubjectPublicKeyInfo), for a service that takes that.</summary>
+    public string PublicPem { get; set; } = string.Empty;
+
+    /// <summary>
+    /// When the administrator who made the key meant it to be replaced by. Null when no date was chosen.
+    /// A key pair carries no end date itself: UdapEd warns from this date and keeps signing.
+    /// </summary>
+    public DateTimeOffset? ExpiresAt { get; set; }
+
     /// <summary>new, current or retired.</summary>
     public string State { get; set; } = string.Empty;
 

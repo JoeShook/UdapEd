@@ -19,6 +19,9 @@ public interface ISigyllConnectionService
 {
     Task<SigyllConnectionStatus> GetStatusAsync();
 
+    /// <summary>Saves Sigyll's address and UdapEd's client id there. Throws with the server's reason when they are refused.</summary>
+    Task<SigyllConnectionStatus> SaveAsync(SigyllConnectionSettings settings);
+
     /// <summary>Has the server get a token from Sigyll and make one call that changes nothing.</summary>
     Task<SigyllConnectionResult> TestAsync();
 }
@@ -26,6 +29,8 @@ public interface ISigyllConnectionService
 public class NullSigyllConnectionService : ISigyllConnectionService
 {
     public Task<SigyllConnectionStatus> GetStatusAsync() => Task.FromResult(new SigyllConnectionStatus());
+
+    public Task<SigyllConnectionStatus> SaveAsync(SigyllConnectionSettings settings) => throw new NotSupportedException();
 
     public Task<SigyllConnectionResult> TestAsync() => throw new NotSupportedException();
 }

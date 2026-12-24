@@ -56,6 +56,31 @@ UdapEd deployed before that hook existed.
 Watch a run: add `UDAPED_HEADED=1 UDAPED_SLOWMO=500`. The browser opens maximized at 67% zoom
 (`UDAPED_ZOOM=0.8` for 80%, and so on).
 
+## Signing in to UdapEd (`AccountSignInTests`)
+
+These need a UdapEd that is connected to an accounts server (the AppHost in `tools/apphost` gives a local one).
+Without the settings below they are skipped.
+
+| Test | Needs | What it does |
+|---|---|---|
+| `A_New_Person_Creates_An_Account_Signs_In_And_Recovers_A_Forgotten_Password` | `UDAPED_MAILPIT_URL` | opens a certificate page as a visitor and takes "Create an account" → creates the account at the accounts server → sign-in is refused until the address is confirmed → follows the link in the confirmation email and takes "Continue to UdapEd" → signs in and is back on the certificate page it started from (not an administrator, certificate pages open) → signs out → asks for a password reset, follows the link in that email, sets a new password → the old password is refused and the new one signs in |
+| `A_Person_Who_Is_Not_An_Administrator_Signs_In_And_Out` | `UDAPED_ACCOUNT_EMAIL`, `UDAPED_ACCOUNT_PASSWORD` | signs in to UdapEd with an account that already exists, checks it is not an administrator, signs out of UdapEd and of the accounts server |
+
+Local run, with the AppHost up:
+
+```bash
+UDAPED_URL=https://udaped.dev.localhost:7041 UDAPED_MAILPIT_URL=http://localhost:8025 dotnet test _tests/UdapEd.E2E --filter "Category=AccountSignIn"
+```
+
+The first test reads the accounts server's emails, so it runs only where the test can reach the inbox: locally
+that is Mailpit. Each run leaves one account behind, `regression-<date>-<time>@udaped.dev.localhost`.
+
+Against a deployed UdapEd nobody's mail can be read, so only the second test runs, with an account made for it:
+one that is not an administrator and has no second step. The deploy workflow does not run it yet: it drives
+UdapEd at its Cloud Run address, which the accounts server does not have registered for sign-in. Register
+that address there, pass `UDAPED_ACCOUNT_EMAIL` and `UDAPED_ACCOUNT_PASSWORD` in the workflow, and it runs. To read mail from
+somewhere else, add an `IAccountMailbox` beside `MailpitMailbox` and return it from `E2ESettings.AccountMailbox`.
+
 ## The E2E client certificate
 
 The tests register with their own FhirLabs client certificate, issued by the SureFhirLabs CA through UdapEd's
@@ -65,6 +90,13 @@ alt name per flow, so each flow has its own registration and none overwrites ano
 - `https://fhirlabs.net/udaped-e2e/client-credentials`
 - `https://fhirlabs.net/udaped-e2e/authorization-code`
 - `https://fhirlabs.net/udaped-e2e/tiered-oauth`
+
+A UdapEd with sign-in issues certificates only to people who are signed in. The tests then sign in there
+first, as the account in `UDAPED_CERT_ISSUER_EMAIL` and `UDAPED_CERT_ISSUER_PASSWORD` (when unset, the
+`UDAPED_ACCOUNT_*` pair above). The deploy workflow passes the repository secrets `E2E_ACCOUNT_EMAIL` and
+`E2E_ACCOUNT_PASSWORD`, and names the issuer by its public address (`UDAPED_CERT_ISSUER_URL`,
+`https://udaped.fhirlabs.net`): sign-in works only at an address the accounts server has registered for
+UdapEd, and the Cloud Run address the tests otherwise use is not one.
 
 It is issued automatically the first time a test needs it (or when it is within 30 days of expiry or its SANs no
 longer match), by the deployed UdapEd, which can read the CA from GCP. It is saved outside the repository, by default

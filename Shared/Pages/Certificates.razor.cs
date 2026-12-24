@@ -8,6 +8,7 @@
 #endregion
 
 using Microsoft.AspNetCore.Components;
+using UdapEd.Shared.Model;
 using UdapEd.Shared.Services;
 using UdapEd.Shared.Services.x509;
 
@@ -18,6 +19,30 @@ public partial class Certificates
     [Inject] IInfrastructure Infrastructure { get; set; } = null!;
     [Inject] IFileSaveService FileSaveService { get; set; } = null!;
     [Inject] MudBlazor.ISnackbar Snackbar { get; set; } = null!;
+    [Inject] IAccountService Accounts { get; set; } = null!;
+    [Inject] NavigationManager Nav { get; set; } = null!;
+
+    /// <summary>Null until the server has said who is signed in.</summary>
+    private AccountInfo? _account;
+
+    /// <summary>
+    /// Where UdapEd signs people in, certificates are for people who are signed in: the cards and every page
+    /// under them. Where it does not (the desktop app, a server without the settings) nothing is asked.
+    /// </summary>
+    private bool NeedsSignIn => _account is { SignInAvailable: true, SignedIn: false };
+
+    protected override async Task OnInitializedAsync()
+    {
+        _account = await Accounts.GetAccountAsync();
+    }
+
+    // Full page loads: these addresses are the server's. Signing in comes back to the page that was asked for.
+    private void SignIn() => Nav.NavigateTo($"account/sign-in?returnUrl={ThisPage}", forceLoad: true);
+
+    private void CreateAccount() => Nav.NavigateTo($"account/sign-up?returnUrl={ThisPage}", forceLoad: true);
+
+    /// <summary>This page's address within UdapEd, to come back to.</summary>
+    private string ThisPage => Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri));
 
     /// <summary>Which kind of certificate is open; none shows the cards.</summary>
     [Parameter] public string? Kind { get; set; }
