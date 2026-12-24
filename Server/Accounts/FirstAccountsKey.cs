@@ -13,10 +13,10 @@ using UdapEd.Server.Admin;
 namespace UdapEd.Server.Accounts;
 
 /// <summary>
-/// Makes the key UdapEd signs in to the provider with, once, when UdapEd starts and has none. Making a key
-/// on the administrator's page needs a sign-in, and a provider that accepts only apps with a key gives no
-/// sign-in before the key is registered; this is what breaks that circle. The key is put in use at once:
-/// there is no key before it to keep working, and until the provider knows it sign-in goes on as it did.
+/// Makes the key UdapEd signs in to the provider with, once, when UdapEd starts and has none, so that the
+/// key is there for an administrator to copy its public half to the provider. The key is put in use at
+/// once: there is no key before it to keep working, and until the provider knows it sign-in goes on as it
+/// did.
 /// It is done during start-up, not beside it: where the processor is only lent while a request is being
 /// answered, work left running after start-up stalls halfway through its call to the vault. Start-up waits
 /// for it no longer than <see cref="Patience"/>, and UdapEd starts whether or not the key could be made.
@@ -53,7 +53,7 @@ public sealed class FirstAccountsKey(ApiClientKeyService keys, ILogger<FirstAcco
 
             var key = await keys.CreateAsync(purpose, MadeBy, stoppingToken);
             await keys.ConfirmAsync(purpose, key.KeyId, stoppingToken);
-            logger.LogInformation("Made the accounts key {KeyId} at first start. It is published at /{Path}.", key.KeyId, AccountSetup.KeysPath);
+            logger.LogInformation("Made the accounts key {KeyId} at first start. Its public half is on the page \"Accounts sign-in key\", for an administrator to give to the provider.", key.KeyId);
         }
         catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.UniqueViolation)
         {
