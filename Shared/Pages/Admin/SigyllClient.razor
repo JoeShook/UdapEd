@@ -4,9 +4,9 @@
                 Title="Sigyll API client key"
                 Where="in Sigyll"
                 Introduction="UdapEd calls the Sigyll certificate service as a client and proves who it is by signing with a private key. The key pair is made here, on UdapEd's server. The private key goes straight into the key vault and is never shown or downloaded. Register the public key below in the Sigyll portal, then confirm it here."
-                RegisterStep="Copy this public key into the Sigyll portal, in UdapEd's client registration."
+                RegisterStep="Copy this public key into the Sigyll portal: open API Access, choose UdapEd's app and add the key there."
                 ConfirmStep="When Sigyll has it, confirm."
-                AtExpiry="The date is enforced where the key is registered, so what happens on that day is Sigyll's rule. Once Sigyll refuses the key, UdapEd gets no token and certificate requests fail until a replacement is in use."
+                AtExpiry="Sigyll enforces the date. It accepts a key only when the key carries an expiry no more than one year away, and from that day it refuses the key: UdapEd gets no token and certificate requests fail until a replacement is in use."
                 WhileWaiting="UdapEd keeps calling Sigyll with the key in use until you confirm the new one." />
 
 <MudContainer MaxWidth="MaxWidth.Large" class="mb-4">
