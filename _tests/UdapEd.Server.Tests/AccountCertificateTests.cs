@@ -436,7 +436,7 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
     }
 
     [Fact]
-    public async Task RevokingTellsSigyllDisablesTheKeyAndTakesTheCertificateOutOfTheSession()
+    public async Task RevokingTellsSigyllAndKeepsTheKeyAndTheSessionsCertificate()
     {
         var server = await ConnectedServer();
         using var person = server.SignedIn(Person());
@@ -451,14 +451,19 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
         revoked.State.ShouldBe(MyCertificate.Revoked);
         revoked.RevokedAt.ShouldNotBeNull();
         _sigyll.Revoked.ShouldBe([issued.SerialNumber]);
-        _certificateKeys.Disabled.ShouldBe([_certificateKeys.Stored.Keys.Single()]);
-        (await Loaded(person)).CertLoaded.ShouldBe(CertLoadedEnum.Negative);
-        (await List(person)).ShouldHaveSingleItem().State.ShouldBe(MyCertificate.Revoked);
+        // The key stays, and the session goes on signing with the certificate: a server refusing a revoked
+        // certificate can only be shown with the key in hand.
+        _certificateKeys.Disabled.ShouldBeEmpty();
+        _certificateKeys.Destroyed.ShouldBeEmpty();
+        (await Loaded(person)).Thumbprint.ShouldBe(issued.Thumbprint);
+        var listed = (await List(person)).ShouldHaveSingleItem();
+        listed.State.ShouldBe(MyCertificate.Revoked);
+        listed.Active.ShouldBeTrue();
 
-        // A revoked certificate cannot be put back in the session, and revoking it again asks Sigyll nothing.
+        // It can be put in a session again, and revoking it again asks Sigyll nothing.
         var again = await person.PostAsync($"{Mine}/{issued.Id}/use", null);
-        again.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await again.Content.ReadAsStringAsync()).ShouldContain("revoked");
+        again.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await again.Content.ReadFromJsonAsync<CertificateStatusViewModel>(Web))!.Thumbprint.ShouldBe(issued.Thumbprint);
         (await person.PostAsync($"{Mine}/{issued.Id}/revoke", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
         _sigyll.Revoked.Count.ShouldBe(1);
     }

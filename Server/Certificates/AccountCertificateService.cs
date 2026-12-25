@@ -235,19 +235,14 @@ public sealed class AccountCertificateService(
 
     /// <summary>
     /// The person's certificate with its key and issuers, ready to become a session's client certificate.
-    /// Null when they have no such certificate. An expired one is still given, to see a server refuse it; a
-    /// revoked one is not, and its key is disabled anyway.
+    /// Null when they have no such certificate. An expired or revoked one is given like any other: a server
+    /// refusing it can only be shown by signing with it.
     /// </summary>
     public async Task<CertificateWithKey?> WithKeyAsync(CertificateOwner owner, Guid id, CancellationToken token = default)
     {
         if (await store.GetAsync(owner.Issuer, owner.Subject, id, token) is not { } stored)
         {
             return null;
-        }
-
-        if (stored.State == MyCertificate.Revoked)
-        {
-            throw new AccountCertificateException("This certificate was revoked and cannot be used.");
         }
 
         // The password guards the bytes only between here and the session, within one request.
@@ -259,25 +254,15 @@ public sealed class AccountCertificateService(
 
     /// <summary>
     /// The person's certificate with its private key and issuers as a PKCS #12 file under a password they chose,
-    /// to keep or to load into another tool. Null when they have no such certificate. Only a certificate that is
-    /// issued and not expired is given: a revoked one's key is disabled, and an expired one signs nothing a
-    /// server accepts. The key is read from the vault for this one call and the password is not kept.
+    /// to keep or to load into another tool. Null when they have no such certificate. An expired or revoked one
+    /// is given like any other, so that every way a server can refuse a certificate can be tried with the key in
+    /// hand. The key is read from the vault for this one call and the password is not kept.
     /// </summary>
     public async Task<ExportedFile?> DownloadAsync(CertificateOwner owner, Guid id, string? password, CancellationToken token = default)
     {
         if (await store.GetAsync(owner.Issuer, owner.Subject, id, token) is not { } stored)
         {
             return null;
-        }
-
-        if (stored.State == MyCertificate.Revoked)
-        {
-            throw new AccountCertificateException("This certificate was revoked. Its private key is disabled, so it cannot be downloaded.");
-        }
-
-        if (stored.NotAfter <= _clock.GetUtcNow())
-        {
-            throw new AccountCertificateException("This certificate has expired and cannot be downloaded. Ask for a new one.");
         }
 
         if (password is not { Length: >= MyCertificateDownload.MinPasswordLength and <= MyCertificateDownload.MaxPasswordLength })
@@ -296,9 +281,23 @@ public sealed class AccountCertificateService(
     /// <summary>The certificate's private key, read from the vault now. Nothing holds on to it after the caller is done.</summary>
     private async Task<string> KeyAsync(StoredAccountCertificate stored, CancellationToken token)
     {
+        var vault = vaults.For(VaultPurpose);
+
         try
         {
-            return await vaults.For(VaultPurpose).ReadAsync(stored.VaultReference, token);
+            try
+            {
+                return await vault.ReadAsync(stored.VaultReference, token);
+            }
+            catch (Exception ex) when (stored.State == MyCertificate.Revoked && ex is InvalidOperationException or HttpRequestException or IOException)
+            {
+                // Revoking used to disable the key. A certificate revoked back then gets its key back the first
+                // time it is asked for; enabling a key that is not disabled changes nothing.
+                logger.LogInformation("Enabling the key of revoked certificate {Serial} again: {Reason}", stored.SerialNumber, ex.Message);
+                await vault.EnableAsync(stored.VaultReference, token);
+
+                return await vault.ReadAsync(stored.VaultReference, token);
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException)
         {
@@ -309,8 +308,10 @@ public sealed class AccountCertificateService(
     }
 
     /// <summary>
-    /// Revokes the person's certificate at Sigyll, records it and disables its key. Null when they have no
-    /// such certificate. Revoking one that is already revoked changes nothing.
+    /// Revokes the person's certificate at Sigyll and records it. Null when they have no such certificate.
+    /// Revoking one that is already revoked changes nothing. The key stays in the vault: the person can go on
+    /// using and downloading the certificate to show a server refusing it, until they delete it
+    /// (<see cref="DeleteAsync"/>).
     /// </summary>
     public async Task<MyCertificate?> RevokeAsync(CertificateOwner owner, Guid id, CancellationToken token = default)
     {
@@ -337,9 +338,60 @@ public sealed class AccountCertificateService(
         }
 
         var revoked = await store.RevokeAsync(owner.Issuer, owner.Subject, id, now, token) ?? stored;
-        await vaults.For(VaultPurpose).DisableAsync(stored.VaultReference, token);
 
         return Shown(revoked, now);
+    }
+
+    /// <summary>
+    /// Removes a revoked or expired certificate of the person's for good: its key is destroyed in the vault and
+    /// its record deleted. False when they have no such certificate. One that is issued and not expired is
+    /// refused: it has to be revoked first, so that no certificate others still trust is left without a record.
+    /// </summary>
+    public async Task<bool> DeleteAsync(CertificateOwner owner, Guid id, CancellationToken token = default)
+    {
+        if (await store.GetAsync(owner.Issuer, owner.Subject, id, token) is not { } stored)
+        {
+            return false;
+        }
+
+        if (stored.State != MyCertificate.Revoked && stored.NotAfter > _clock.GetUtcNow())
+        {
+            throw new AccountCertificateException("This certificate is still good. Revoke it first, then delete it.");
+        }
+
+        await DestroyKeyAsync(stored, token);
+        await store.DeleteAsync(owner.Issuer, owner.Subject, id, token);
+        logger.LogInformation("Certificate {Serial} was deleted by its owner", stored.SerialNumber);
+
+        return true;
+    }
+
+    /// <summary>
+    /// The key first: were the record deleted and the key left, nothing would point at the key any more. A vault
+    /// that will not destroy is asked to disable instead, which is what it has always been allowed to do; a key
+    /// that can be neither destroyed nor disabled keeps its record.
+    /// </summary>
+    private async Task DestroyKeyAsync(StoredAccountCertificate stored, CancellationToken token)
+    {
+        var vault = vaults.For(VaultPurpose);
+
+        try
+        {
+            try
+            {
+                await vault.DestroyAsync(stored.VaultReference, token);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException)
+            {
+                logger.LogWarning("The key of certificate {Serial} could not be destroyed and is disabled instead: {Reason}", stored.SerialNumber, ex.Message);
+                await vault.DisableAsync(stored.VaultReference, token);
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException)
+        {
+            logger.LogWarning("The key of certificate {Serial} could be neither destroyed nor disabled: {Reason}", stored.SerialNumber, ex.Message);
+            throw new AccountCertificateException("The certificate's private key could not be removed from the key vault, so the certificate was not deleted.");
+        }
     }
 
     /// <summary>Printable, without spaces, and short enough for Sigyll's Idempotency-Key header.</summary>
@@ -351,7 +403,7 @@ public sealed class AccountCertificateService(
         new() { Name = "Made by", Value = "UdapEd's server, for this one certificate" },
         new() { Name = "Algorithm", Value = algorithm },
         new() { Name = "Public key", Value = "Goes into the signing request below, and from there into the certificate." },
-        new() { Name = "Private key", Value = "Stored in UdapEd's key vault before Sigyll was asked. It is not shown, not sent to Sigyll and cannot be downloaded." }
+        new() { Name = "Private key", Value = "Stored in UdapEd's key vault before Sigyll was asked. It is not shown here and not sent to Sigyll. You can download it with the certificate, under a password you choose." }
     ];
 
     private static bool TakesUriName(SigyllProfile profile) => profile.SanTypes.Contains(UriName, StringComparer.OrdinalIgnoreCase);

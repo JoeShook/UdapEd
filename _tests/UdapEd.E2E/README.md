@@ -103,9 +103,10 @@ the `UDAPED_ACCOUNT_*` pair), so `UDAPED_URL` must be an address the accounts se
 UdapEd: the public address, not the Cloud Run one.
 
 Each run asks for exactly one certificate and never asks again, whatever the answer: the certificate service
-limits how many certificates an app may have in an hour. Each run leaves behind one revoked certificate, named
-`E2E <date> <time>Z`, in the account's list and at the certificate service, and one disabled entry in UdapEd's key
-vault. When the test stops before its own revoke step, it revokes the certificate through the server afterwards
+limits how many certificates an app may have in an hour. After revoking, the run deletes the certificate from
+the account's list, which destroys its key in UdapEd's key vault; what stays behind is one revoked certificate,
+named `E2E <date> <time>Z`, at the certificate service. Against a deploy from before certificates could be deleted,
+the revoked certificate stays in the account's list as well. When the test stops before its own revoke step, it revokes the certificate through the server afterwards
 and says so in its output; a line that starts `CLEAN UP BY HAND` means that did not work either.
 
 The deploy workflow does not set `UDAPED_E2E_ORDER_CERTIFICATE`, so its smoke run skips this test. Do not add it there.

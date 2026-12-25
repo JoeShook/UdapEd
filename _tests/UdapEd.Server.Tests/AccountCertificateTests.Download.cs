@@ -103,30 +103,6 @@ public partial class AccountCertificateTests
         _certificateKeys.Reads.ShouldBe(read);
     }
 
-    [Fact]
-    public async Task ARevokedOrExpiredCertificateIsNotDownloadedAndThePersonIsToldWhy()
-    {
-        var server = await ConnectedServer();
-        using var person = server.SignedIn(Person());
-        var revoked = await Order(person, "Revoked");
-        var expiring = await Order(person, "Expiring");
-        (await person.PostAsync($"{Mine}/{revoked.Id}/revoke", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
-        var read = _certificateKeys.Reads;
-
-        var refused = await Download(person, revoked.Id);
-
-        refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        refused.Content.Headers.ContentType!.MediaType.ShouldNotBe("application/x-pkcs12");
-        (await refused.Content.ReadAsStringAsync()).ShouldContain("revoked");
-
-        _sigyll.Clock.Now += TimeSpan.FromDays(366);
-        var late = await Download(person, expiring.Id);
-
-        late.StatusCode.ShouldBe(HttpStatusCode.Conflict);
-        (await late.Content.ReadAsStringAsync()).ShouldContain("expired");
-        _certificateKeys.Reads.ShouldBe(read);
-    }
-
     [Theory]
     [InlineData("{\"password\":\"short77\"}")]
     [InlineData("{\"password\":\"\"}")]

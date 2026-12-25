@@ -123,12 +123,12 @@ public class MyCertificate
     /// <summary>True when this is the client certificate this browser session signs with now.</summary>
     public bool Active { get; set; }
 
-    /// <summary>A revoked certificate cannot be used; an expired one can, to see how a server refuses it.</summary>
-    public bool Usable => State != Revoked;
-
-    /// <summary>Whether it can be downloaded with its private key: issued and not expired. A revoked one's key is disabled.</summary>
+    /// <summary>
+    /// True for a certificate a server should refuse: expired or revoked. It can be used and downloaded like any
+    /// other, to show that refusal, and it is the only kind that can be deleted.
+    /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool Downloadable => State == Issued;
+    public bool Failing => State != Issued;
 
     /// <summary>How it was issued. Only in the answer to the order that asked for it; it is not kept.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

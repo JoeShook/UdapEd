@@ -121,6 +121,18 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
         return await reader.ReadAsync(token) ? Read(reader) : null;
     }
 
+    /// <summary>Removes the person's certificate for good. False when they have none with this id.</summary>
+    public async Task<bool> DeleteAsync(string issuer, string subject, Guid id, CancellationToken token = default)
+    {
+        await using var command = database.Source.CreateCommand(
+            "DELETE FROM udaped.account_certificate WHERE issuer = $1 AND subject = $2 AND id = $3");
+        command.Parameters.AddWithValue(issuer);
+        command.Parameters.AddWithValue(subject);
+        command.Parameters.AddWithValue(id);
+
+        return await command.ExecuteNonQueryAsync(token) > 0;
+    }
+
     private static NpgsqlParameter Time(DateTimeOffset value) =>
         new() { Value = value.ToUniversalTime(), NpgsqlDbType = NpgsqlDbType.TimestampTz };
 

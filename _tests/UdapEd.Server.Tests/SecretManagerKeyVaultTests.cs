@@ -58,12 +58,16 @@ public class SecretManagerKeyVaultTests
 
         (await vault.ReadAsync(reference)).ShouldBe("the-pem");
         await vault.DisableAsync(reference);
+        await vault.EnableAsync(reference);
+        await vault.DestroyAsync(reference);
 
         // Always under the secret this vault was given; only the version comes from the reference.
         secretManager.Asked.ShouldBe([
             $"POST https://secretmanager.googleapis.com/v1/{Secret}:addVersion",
             $"GET https://secretmanager.googleapis.com/v1/{Secret}/versions/3:access",
-            $"POST https://secretmanager.googleapis.com/v1/{Secret}/versions/3:disable"
+            $"POST https://secretmanager.googleapis.com/v1/{Secret}/versions/3:disable",
+            $"POST https://secretmanager.googleapis.com/v1/{Secret}/versions/3:enable",
+            $"POST https://secretmanager.googleapis.com/v1/{Secret}/versions/3:destroy"
         ]);
     }
 
@@ -81,6 +85,8 @@ public class SecretManagerKeyVaultTests
 
         (await Should.ThrowAsync<InvalidOperationException>(() => vault.ReadAsync(reference))).Message.ShouldBe("The key reference does not belong to this vault.");
         await Should.ThrowAsync<InvalidOperationException>(() => vault.DisableAsync(reference));
+        await Should.ThrowAsync<InvalidOperationException>(() => vault.EnableAsync(reference));
+        await Should.ThrowAsync<InvalidOperationException>(() => vault.DestroyAsync(reference));
         secretManager.Asked.ShouldBeEmpty();
     }
 }
