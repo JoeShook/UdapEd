@@ -11,6 +11,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -56,6 +57,10 @@ public class SignInWithKeyTests(DatabaseFixture fixture) : IAsyncLifetime
                 // signing step stays where it is, in front of it.
                 services.PostConfigure<OpenIdConnectOptions>(AccountSetup.ProviderScheme, oidc =>
                     ((DelegatingHandler)oidc.BackchannelHttpHandler!).InnerHandler = _provider);
+
+                // These tests sign in for real, so the session's cookie says who is asking, as it does when deployed,
+                // not the header the other tests name a person with.
+                services.PostConfigure<AuthenticationOptions>(options => options.DefaultAuthenticateScheme = AccountSetup.CookieScheme);
             }));
     }
 
@@ -159,6 +164,10 @@ public class SignInWithKeyTests(DatabaseFixture fixture) : IAsyncLifetime
         returned.StatusCode.ShouldBe(HttpStatusCode.Redirect, await returned.Content.ReadAsStringAsync());
         returned.Headers.Location!.OriginalString.ShouldBe("/");
         returned.Headers.GetValues("Set-Cookie").ShouldContain(cookie => cookie.StartsWith(".UdapEd.Account="));
+
+        // The session says who signed in and at which provider: what is kept for a person is theirs to read.
+        (await browser.GetAsync("api/profile")).StatusCode.ShouldNotBe(HttpStatusCode.Unauthorized);
+        (await browser.GetAsync("api/my-certificates")).StatusCode.ShouldNotBe(HttpStatusCode.Unauthorized);
 
         var accepted = _provider.TokenRequests[^1];
         accepted.Form["code"].ShouldBe("the-code");

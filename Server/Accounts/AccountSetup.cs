@@ -120,6 +120,10 @@ public static class AccountSetup
             // The ID token says who signed in; nothing more is fetched and no access token is kept.
             oidc.GetClaimsFromUserInfoEndpoint = false;
             oidc.MapInboundClaims = false;
+
+            // The handler drops "iss" from the ID token by default. A person's profile and certificates are kept
+            // under the provider and the person together, so the session keeps it.
+            oidc.ClaimActions.Remove("iss");
             oidc.TokenValidationParameters.NameClaimType = "name";
             oidc.TokenValidationParameters.RoleClaimType = "role";
 
