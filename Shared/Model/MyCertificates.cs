@@ -68,6 +68,21 @@ public class MyCertificateRequest
     public bool ShowMechanics { get; set; }
 }
 
+/// <summary>
+/// A request to download one of the person's certificates with its private key. The answer is the file itself.
+/// </summary>
+public class MyCertificateDownload
+{
+    public const int MinPasswordLength = 8;
+    public const int MaxPasswordLength = 128;
+
+    /// <summary>The password the person chose for the file. The server uses it once and does not keep it.</summary>
+    public string Password { get; set; } = string.Empty;
+}
+
+/// <summary>A file the server made for the person, ready to be saved by the browser.</summary>
+public sealed record DownloadedFile(string FileName, string ContentType, byte[] Content);
+
 /// <summary>One of the signed-in person's own client certificates. The private key is never part of this.</summary>
 public class MyCertificate
 {
@@ -110,6 +125,10 @@ public class MyCertificate
 
     /// <summary>A revoked certificate cannot be used; an expired one can, to see how a server refuses it.</summary>
     public bool Usable => State != Revoked;
+
+    /// <summary>Whether it can be downloaded with its private key: issued and not expired. A revoked one's key is disabled.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Downloadable => State == Issued;
 
     /// <summary>How it was issued. Only in the answer to the order that asked for it; it is not kept.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

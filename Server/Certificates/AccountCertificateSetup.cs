@@ -57,6 +57,7 @@ public static class AccountCertificateSetup
         builder.Services.Configure<AccountCertificateOptions>(builder.Configuration.GetSection(AccountCertificateOptions.Section));
         builder.Services.TryAddSingleton<ISubjectAltNameBuilder, TemplateSubjectAltNameBuilder>();
         builder.Services.AddSingleton<AccountCertificateStore>();
+        builder.Services.AddSingleton<CertificateExporter>();
         builder.Services.AddSingleton<AccountCertificateService>();
     }
 }

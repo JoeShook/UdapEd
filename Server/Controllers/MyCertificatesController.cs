@@ -126,6 +126,31 @@ public class MyCertificatesController(ILogger<MyCertificatesController> logger) 
         return status;
     }
 
+    /// <summary>
+    /// The certificate with its private key and issuers, as a PKCS #12 file under the password in the request.
+    /// The password comes in the body and the key leaves only as the file: neither is logged or kept, and the
+    /// answer is not to be stored by anything on the way (the controller's no-store).
+    /// </summary>
+    [HttpPost("{id:guid}/download")]
+    public async Task<IActionResult> Download(Guid id, [FromBody] MyCertificateDownload? request, CancellationToken token)
+    {
+        if (Who(out var certificates, out var owner) is { } refusal)
+        {
+            return refusal;
+        }
+
+        try
+        {
+            return await certificates.DownloadAsync(owner, id, request?.Password, token) is { } file
+                ? File(file.Content, file.ContentType, file.FileName)
+                : NotFound();
+        }
+        catch (AccountCertificateException ex)
+        {
+            return Refused(ex);
+        }
+    }
+
     [HttpPost("{id:guid}/revoke")]
     public async Task<ActionResult<MyCertificate>> Revoke(Guid id, CancellationToken token)
     {

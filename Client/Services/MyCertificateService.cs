@@ -75,17 +75,30 @@ public class MyCertificateService(HttpClient http) : IMyCertificateService
         return await Read<MyCertificate>(response);
     }
 
-    /// <summary>The answer, or the server's own sentence about why there is none.</summary>
-    private static async Task<T> Read<T>(HttpResponseMessage response)
+    public async Task<DownloadedFile> DownloadAsync(Guid id, string password)
     {
-        if (response.IsSuccessStatusCode)
+        using var response = await http.PostAsJsonAsync($"{Certificates}/{id}/download", new MyCertificateDownload { Password = password });
+
+        if (!response.IsSuccessStatusCode)
         {
-            return (await response.Content.ReadFromJsonAsync<T>())!;
+            throw await Refusal(response);
         }
 
+        return new DownloadedFile(
+            response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"') ?? "certificate.p12",
+            response.Content.Headers.ContentType?.MediaType ?? "application/x-pkcs12",
+            await response.Content.ReadAsByteArrayAsync());
+    }
+
+    /// <summary>The answer, or the server's own sentence about why there is none.</summary>
+    private static async Task<T> Read<T>(HttpResponseMessage response) =>
+        response.IsSuccessStatusCode ? (await response.Content.ReadFromJsonAsync<T>())! : throw await Refusal(response);
+
+    private static async Task<InvalidOperationException> Refusal(HttpResponseMessage response)
+    {
         var reason = (await response.Content.ReadAsStringAsync()).Trim().Trim('"');
 
-        throw new InvalidOperationException((int)response.StatusCode switch
+        return new InvalidOperationException((int)response.StatusCode switch
         {
             400 or 409 when reason.Length > 0 => reason,
             401 => "Sign in first.",
