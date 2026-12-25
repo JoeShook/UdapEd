@@ -27,7 +27,7 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
 
     private readonly IReadOnlyList<ClientCertEntry> _prePackagedCerts = PrePackagedClientCerts.Entries;
 
-    /// <summary>The signed-in person's own certificates that are still good. Empty for a visitor.</summary>
+    /// <summary>The signed-in person's own certificates: the good ones first, then the expired and revoked. Empty for a visitor.</summary>
     private List<MyCertificate> _myCertificates = [];
     private MyCertificate? _myCertificate;
 
@@ -79,8 +79,11 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
                 return;
             }
 
-            _myCertificates = [.. (await MyCertificates.ListAsync()).Where(certificate => certificate.State == MyCertificate.Issued)];
-            _myCertificate = _myCertificates.FirstOrDefault(certificate => certificate.Active) ?? _myCertificates.FirstOrDefault();
+            // The sort keeps the server's order, newest first, within each kind.
+            _myCertificates = [.. (await MyCertificates.ListAsync()).OrderBy(Rank)];
+            // Nothing that fails is chosen for the person: the one in use, else the newest good one, else none.
+            _myCertificate = _myCertificates.FirstOrDefault(certificate => certificate.Active)
+                             ?? _myCertificates.FirstOrDefault(certificate => !certificate.Failing);
             _myCertificateActive = _myCertificate is { Active: true };
         }
         catch (Exception ex)
@@ -88,6 +91,24 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
             Console.WriteLine($"Could not read the account's certificates: {ex.Message}");
         }
     }
+
+    private static int Rank(MyCertificate certificate) => certificate.State switch
+    {
+        MyCertificate.Issued => 0,
+        MyCertificate.Expired => 1,
+        _ => 2
+    };
+
+    /// <summary>
+    /// What the closed dropdown puts before the name of a certificate a server should refuse. It comes first
+    /// because a long name is cut off at the end.
+    /// </summary>
+    private static string Failing(MyCertificate certificate) => certificate.State switch
+    {
+        MyCertificate.Expired => "Expired: ",
+        MyCertificate.Revoked => "Revoked: ",
+        _ => string.Empty
+    };
 
     private async Task UseMyCertificate()
     {

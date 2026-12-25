@@ -115,6 +115,18 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
             await Assertions.Expect(ui.ByTestId($"my-certificate-state-{id}")).ToHaveTextAsync("Revoked", new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
             revoked = true;
             output.WriteLine("Revoked.");
+
+            // Delete it, so that the runs do not fill the account's list. A deploy from before certificates
+            // could be deleted has no such button, and leaves the revoked certificate behind as it always did.
+            var delete = ui.ByTestId($"my-certificate-delete-{id}");
+
+            if (await delete.CountAsync() > 0)
+            {
+                await delete.ClickAsync();
+                await ui.ByTestId("my-certificate-delete-confirm").ClickAsync();
+                await Assertions.Expect(ui.ByTestId($"my-certificate-{id}")).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60_000 });
+                output.WriteLine("Deleted.");
+            }
         }
         catch
         {

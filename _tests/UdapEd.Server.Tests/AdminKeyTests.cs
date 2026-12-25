@@ -25,11 +25,17 @@ using UdapEd.Shared.Model;
 
 namespace UdapEd.Server.Tests;
 
-/// <summary>Keeps keys in memory and remembers which were disabled.</summary>
+/// <summary>Keeps keys in memory and remembers which were disabled and which destroyed.</summary>
 public sealed class MemoryVault : IPrivateKeyVault
 {
     public Dictionary<string, string> Stored { get; } = [];
     public HashSet<string> Disabled { get; } = [];
+    public HashSet<string> Destroyed { get; } = [];
+
+    /// <summary>A vault whose account may not enable, or may not destroy, answers as Secret Manager's client does.</summary>
+    public bool RefusesToEnable { get; set; }
+    public bool RefusesToDestroy { get; set; }
+    public bool RefusesToDisable { get; set; }
     public string? Problem => null;
 
     /// <summary>How many times a key was asked for, whether or not it was given.</summary>
@@ -46,11 +52,40 @@ public sealed class MemoryVault : IPrivateKeyVault
     {
         Reads++;
 
-        return Disabled.Contains(reference) ? throw new InvalidOperationException("disabled") : Task.FromResult(Stored[reference]);
+        return Disabled.Contains(reference) || Destroyed.Contains(reference)
+            ? throw new InvalidOperationException("Could not read the key: the key vault answered 400.")
+            : Task.FromResult(Stored[reference]);
+    }
+
+    public Task EnableAsync(string reference, CancellationToken token = default)
+    {
+        if (RefusesToEnable || Destroyed.Contains(reference))
+        {
+            throw new InvalidOperationException("Could not enable the key: the key vault answered 403.");
+        }
+
+        Disabled.Remove(reference);
+        return Task.CompletedTask;
+    }
+
+    public Task DestroyAsync(string reference, CancellationToken token = default)
+    {
+        if (RefusesToDestroy)
+        {
+            throw new InvalidOperationException("Could not destroy the key: the key vault answered 403.");
+        }
+
+        Destroyed.Add(reference);
+        return Task.CompletedTask;
     }
 
     public Task DisableAsync(string reference, CancellationToken token = default)
     {
+        if (RefusesToDisable)
+        {
+            throw new InvalidOperationException("Could not disable the key: the key vault answered 403.");
+        }
+
         Disabled.Add(reference);
         return Task.CompletedTask;
     }

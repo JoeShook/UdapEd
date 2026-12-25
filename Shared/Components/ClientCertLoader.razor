@@ -1,17 +1,24 @@
 <InputFile id="fileInput" OnChange="UploadFilesAsync" hidden />
 
-@* A signed-in person's own certificates come first. Nothing is shown to a visitor, or to someone with none. *@
+@* A signed-in person's own certificates come first. Nothing is shown to a visitor, or to someone with none.
+   Expired and revoked ones are offered too, after the good ones and named as what they are: they are for showing
+   a server refusing them. *@
 @if (_myCertificates.Count > 0)
 {
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="my-2" data-testid="cert-mine">
         <div style="width: 340px; max-width: 100%;">
             <MudSelect T="MyCertificate" @bind-Value="_myCertificate" Label="Use one of my certificates" Variant="Variant.Outlined" Margin="Margin.Dense"
-                       ToStringFunc="@(certificate => certificate == null ? string.Empty : $"{certificate.Label} ({certificate.TrustDomain})")"
+                       ToStringFunc="@(certificate => certificate == null ? string.Empty : $"{Failing(certificate)}{certificate.Label} ({certificate.TrustDomain})")"
                        data-testid="cert-mine-select">
                 @foreach (var certificate in _myCertificates)
                 {
-                    <MudSelectItem T="MyCertificate" Value="certificate" data-testid="@($"cert-mine-{certificate.Id:N}")">
+                    <MudSelectItem T="MyCertificate" Value="certificate" data-testid="@($"cert-mine-{certificate.Id:N}")" data-certificate-state="@certificate.State">
                         @certificate.Label <span class="mud-text-secondary">(@certificate.TrustDomain)</span>
+                        @if (certificate.Failing)
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="my-0 ml-2"
+                                     Color="@(certificate.State == MyCertificate.Revoked ? Color.Error : Color.Warning)">@certificate.State</MudChip>
+                        }
                     </MudSelectItem>
                 }
             </MudSelect>

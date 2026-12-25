@@ -64,7 +64,9 @@ The database is `udaped` on the Cloud SQL instance `udap-pg`. Nobody signs in to
 A table that records a key holds only `vault_reference`. The key itself is a version of a Secret Manager
 secret, one secret for each kind of key. An operator makes each secret once, empty, and gives the server's
 service account three roles on that secret alone: Secret Accessor, Secret Version Adder and Secret Version
-Manager (to disable a version). The server adds, reads and disables versions; it cannot make a secret.
+Manager (to disable, enable and destroy a version). The server adds, reads and disables versions; for people's
+own certificates it also enables the key of a certificate revoked before keys were kept, and destroys the key of
+a certificate its owner deletes. It cannot make a secret.
 
 | Kind of key | Setting | Name when the setting is left out |
 |---|---|---|

@@ -170,18 +170,38 @@ public class MyCertificatesController(ILogger<MyCertificatesController> logger) 
             return Refused(ex);
         }
 
-        if (revoked == null)
+        // A session that signs with it goes on doing so: a revoked certificate is kept to show a server refusing it.
+        return revoked == null ? NotFound() : revoked;
+    }
+
+    /// <summary>Removes a revoked or expired certificate for good, with its key. One that is still good is refused.</summary>
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken token)
+    {
+        if (Who(out var certificates, out var owner) is { } refusal)
         {
-            return NotFound();
+            return refusal;
         }
 
-        // A session must not go on signing with a certificate its owner has just revoked.
+        try
+        {
+            if (!await certificates.DeleteAsync(owner, id, token))
+            {
+                return NotFound();
+            }
+        }
+        catch (AccountCertificateException ex)
+        {
+            return Refused(ex);
+        }
+
+        // Its key is gone, so a session must not go on signing with the copy it holds.
         if (HttpContext.Session.AccountClientCertificate() == id)
         {
             HttpContext.Session.ClearClientCertificate();
         }
 
-        return revoked;
+        return NoContent();
     }
 
     /// <summary>

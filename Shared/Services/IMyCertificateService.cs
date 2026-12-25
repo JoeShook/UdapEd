@@ -40,6 +40,9 @@ public interface IMyCertificateService
     /// The password goes to the server for this one call and is kept nowhere.
     /// </summary>
     Task<DownloadedFile> DownloadAsync(Guid id, string password);
+
+    /// <summary>Removes a revoked or expired certificate for good; its private key is destroyed.</summary>
+    Task DeleteAsync(Guid id);
 }
 
 /// <summary>An order the server refused, with how far it got when the order asked to be shown that.</summary>
@@ -64,4 +67,6 @@ public class NullMyCertificateService : IMyCertificateService
     public Task<MyCertificate> RevokeAsync(Guid id) => throw new NotSupportedException();
 
     public Task<DownloadedFile> DownloadAsync(Guid id, string password) => throw new NotSupportedException();
+
+    public Task DeleteAsync(Guid id) => throw new NotSupportedException();
 }

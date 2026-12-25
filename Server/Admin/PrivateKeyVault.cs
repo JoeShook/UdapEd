@@ -30,6 +30,12 @@ public interface IPrivateKeyVault
 
     /// <summary>Makes the stored key unusable. It is disabled, not destroyed.</summary>
     Task DisableAsync(string reference, CancellationToken token = default);
+
+    /// <summary>Makes a disabled key readable again. Enabling one that was never disabled changes nothing.</summary>
+    Task EnableAsync(string reference, CancellationToken token = default);
+
+    /// <summary>Destroys the stored key for good, whether it was disabled or not. There is no way back.</summary>
+    Task DestroyAsync(string reference, CancellationToken token = default);
 }
 
 /// <summary>Settings, section <c>SigyllApi</c>.</summary>
@@ -100,6 +106,10 @@ public sealed class NoPrivateKeyVault(string setting = "SigyllApi:KeySecret") : 
     public Task<string> ReadAsync(string reference, CancellationToken token = default) => throw new InvalidOperationException(Problem);
 
     public Task DisableAsync(string reference, CancellationToken token = default) => throw new InvalidOperationException(Problem);
+
+    public Task EnableAsync(string reference, CancellationToken token = default) => throw new InvalidOperationException(Problem);
+
+    public Task DestroyAsync(string reference, CancellationToken token = default) => throw new InvalidOperationException(Problem);
 }
 
 /// <summary>
@@ -130,11 +140,34 @@ public sealed class DevelopmentFileKeyVault : IPrivateKeyVault
 
         if (File.Exists(path))
         {
-            File.Move(path, path + ".disabled", overwrite: true);
+            File.Move(path, path + Disabled, overwrite: true);
         }
 
         return Task.CompletedTask;
     }
+
+    public Task EnableAsync(string reference, CancellationToken token = default)
+    {
+        var path = PathOf(reference);
+
+        if (!File.Exists(path) && File.Exists(path + Disabled))
+        {
+            File.Move(path + Disabled, path);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task DestroyAsync(string reference, CancellationToken token = default)
+    {
+        var path = PathOf(reference);
+        File.Delete(path);
+        File.Delete(path + Disabled);
+
+        return Task.CompletedTask;
+    }
+
+    private const string Disabled = ".disabled";
 
     private string PathOf(string reference) =>
         Path.Combine(_folder, Path.GetFileName(reference["dev-file:".Length..]));
@@ -176,6 +209,19 @@ public sealed class SecretManagerKeyVault(HttpClient http, string secret) : IPri
         request.Content = JsonContent.Create(new { });
         using var response = await http.SendAsync(request, token);
         await Check(response, "disable the key");
+    }
+
+    public Task EnableAsync(string reference, CancellationToken token = default) => Change(reference, "enable", "enable the key", token);
+
+    public Task DestroyAsync(string reference, CancellationToken token = default) => Change(reference, "destroy", "destroy the key", token);
+
+    /// <summary>One of the version's state changes; Secret Manager answers the same for a version already in that state.</summary>
+    private async Task Change(string reference, string action, string what, CancellationToken token)
+    {
+        using var request = await Request(HttpMethod.Post, $"{Mine(reference)}:{action}", token);
+        request.Content = JsonContent.Create(new { });
+        using var response = await http.SendAsync(request, token);
+        await Check(response, what);
     }
 
     /// <summary>A reference is only followed when it is a version of this vault's own secret.</summary>

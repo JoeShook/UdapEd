@@ -90,6 +90,16 @@ public class MyCertificateService(HttpClient http) : IMyCertificateService
             await response.Content.ReadAsByteArrayAsync());
     }
 
+    public async Task DeleteAsync(Guid id)
+    {
+        using var response = await http.DeleteAsync($"{Certificates}/{id}");
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw await Refusal(response);
+        }
+    }
+
     /// <summary>The answer, or the server's own sentence about why there is none.</summary>
     private static async Task<T> Read<T>(HttpResponseMessage response) =>
         response.IsSuccessStatusCode ? (await response.Content.ReadFromJsonAsync<T>())! : throw await Refusal(response);

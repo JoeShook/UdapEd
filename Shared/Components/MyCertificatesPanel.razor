@@ -17,7 +17,7 @@
                 <MudText Typo="Typo.h6">My certificates</MudText>
             </div>
             <MudText Typo="Typo.body2" Class="mb-3">
-                Client certificates of your own, issued for your account. The private key is kept on this UdapEd's server: use the certificate here, or download it with its key, under a password you choose, to use it in another tool.
+                Client certificates of your own, issued for your account. The private key is kept on this UdapEd's server: use the certificate here, or download it with its key, under a password you choose, to use it in another tool. An expired or revoked certificate stays usable and downloadable, so you can show a server refusing it, until you delete it.
             </MudText>
 
             @if (_certificates.Count == 0)
@@ -54,17 +54,22 @@
                                     <MudText Typo="Typo.caption" Class="d-block" Style="overflow-wrap: anywhere;">Thumbprint (sha1) <code data-testid="@($"my-certificate-thumbprint-{certificate.Id:N}")">@certificate.Thumbprint</code></MudText>
                                 </div>
                                 <div class="d-flex flex-wrap align-center gap-2">
-                                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || !certificate.Usable)"
+                                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="@(certificate.Failing ? Color.Default : Color.Primary)" Disabled="_busy"
                                                OnClick="@(() => Use(certificate))" data-testid="@($"my-certificate-use-{certificate.Id:N}")">Use</MudButton>
                                     <MudButton Size="Size.Small" Variant="Variant.Outlined"
                                                OnClick="@(() => CopyPem(certificate))" data-testid="@($"my-certificate-copy-{certificate.Id:N}")">Copy PEM</MudButton>
                                     <MudButton Size="Size.Small" Variant="Variant.Outlined"
                                                OnClick="@(() => SavePem(certificate))" data-testid="@($"my-certificate-save-pem-{certificate.Id:N}")">Save .cer</MudButton>
                                     <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download"
-                                               Disabled="@(_busy || !certificate.Downloadable)" aria-expanded="@(_downloading == certificate.Id ? "true" : "false")"
+                                               Disabled="_busy" aria-expanded="@(_downloading == certificate.Id ? "true" : "false")"
                                                OnClick="@(() => ToggleDownload(certificate))" data-testid="@($"my-certificate-download-{certificate.Id:N}")">Download</MudButton>
                                     <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_busy || certificate.State == MyCertificate.Revoked)"
                                                OnClick="@(() => Revoke(certificate))" data-testid="@($"my-certificate-revoke-{certificate.Id:N}")">Revoke</MudButton>
+                                    @if (certificate.Failing)
+                                    {
+                                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Outlined.Delete" Disabled="_busy"
+                                                   OnClick="@(() => Delete(certificate))" data-testid="@($"my-certificate-delete-{certificate.Id:N}")">Delete</MudButton>
+                                    }
                                     <MudButton Size="Size.Small" Variant="Variant.Text"
                                                EndIcon="@(_open.Contains(certificate.Id) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
                                                OnClick="@(() => ToggleDetails(certificate))" aria-expanded="@(_open.Contains(certificate.Id) ? "true" : "false")"
@@ -72,15 +77,17 @@
                                 </div>
                             </div>
 
-                            @if (!certificate.Downloadable)
+                            @if (certificate.Failing)
                             {
-                                <MudText Typo="Typo.caption" Class="d-block mt-2" data-testid="@($"my-certificate-download-unavailable-{certificate.Id:N}")">
+                                <MudText Typo="Typo.caption" Class="d-block mt-2" data-testid="@($"my-certificate-failing-{certificate.Id:N}")">
                                     @(certificate.State == MyCertificate.Revoked
-                                        ? "It cannot be downloaded with its key: the key was disabled when the certificate was revoked."
-                                        : "It cannot be downloaded with its key: the certificate has expired.")
+                                        ? "Revoked: a server that checks revocation refuses it."
+                                        : "Expired: a server refuses it.")
+                                    Its key is kept so you can use or download it to show that. Delete removes the certificate and destroys the key.
                                 </MudText>
                             }
-                            else if (_downloading == certificate.Id)
+
+                            @if (_downloading == certificate.Id)
                             {
                                 @* The password is asked for here, each time, and goes to the server with the one request
                                    that makes the file. Nothing remembers it. *@
@@ -189,10 +196,19 @@
        buttons can be found by a test. *@
     <MudMessageBox @ref="_confirmRevoke" Title="@($"Revoke \"{_revoking?.Label}\"?")" CancelText="Keep">
         <MessageContent>
-            <span data-testid="my-certificate-revoke-question">Servers stop trusting the certificate and its private key is disabled. This cannot be undone.</span>
+            <span data-testid="my-certificate-revoke-question">Servers that check revocation stop trusting the certificate. This cannot be undone. Its private key is kept: you can still use and download the certificate, to show a server refusing it, until you delete it.</span>
         </MessageContent>
         <YesButton>
             <MudButton Variant="Variant.Filled" Color="Color.Error" data-testid="my-certificate-revoke-confirm">Revoke</MudButton>
+        </YesButton>
+    </MudMessageBox>
+
+    <MudMessageBox @ref="_confirmDelete" Title="@($"Delete \"{_deleting?.Label}\"?")" CancelText="Keep">
+        <MessageContent>
+            <span data-testid="my-certificate-delete-question">The certificate leaves your list and its private key is destroyed. This cannot be undone. Download it first if you still want it.</span>
+        </MessageContent>
+        <YesButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Error" data-testid="my-certificate-delete-confirm">Delete</MudButton>
         </YesButton>
     </MudMessageBox>
 }
@@ -209,6 +225,10 @@
     // The question asked before revoking, and the certificate it is about.
     private MudMessageBox? _confirmRevoke;
     private MyCertificate? _revoking;
+
+    // The same for deleting one that is revoked or expired.
+    private MudMessageBox? _confirmDelete;
+    private MyCertificate? _deleting;
 
     // How the last order made in this visit to the page went. The server does not keep this, so it is gone on a reload.
     private (Guid Id, CertificateMechanics Mechanics)? _issued;
@@ -339,6 +359,38 @@
             await MyCertificates.RevokeAsync(certificate.Id);
 
             return $"\"{certificate.Label}\" was revoked.";
+        });
+    }
+
+    private async Task Delete(MyCertificate certificate)
+    {
+        _deleting = certificate;
+        StateHasChanged();
+
+        if (_confirmDelete == null || await _confirmDelete.ShowAsync() != true)
+        {
+            return;
+        }
+
+        await Do(async () =>
+        {
+            await MyCertificates.DeleteAsync(certificate.Id);
+            _open.Remove(certificate.Id);
+            _details.Remove(certificate.Id);
+
+            if (_downloading == certificate.Id)
+            {
+                ToggleDownload(certificate);
+            }
+
+            if (certificate.Active)
+            {
+                // The server took it out of the session; the app state follows.
+                await AppState.SetPropertyAsync(this, nameof(AppState.UdapClientCertificateInfo), new CertificateStatusViewModel(), false, false);
+                await AppState.SetPropertyAsync(this, nameof(AppState.CertificateLoaded), false);
+            }
+
+            return $"\"{certificate.Label}\" was deleted.";
         });
     }
 
