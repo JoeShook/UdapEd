@@ -34,6 +34,12 @@ public interface IMyCertificateService
     Task<CertificateStatusViewModel> UseAsync(Guid id);
 
     Task<MyCertificate> RevokeAsync(Guid id);
+
+    /// <summary>
+    /// The certificate with its private key and issuers as a PKCS #12 file under <paramref name="password"/>.
+    /// The password goes to the server for this one call and is kept nowhere.
+    /// </summary>
+    Task<DownloadedFile> DownloadAsync(Guid id, string password);
 }
 
 /// <summary>An order the server refused, with how far it got when the order asked to be shown that.</summary>
@@ -56,4 +62,6 @@ public class NullMyCertificateService : IMyCertificateService
     public Task<CertificateStatusViewModel> UseAsync(Guid id) => throw new NotSupportedException();
 
     public Task<MyCertificate> RevokeAsync(Guid id) => throw new NotSupportedException();
+
+    public Task<DownloadedFile> DownloadAsync(Guid id, string password) => throw new NotSupportedException();
 }

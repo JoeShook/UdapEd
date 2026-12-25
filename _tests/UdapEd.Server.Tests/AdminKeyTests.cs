@@ -32,6 +32,9 @@ public sealed class MemoryVault : IPrivateKeyVault
     public HashSet<string> Disabled { get; } = [];
     public string? Problem => null;
 
+    /// <summary>How many times a key was asked for, whether or not it was given.</summary>
+    public int Reads { get; private set; }
+
     public Task<string> StoreAsync(string pem, CancellationToken token = default)
     {
         var reference = "memory/" + Guid.NewGuid().ToString("N");
@@ -39,8 +42,12 @@ public sealed class MemoryVault : IPrivateKeyVault
         return Task.FromResult(reference);
     }
 
-    public Task<string> ReadAsync(string reference, CancellationToken token = default) =>
-        Disabled.Contains(reference) ? throw new InvalidOperationException("disabled") : Task.FromResult(Stored[reference]);
+    public Task<string> ReadAsync(string reference, CancellationToken token = default)
+    {
+        Reads++;
+
+        return Disabled.Contains(reference) ? throw new InvalidOperationException("disabled") : Task.FromResult(Stored[reference]);
+    }
 
     public Task DisableAsync(string reference, CancellationToken token = default)
     {

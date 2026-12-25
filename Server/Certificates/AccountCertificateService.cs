@@ -43,7 +43,7 @@ public sealed record CertificateWithKey(byte[] Pkcs12, string Password);
 /// that is not theirs is, to them, not there.
 /// </summary>
 public sealed class AccountCertificateService(
-    AccountCertificateStore store, SigyllClient sigyll, PrivateKeyVaults vaults, ISubjectAltNameBuilder names,
+    AccountCertificateStore store, SigyllClient sigyll, PrivateKeyVaults vaults, ISubjectAltNameBuilder names, CertificateExporter exporter,
     IOptions<AccountCertificateOptions> options, ILogger<AccountCertificateService> logger, TimeProvider? clock = null)
 {
     /// <summary>The kind of key these are, to the key vault: a vault of their own, apart from UdapEd's client keys.</summary>
@@ -250,36 +250,61 @@ public sealed class AccountCertificateService(
             throw new AccountCertificateException("This certificate was revoked and cannot be used.");
         }
 
-        string keyPem;
+        // The password guards the bytes only between here and the session, within one request.
+        var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 
+        return new CertificateWithKey(
+            exporter.Pkcs12(stored.CertificatePem, stored.ChainPem, await KeyAsync(stored, token), password), password);
+    }
+
+    /// <summary>
+    /// The person's certificate with its private key and issuers as a PKCS #12 file under a password they chose,
+    /// to keep or to load into another tool. Null when they have no such certificate. Only a certificate that is
+    /// issued and not expired is given: a revoked one's key is disabled, and an expired one signs nothing a
+    /// server accepts. The key is read from the vault for this one call and the password is not kept.
+    /// </summary>
+    public async Task<ExportedFile?> DownloadAsync(CertificateOwner owner, Guid id, string? password, CancellationToken token = default)
+    {
+        if (await store.GetAsync(owner.Issuer, owner.Subject, id, token) is not { } stored)
+        {
+            return null;
+        }
+
+        if (stored.State == MyCertificate.Revoked)
+        {
+            throw new AccountCertificateException("This certificate was revoked. Its private key is disabled, so it cannot be downloaded.");
+        }
+
+        if (stored.NotAfter <= _clock.GetUtcNow())
+        {
+            throw new AccountCertificateException("This certificate has expired and cannot be downloaded. Ask for a new one.");
+        }
+
+        if (password is not { Length: >= MyCertificateDownload.MinPasswordLength and <= MyCertificateDownload.MaxPasswordLength })
+        {
+            throw new AccountCertificateException(
+                $"Choose a password of {MyCertificateDownload.MinPasswordLength} to {MyCertificateDownload.MaxPasswordLength} characters for the file.", invalid: true);
+        }
+
+        var file = CertificateExporter.Pkcs12File(
+            stored.Label, exporter.Pkcs12(stored.CertificatePem, stored.ChainPem, await KeyAsync(stored, token), password));
+        logger.LogInformation("Certificate {Serial} was downloaded with its key by its owner", stored.SerialNumber);
+
+        return file;
+    }
+
+    /// <summary>The certificate's private key, read from the vault now. Nothing holds on to it after the caller is done.</summary>
+    private async Task<string> KeyAsync(StoredAccountCertificate stored, CancellationToken token)
+    {
         try
         {
-            keyPem = await vaults.For(VaultPurpose).ReadAsync(stored.VaultReference, token);
+            return await vaults.For(VaultPurpose).ReadAsync(stored.VaultReference, token);
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException)
         {
             // The message names what the vault answered, never the key.
             logger.LogWarning("The key of certificate {Serial} could not be read from the key vault: {Reason}", stored.SerialNumber, ex.Message);
             throw new AccountCertificateException("The certificate's private key could not be read from the key vault.");
-        }
-
-        using var certificate = X509Certificate2.CreateFromPem(stored.CertificatePem, keyPem);
-        var bundle = new X509Certificate2Collection(certificate);
-        bundle.ImportFromPem(stored.ChainPem);
-
-        try
-        {
-            // The password guards the bytes only between here and the session, within one request.
-            var password = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
-
-            return new CertificateWithKey(bundle.Export(X509ContentType.Pkcs12, password)!, password);
-        }
-        finally
-        {
-            foreach (var issuer in bundle.Skip(1))
-            {
-                issuer.Dispose();
-            }
         }
     }
 

@@ -1,9 +1,11 @@
 @inject IMyCertificateService MyCertificates
 @inject ISnackbar Snackbar
 @inject IClipboardService Clipboard
+@inject IFileSaveService FileSaveService
 
 @* The signed-in person's own client certificates: ask for one, use one in this browser session, revoke one.
-   The server orders them from the certificate service and keeps their private keys; no key ever comes here.
+   The server orders them from the certificate service and keeps their private keys; a key comes here only
+   inside a password-protected file the person asked to download.
    Where the server keeps no certificates for people (the desktop app, a server without a database) this
    shows nothing at all. *@
 @if (_offer is { Available: true } offer)
@@ -15,7 +17,7 @@
                 <MudText Typo="Typo.h6">My certificates</MudText>
             </div>
             <MudText Typo="Typo.body2" Class="mb-3">
-                Client certificates of your own, issued for your account. The private key stays on this UdapEd's server and cannot be downloaded: use the certificate here, or copy its PEM to register it elsewhere.
+                Client certificates of your own, issued for your account. The private key is kept on this UdapEd's server: use the certificate here, or download it with its key, under a password you choose, to use it in another tool.
             </MudText>
 
             @if (_certificates.Count == 0)
@@ -56,6 +58,11 @@
                                                OnClick="@(() => Use(certificate))" data-testid="@($"my-certificate-use-{certificate.Id:N}")">Use</MudButton>
                                     <MudButton Size="Size.Small" Variant="Variant.Outlined"
                                                OnClick="@(() => CopyPem(certificate))" data-testid="@($"my-certificate-copy-{certificate.Id:N}")">Copy PEM</MudButton>
+                                    <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                                               OnClick="@(() => SavePem(certificate))" data-testid="@($"my-certificate-save-pem-{certificate.Id:N}")">Save .cer</MudButton>
+                                    <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download"
+                                               Disabled="@(_busy || !certificate.Downloadable)" aria-expanded="@(_downloading == certificate.Id ? "true" : "false")"
+                                               OnClick="@(() => ToggleDownload(certificate))" data-testid="@($"my-certificate-download-{certificate.Id:N}")">Download</MudButton>
                                     <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_busy || certificate.State == MyCertificate.Revoked)"
                                                OnClick="@(() => Revoke(certificate))" data-testid="@($"my-certificate-revoke-{certificate.Id:N}")">Revoke</MudButton>
                                     <MudButton Size="Size.Small" Variant="Variant.Text"
@@ -64,6 +71,38 @@
                                                data-testid="@($"my-certificate-details-{certificate.Id:N}")">Details</MudButton>
                                 </div>
                             </div>
+
+                            @if (!certificate.Downloadable)
+                            {
+                                <MudText Typo="Typo.caption" Class="d-block mt-2" data-testid="@($"my-certificate-download-unavailable-{certificate.Id:N}")">
+                                    @(certificate.State == MyCertificate.Revoked
+                                        ? "It cannot be downloaded with its key: the key was disabled when the certificate was revoked."
+                                        : "It cannot be downloaded with its key: the certificate has expired.")
+                                </MudText>
+                            }
+                            else if (_downloading == certificate.Id)
+                            {
+                                @* The password is asked for here, each time, and goes to the server with the one request
+                                   that makes the file. Nothing remembers it. *@
+                                <div class="mt-3" data-testid="@($"my-certificate-download-form-{certificate.Id:N}")">
+                                    <MudText Typo="Typo.body2" Class="mb-2">
+                                        The file (PKCS #12, <code>.p12</code>) holds the certificate, its issuers and its private key. Choose a password for it; you will need it to open the file. Keep both safe: whoever has them can act as this client.
+                                    </MudText>
+                                    <div class="d-flex align-start flex-wrap gap-3">
+                                        <div style="flex: 1 1 260px; max-width: 420px; min-width: 0;">
+                                            <MudTextField T="string" @bind-Value="_downloadPassword" Label="Password for the file" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                          InputType="InputType.Password" Immediate="true" MaxLength="@MyCertificateDownload.MaxPasswordLength" Disabled="_busy"
+                                                          HelperText="@($"At least {MyCertificateDownload.MinPasswordLength} characters. UdapEd does not keep it.")"
+                                                          autocomplete="new-password" OnKeyDown="@(key => DownloadOnEnter(key, certificate))"
+                                                          data-testid="my-certificate-download-password" />
+                                        </div>
+                                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-1" Disabled="@(_busy || !PasswordWillDo)"
+                                                   OnClick="@(() => Download(certificate))" data-testid="my-certificate-download-confirm">Download</MudButton>
+                                        <MudButton Variant="Variant.Text" Class="mt-1" Disabled="_busy"
+                                                   OnClick="@(() => ToggleDownload(certificate))" data-testid="my-certificate-download-cancel">Cancel</MudButton>
+                                    </div>
+                                </div>
+                            }
 
                             @if (_open.Contains(certificate.Id))
                             {
@@ -174,6 +213,13 @@
     // How the last order made in this visit to the page went. The server does not keep this, so it is gone on a reload.
     private (Guid Id, CertificateMechanics Mechanics)? _issued;
     private CertificateMechanics? _refused;
+
+    // The certificate whose download form is open, and the password typed into it. The password is cleared as
+    // soon as the form closes or the file has been made.
+    private Guid? _downloading;
+    private string _downloadPassword = string.Empty;
+
+    private bool PasswordWillDo => _downloadPassword.Length >= MyCertificateDownload.MinPasswordLength;
 
     // Which certificates have their details open, and the details already fetched.
     private readonly HashSet<Guid> _open = [];
@@ -301,6 +347,40 @@
         await Clipboard.CopyToClipboard(certificate.CertificatePem);
         Snackbar.Add("The certificate was copied. It holds no private key.", Severity.Info);
     }
+
+    /// <summary>The certificate alone, as the PEM file other tools take. It holds no key, so nothing is asked.</summary>
+    private Task SavePem(MyCertificate certificate) =>
+        FileSaveService.SaveAsync(FileName(certificate.Label) + ".cer", System.Text.Encoding.ASCII.GetBytes(certificate.CertificatePem), "application/x-pem-file");
+
+    /// <summary>Letters and digits of the name the person gave, hyphens for the rest: a file name any system takes.</summary>
+    private static string FileName(string label)
+    {
+        var name = string.Join('-', label.Split(label.Where(letter => !char.IsAsciiLetterOrDigit(letter)).Distinct().ToArray(), StringSplitOptions.RemoveEmptyEntries));
+
+        return name.Length == 0 ? "certificate" : name;
+    }
+
+    /// <summary>Opens the download form for one certificate, or closes it. Only one is open at a time.</summary>
+    private void ToggleDownload(MyCertificate certificate)
+    {
+        _downloading = _downloading == certificate.Id ? null : certificate.Id;
+        _downloadPassword = string.Empty;
+    }
+
+    private Task DownloadOnEnter(KeyboardEventArgs key, MyCertificate certificate) =>
+        key.Key == "Enter" && PasswordWillDo && !_busy ? Download(certificate) : Task.CompletedTask;
+
+    private Task Download(MyCertificate certificate) => Do(async () =>
+    {
+        var password = _downloadPassword;
+        _downloadPassword = string.Empty;
+
+        var file = await MyCertificates.DownloadAsync(certificate.Id, password);
+        await FileSaveService.SaveAsync(file.FileName, file.Content, file.ContentType);
+        _downloading = null;
+
+        return $"\"{certificate.Label}\" was downloaded with its private key. The file opens with the password you chose.";
+    });
 
     /// <summary>Runs one change, says how it went, and shows the list as the server has it afterwards.</summary>
     private async Task Do(Func<Task<string>> change)

@@ -34,7 +34,7 @@ namespace UdapEd.Server.Tests;
 /// </summary>
 [Collection(DatabaseCollection.Name)]
 [Trait("Category", "Database")]
-public class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLifetime
+public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLifetime
 {
     private const string Mine = "api/my-certificates";
     private const string Domain = "udap://test-community";
