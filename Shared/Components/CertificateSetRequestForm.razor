@@ -1,0 +1,220 @@
+@* Asking for a whole set of certificates: pick the kind, see every certificate it will hold, give the names of
+   the ones meant to work, and name the set. The names are checked here with the rules the server uses, so a
+   name that will not do is said before anything is asked for. *@
+<div data-testid="certificate-set-form">
+    <div class="d-flex align-start flex-wrap gap-4 mb-2">
+        <div style="width: 420px; max-width: 100%;">
+            <MudSelect T="CertificateSetKind" Value="_kind" ValueChanged="Choose" Label="Kind of set" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       ToStringFunc="@(kind => kind == null ? string.Empty : $"{kind.Recipe} in {kind.TrustDomain}")"
+                       Disabled="Busy" data-testid="certificate-set-kind">
+                @for (var index = 0; index < Offer.Kinds.Count; index++)
+                {
+                    var kind = Offer.Kinds[index];
+                    <MudSelectItem T="CertificateSetKind" Value="kind" data-testid="@($"certificate-set-kind-{index}")">
+                        @kind.Recipe in <code>@kind.TrustDomain</code>
+                    </MudSelectItem>
+                }
+            </MudSelect>
+        </div>
+    </div>
+
+    @if (_kind is { } chosen)
+    {
+        @if (!string.IsNullOrWhiteSpace(chosen.Description))
+        {
+            <MudText Typo="Typo.body2" Class="mb-2" data-testid="certificate-set-description">@chosen.Description</MudText>
+        }
+
+        <MudText Typo="Typo.subtitle2" Class="mb-1">Subject alternative names</MudText>
+        <MudText Typo="Typo.body2" Class="mb-2" data-testid="certificate-set-names-help">
+            The certificates meant to work carry exactly these names; the ones made to fail get names made from them.
+            @(chosen.MinNames == chosen.MaxNames ? $"Give {chosen.MinNames}." : $"Give {chosen.MinNames} to {chosen.MaxNames}.")
+            @if (chosen.RequiredNameTypes.Count > 0)
+            {
+                <span> At least one must be a @string.Join(" and one a ", chosen.RequiredNameTypes.Select(TypeName)).</span>
+            }
+            @if (chosen.UriPrefixes.Count > 0)
+            {
+                <span data-testid="certificate-set-prefixes">
+                    A URI must start with
+                    @for (var index = 0; index < chosen.UriPrefixes.Count; index++)
+                    {
+                        @(index > 0 ? " or " : " ")<code>@chosen.UriPrefixes[index]</code>
+                    }.
+                </span>
+            }
+        </MudText>
+
+        @for (var index = 0; index < _names.Count; index++)
+        {
+            var row = _names[index];
+            var position = index;
+            var wrong = row.Value.Length == 0 ? null : CertificateSetNames.Problem(chosen, row.Name);
+
+            <div class="d-flex align-start flex-wrap gap-2 mb-1" data-testid="@($"certificate-set-name-{position}")">
+                <div style="width: 150px; max-width: 100%;">
+                    <MudSelect T="string" @bind-Value="row.Type" Label="Kind" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="Busy"
+                               ToStringFunc="@(type => TypeName(type ?? string.Empty))" data-testid="@($"certificate-set-name-type-{position}")">
+                        @foreach (var type in chosen.NameTypes)
+                        {
+                            <MudSelectItem T="string" Value="type" data-testid="@($"certificate-set-name-type-{position}-{type}")">@TypeName(type)</MudSelectItem>
+                        }
+                    </MudSelect>
+                </div>
+                <div style="flex: 1 1 280px; max-width: 640px; min-width: 0;">
+                    <MudTextField T="string" @bind-Value="row.Value" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Disabled="Busy"
+                                  Placeholder="@Example(chosen, row.Type)" Error="@(wrong != null)" ErrorText="@wrong"
+                                  data-testid="@($"certificate-set-name-value-{position}")" />
+                </div>
+                <MudIconButton Icon="@Icons.Material.Outlined.Delete" Size="Size.Small" Class="mt-2" aria-label="Remove this name"
+                               Disabled="@(Busy || _names.Count <= Math.Max(1, chosen.MinNames))" OnClick="@(() => _names.RemoveAt(position))"
+                               data-testid="@($"certificate-set-name-remove-{position}")" />
+            </div>
+        }
+
+        <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Add" Class="mb-3"
+                   Disabled="@(Busy || _names.Count >= chosen.MaxNames)" OnClick="@(() => _names.Add(new Row(chosen.NameTypes.FirstOrDefault() ?? CertificateSetNames.Uri)))"
+                   data-testid="certificate-set-name-add">Add a name</MudButton>
+
+        <MudText Typo="Typo.subtitle2" Class="mb-1">What the set will hold</MudText>
+        <div class="mb-3" data-testid="certificate-set-entries">
+            @foreach (var entry in chosen.Entries)
+            {
+                var carried = Given.Where(name => entry.NameTypes.Count == 0 || entry.NameTypes.Contains(name.Type)).ToList();
+
+                <MudPaper Outlined="true" Class="pa-2 mb-1" data-testid="@($"certificate-set-entry-{entry.Label}")" data-expected-to-work="@(entry.ExpectedToWork ? "true" : "false")">
+                    <div class="d-flex align-center flex-wrap gap-2">
+                        <MudText Typo="Typo.body2"><b>@entry.Label</b></MudText>
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ma-0" Color="@(entry.ExpectedToWork ? Color.Success : Color.Warning)">
+                            @(entry.ExpectedToWork ? "Should work" : "Made to fail")
+                        </MudChip>
+                        <MudText Typo="Typo.caption">@entry.KeyAlgorithm key, @entry.ValidityDays days</MudText>
+                    </div>
+                    <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">
+                        @entry.Description
+                        @if (!entry.ExpectedToWork && !string.IsNullOrWhiteSpace(entry.FaultDescription))
+                        {
+                            @(" ")<span data-testid="@($"certificate-set-entry-fault-{entry.Label}")">@entry.FaultDescription</span>
+                        }
+                    </MudText>
+                    @if (carried.Count > 0)
+                    {
+                        <MudText Typo="Typo.caption" Class="d-block" Style="overflow-wrap: anywhere;" data-testid="@($"certificate-set-entry-names-{entry.Label}")">
+                            @(entry.NamePatterns == null ? "Its names, as you give them:" : "Its names (a preview; the certificate service makes the real ones):")
+                            @foreach (var name in carried)
+                            {
+                                @(" ")<code>@CertificateSetNames.Preview(entry.NamePatterns, name)</code>
+                            }
+                        </MudText>
+                    }
+                </MudPaper>
+            }
+        </div>
+
+        <div class="d-flex align-start flex-wrap gap-4">
+            <div style="flex: 1 1 260px; max-width: 480px; min-width: 0;">
+                <MudTextField T="string" @bind-Value="_name" Label="Name for the set" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                              MaxLength="@CertificateSetRequest.MaxNameLength" HelperText="For example: Connectathon" Disabled="Busy"
+                              data-testid="certificate-set-name" />
+            </div>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-1" OnClick="Ask"
+                       Disabled="@(Busy || Problem != null || string.IsNullOrWhiteSpace(_name))" data-testid="certificate-set-ask">
+                Ask for the set
+            </MudButton>
+        </div>
+
+        @if (Given.Count > 0 && Problem is { } problem)
+        {
+            <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block mt-1" data-testid="certificate-set-problem">@problem</MudText>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CertificateSetOffer Offer { get; set; } = new();
+
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>Raised with a request whose names passed the rules the server checks too.</summary>
+    [Parameter] public EventCallback<CertificateSetRequest> OnAsk { get; set; }
+
+    private sealed class Row(string type)
+    {
+        public string Type { get; set; } = type;
+
+        public string Value { get; set; } = string.Empty;
+
+        public CertificateName Name => new(Type, Value.Trim());
+    }
+
+    private CertificateSetKind? _kind;
+    private readonly List<Row> _names = [];
+    private string _name = string.Empty;
+
+    /// <summary>The names typed so far; a row left empty is not one yet.</summary>
+    private List<CertificateName> Given => [.. _names.Where(row => row.Value.Trim().Length > 0).Select(row => row.Name)];
+
+    /// <summary>What keeps the request from being sent; null when it can be.</summary>
+    private string? Problem => _kind == null ? "Choose a kind of set." : CertificateSetNames.Problem(_kind, Given);
+
+    protected override void OnParametersSet()
+    {
+        if (_kind == null || !Offer.Kinds.Contains(_kind))
+        {
+            Choose(Offer.Kinds.FirstOrDefault());
+        }
+    }
+
+    /// <summary>Empties the form after a set was made.</summary>
+    public void Clear()
+    {
+        _name = string.Empty;
+        Choose(_kind);
+        StateHasChanged();
+    }
+
+    private void Choose(CertificateSetKind? kind)
+    {
+        _kind = kind;
+        _names.Clear();
+
+        if (kind == null)
+        {
+            return;
+        }
+
+        // One row for each kind of name the set must have, and at least as many rows as it needs names.
+        foreach (var type in kind.RequiredNameTypes)
+        {
+            _names.Add(new Row(type));
+        }
+
+        while (_names.Count < Math.Max(1, kind.MinNames))
+        {
+            _names.Add(new Row(kind.NameTypes.FirstOrDefault() ?? CertificateSetNames.Uri));
+        }
+    }
+
+    private Task Ask() => _kind == null || Problem != null
+        ? Task.CompletedTask
+        : OnAsk.InvokeAsync(new CertificateSetRequest
+        {
+            TrustDomain = _kind.TrustDomain, Recipe = _kind.Recipe, Name = _name.Trim(), SubjectAltNames = Given
+        });
+
+    private static string TypeName(string type) => type switch
+    {
+        CertificateSetNames.Uri => "URI",
+        CertificateSetNames.Dns => "DNS name",
+        CertificateSetNames.Email => "Email address",
+        _ => type
+    };
+
+    private static string Example(CertificateSetKind kind, string type) => type switch
+    {
+        CertificateSetNames.Uri => (kind.UriPrefixes.FirstOrDefault() ?? "https://client.example/") + "my-app",
+        CertificateSetNames.Dns => "client.example",
+        CertificateSetNames.Email => "me@client.example",
+        _ => string.Empty
+    };
+}
