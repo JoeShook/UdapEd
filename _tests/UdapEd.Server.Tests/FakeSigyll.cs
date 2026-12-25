@@ -121,6 +121,9 @@ public sealed partial class FakeSigyll : HttpMessageHandler
 
     public string? LastQuery { get; private set; }
 
+    /// <summary>How long the client said it would wait for the last call to each path of the API.</summary>
+    public Dictionary<string, TimeSpan?> TimeAllowed { get; } = [];
+
     /// <summary>Every token given so far stops working, as when Sigyll's own keys change.</summary>
     public void ForgetTokens() => _tokens.Clear();
 
@@ -361,6 +364,7 @@ public sealed partial class FakeSigyll : HttpMessageHandler
         }
 
         var path = request.RequestUri.AbsolutePath["/api/v1/".Length..];
+        TimeAllowed[path] = request.Options.TryGetValue(UdapEd.Server.Sigyll.SigyllClient.TimeoutOption, out var allowed) ? allowed : null;
         LastQuery = request.RequestUri.Query;
 
         if (path == "profiles" && request.Method == HttpMethod.Get)

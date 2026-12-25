@@ -21,6 +21,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using UdapEd.Server.Certificates;
+using UdapEd.Server.Sigyll;
 using UdapEd.Shared.Model;
 
 namespace UdapEd.Server.Tests;
@@ -207,6 +208,38 @@ public partial class AccountCertificateTests
         var again = (await ListSets(person)).ShouldHaveSingleItem();
         again.Id.ShouldBe(set.Id);
         again.Certificates.Select(certificate => certificate.Label).ShouldBe(["valid", "expired", "revoked", "wrong-name"]);
+    }
+
+    [Theory]
+    [InlineData(null, 120)]
+    [InlineData("300", 300)]
+    public async Task MakingASetIsGivenLongerThanAnyOtherCallAndOnlyThatCallIs(string? setting, int seconds)
+    {
+        _sigyll.GrantRecipe(Domain, Recipe);
+        var server = await ConnectedServer();
+
+        if (setting != null)
+        {
+            server = server.WithWebHostBuilder(builder => builder.UseSetting("SigyllApi:RecipeRunTimeoutSeconds", setting));
+            _factories.Add(server);
+        }
+
+        using var person = server.SignedIn(Person());
+        var set = await MakeSet(person);
+        (await person.PostAsync($"{Mine}/{Entry(set, "valid").Id}/revoke", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        await Order(person);
+
+        // Sigyll makes several keys and certificates before it answers a run; giving up on it at the usual thirty
+        // seconds would leave certificates nobody knows of.
+        _sigyll.TimeAllowed["recipes/run"].ShouldBe(TimeSpan.FromSeconds(seconds));
+        SigyllClient.CallTimeout.ShouldBe(TimeSpan.FromSeconds(30));
+        _sigyll.TimeAllowed.Where(call => call.Key != "recipes/run").ShouldNotBeEmpty();
+        _sigyll.TimeAllowed.Where(call => call.Key != "recipes/run").ShouldAllBe(call => call.Value == SigyllClient.CallTimeout);
+        _sigyll.TimeAllowed.Keys.ShouldContain("recipes");
+        _sigyll.TimeAllowed.Keys.ShouldContain("certificates");
+
+        // The client itself sets no limit that would cut the longer call short.
+        server.Services.GetRequiredService<IHttpClientFactory>().CreateClient(SigyllClient.HttpClientName).Timeout.ShouldBe(Timeout.InfiniteTimeSpan);
     }
 
     [Fact]

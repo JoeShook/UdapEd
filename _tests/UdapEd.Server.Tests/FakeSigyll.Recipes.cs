@@ -24,10 +24,10 @@ public sealed record FakeRecipeEntry(string Label, string? Fault = null, int Val
 
     public string Description => Fault switch
     {
-        null => "A certificate a server should accept.",
-        Expired => "A certificate that had already expired when it was made.",
-        Revoked => "A certificate that was revoked straight after it was made.",
-        _ => "A certificate that is good in every way but its names."
+        null => "For a client a server should accept.",
+        Expired => "For showing a server refusing a client whose certificate has run out.",
+        Revoked => "For showing a server that checks revocation refusing a client.",
+        _ => "For showing a server refusing a client that signs under another name than it registered."
     };
 
     public string? FaultDescription => Fault switch

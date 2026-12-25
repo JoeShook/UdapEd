@@ -26,7 +26,7 @@ public sealed partial class SigyllClient : ISigyllRecipes
     {
         var headers = idempotencyKey == null ? null : new Dictionary<string, string> { ["Idempotency-Key"] = idempotencyKey };
 
-        return (await SendAsync(HttpMethod.Post, "api/v1/recipes/run", request, headers, "application/zip", ReadRun, token)).Body;
+        return (await SendAsync(HttpMethod.Post, "api/v1/recipes/run", request, headers, "application/zip", ReadRun, RecipeRunTimeout, token)).Body;
     }
 
     /// <summary>

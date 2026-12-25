@@ -90,22 +90,29 @@
                         </MudChip>
                         <MudText Typo="Typo.caption">@entry.KeyAlgorithm key, @entry.ValidityDays days</MudText>
                     </div>
-                    <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">
-                        @entry.Description
-                        @if (!entry.ExpectedToWork && !string.IsNullOrWhiteSpace(entry.FaultDescription))
-                        {
-                            @(" ")<span data-testid="@($"certificate-set-entry-fault-{entry.Label}")">@entry.FaultDescription</span>
-                        }
-                    </MudText>
+                    @if (!string.IsNullOrWhiteSpace(entry.Description))
+                    {
+                        <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">@entry.Description</MudText>
+                    }
+                    @if (!entry.ExpectedToWork && !string.IsNullOrWhiteSpace(entry.FaultDescription))
+                    {
+                        @* The certificate service's own sentence for what is wrong with it, on a line of its own. *@
+                        <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;" data-testid="@($"certificate-set-entry-fault-{entry.Label}")">
+                            What is wrong with it: @entry.FaultDescription
+                        </MudText>
+                    }
                     @if (carried.Count > 0)
                     {
-                        <MudText Typo="Typo.caption" Class="d-block" Style="overflow-wrap: anywhere;" data-testid="@($"certificate-set-entry-names-{entry.Label}")">
-                            @(entry.NamePatterns == null ? "Its names, as you give them:" : "Its names (a preview; the certificate service makes the real ones):")
+                        @* One name on each line, as a certificate's names are listed everywhere else. *@
+                        <div class="mt-1" data-testid="@($"certificate-set-entry-names-{entry.Label}")">
+                            <MudText Typo="Typo.caption" Class="d-block">
+                                @(entry.NamePatterns == null ? "Its names, as you give them:" : "Its names (a preview; the certificate service makes the real ones):")
+                            </MudText>
                             @foreach (var name in carried)
                             {
-                                @(" ")<code>@CertificateSetNames.Preview(entry.NamePatterns, name)</code>
+                                <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;"><code>@CertificateSetNames.Preview(entry.NamePatterns, name)</code></MudText>
                             }
-                        </MudText>
+                        </div>
                     }
                 </MudPaper>
             }

@@ -37,6 +37,18 @@ public sealed partial class SigyllClient : IDisposable
     /// <summary>The name of the <see cref="HttpClient"/> this class asks the factory for.</summary>
     public const string HttpClientName = "Sigyll";
 
+    /// <summary>How long a call to Sigyll may take before UdapEd gives up on it, unless the call says otherwise.</summary>
+    public static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// The time limit a request carries, where anything that handles the request can read it. A request without
+    /// one is given <see cref="CallTimeout"/>.
+    /// </summary>
+    public static readonly HttpRequestOptionsKey<TimeSpan> TimeoutOption = new("UdapEd.Sigyll.Timeout");
+
+    /// <summary>How long running a recipe may take (<see cref="SigyllConnectionOptions.RecipeRunTimeoutSeconds"/>).</summary>
+    public TimeSpan RecipeRunTimeout { get; init; } = TimeSpan.FromSeconds(120);
+
     /// <summary>The <see cref="SigyllException.Error"/> of a successful answer whose content could not be read.</summary>
     public const string UnreadableAnswer = "unreadable-answer";
 
@@ -241,7 +253,7 @@ public sealed partial class SigyllClient : IDisposable
     /// </summary>
     private Task<(T Body, Dictionary<string, string> Headers)> SendAsync<T>(
         HttpMethod method, string path, object? body, Dictionary<string, string>? headers, CancellationToken cancel) =>
-        SendAsync(method, path, body, headers, "application/json", ReadJson<T>, cancel);
+        SendAsync(method, path, body, headers, "application/json", ReadJson<T>, CallTimeout, cancel);
 
     private static async Task<T> ReadJson<T>(HttpResponseMessage response, CancellationToken cancel) =>
         await response.Content.ReadFromJsonAsync<T>(Json, cancel) ?? throw new JsonException("The answer was empty.");
@@ -250,7 +262,7 @@ public sealed partial class SigyllClient : IDisposable
     /// <param name="read">Reads that answer. An answer it cannot read is told to the caller as one sentence.</param>
     private async Task<(T Body, Dictionary<string, string> Headers)> SendAsync<T>(
         HttpMethod method, string path, object? body, Dictionary<string, string>? headers, string accept,
-        Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken cancel)
+        Func<HttpResponseMessage, CancellationToken, Task<T>> read, TimeSpan timeout, CancellationToken cancel)
     {
         await LoadAsync(cancel);
 
@@ -263,6 +275,7 @@ public sealed partial class SigyllClient : IDisposable
             request.Headers.Authorization = new AuthenticationHeaderValue("DPoP", token);
             request.Headers.Add("DPoP", Proof(method.Method, address, token));
             request.Headers.Accept.ParseAdd(accept);
+            request.Options.Set(TimeoutOption, timeout);
 
             if (accept != "application/json")
             {
@@ -409,7 +422,11 @@ public sealed partial class SigyllClient : IDisposable
 
         try
         {
-            var response = await _http.CreateClient(HttpClientName).SendAsync(request, cancel);
+            // The limit is this call's own, so a long call does not make every call slow to give up.
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            limit.CancelAfter(request.Options.TryGetValue(TimeoutOption, out var timeout) ? timeout : CallTimeout);
+
+            var response = await _http.CreateClient(HttpClientName).SendAsync(request, limit.Token);
 
             if (shown != null)
             {
