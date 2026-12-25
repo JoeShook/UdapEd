@@ -21,10 +21,17 @@
             <div class="udaped-mechanics-step" data-testid="certificate-mechanics-key">
                 <div class="d-flex align-center flex-wrap gap-2 mb-1">
                     <span class="udaped-flow-badge">@(++number)</span>
-                    <MudText Typo="Typo.subtitle2">UdapEd makes a key pair</MudText>
+                    <MudText Typo="Typo.subtitle2">@(ForSet ? "Sigyll makes the key pairs" : "UdapEd makes a key pair")</MudText>
                 </div>
                 <MudText Typo="Typo.body2" Class="mb-2">
-                    A certificate ties a name to a public key. Whoever holds the matching private key can sign as that name, so the pair is made here and the private key stays here.
+                    @if (ForSet)
+                    {
+                        <span>A certificate ties a name to a public key, and whoever holds the matching private key can sign as that name. For a set Sigyll makes the pairs: one certificate must have expired before it exists and another be revoked at once, which only the service that issues them can arrange.</span>
+                    }
+                    else
+                    {
+                        <span>A certificate ties a name to a public key. Whoever holds the matching private key can sign as that name, so the pair is made here and the private key stays here.</span>
+                    }
                 </MudText>
                 <MechanicsFields Fields="Mechanics.Key" />
             </div>
@@ -64,6 +71,16 @@
             <SigyllExchangeView Exchange="exchange" Number="@(++number)" Title="@title" Why="@why" />
         }
 
+        @if (ForSet)
+        {
+            <MudText Typo="Typo.body2" Class="udaped-mechanics-step" data-testid="certificate-mechanics-set-kept">
+                @(Kept
+                    ? "UdapEd opened each file with the password it had sent, put each private key in its key vault and recorded the certificates you see in the set. The files and the password were then let go."
+                    : "The request stopped at the last step above, and UdapEd kept nothing of it.")
+            </MudText>
+        }
+        else
+        {
         <div class="udaped-mechanics-step" data-testid="certificate-mechanics-certificate">
             <div class="d-flex align-center flex-wrap gap-2 mb-1">
                 <span class="udaped-flow-badge">@(++number)</span>
@@ -91,6 +108,7 @@
                 </MudText>
             }
         </div>
+        }
     </MudExpansionPanel>
 </MudExpansionPanels>
 
@@ -98,6 +116,12 @@
     [Parameter, EditorRequired] public CertificateMechanics Mechanics { get; set; } = new();
 
     [Parameter] public string Title { get; set; } = "How this certificate was issued";
+
+    /// <summary>True for a whole set of certificates, where Sigyll makes the keys and answers with files.</summary>
+    [Parameter] public bool ForSet { get; set; }
+
+    /// <summary>For a set: whether what came back was kept.</summary>
+    [Parameter] public bool Kept { get; set; }
 
     private static (string Title, string Why) About(SigyllExchange exchange)
     {
@@ -113,6 +137,18 @@
         {
             return ("UdapEd checks what it may ask for",
                 "The kinds of certificate Sigyll's staff granted this UdapEd, read again now because they may have changed since the page was loaded. The order is only sent for a kind that is on this list.");
+        }
+
+        if (exchange.Method == "GET" && path.EndsWith("/recipes", StringComparison.Ordinal))
+        {
+            return ("UdapEd checks which sets it may ask for",
+                "Sigyll calls a kind of set a recipe: a list of certificates to make together, some of them wrong on purpose. The recipes granted to this UdapEd are read again now, and the names you gave are checked against the recipe before anything is asked for.");
+        }
+
+        if (exchange.Method == "POST" && path.EndsWith("/recipes/run", StringComparison.Ordinal))
+        {
+            return ("UdapEd asks Sigyll to make the set",
+                "The request names the recipe and your subject alternative names, and carries a password UdapEd made for this one request (left out here). Sigyll answers once with a zip: a PKCS #12 file for each certificate, protected with that password, and manifest.json, which says what was made. The files hold private keys and are not shown; the manifest is.");
         }
 
         if (exchange.Method == "POST" && path.EndsWith("/certificates", StringComparison.Ordinal))

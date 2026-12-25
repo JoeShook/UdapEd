@@ -7,9 +7,11 @@
 // */
 #endregion
 
+using System.Text.Json;
 using Npgsql;
 using NpgsqlTypes;
 using UdapEd.Server.Data;
+using UdapEd.Shared.Model;
 
 namespace UdapEd.Server.Certificates;
 
@@ -17,7 +19,19 @@ namespace UdapEd.Server.Certificates;
 public sealed record StoredAccountCertificate(
     Guid Id, string Label, string TrustDomain, string Profile, string SubjectAltName, string SerialNumber, string Thumbprint,
     string KeyAlgorithm, DateTimeOffset NotBefore, DateTimeOffset NotAfter, string CertificatePem, string ChainPem,
-    string VaultReference, string State, DateTimeOffset CreatedAt, DateTimeOffset? RevokedAt);
+    string VaultReference, string State, DateTimeOffset CreatedAt, DateTimeOffset? RevokedAt)
+{
+    /// <summary>Every name the certificate carries; <see cref="SubjectAltName"/> is the first.</summary>
+    public IReadOnlyList<CertificateName> SubjectAltNames { get; init; } = [];
+
+    /// <summary>What places the certificate in a set; null for one asked for on its own.</summary>
+    public SetMembership? Set { get; init; }
+}
+
+/// <summary>A certificate's place in a set: which set, which of the recipe's certificates it is, and what is wrong with it on purpose.</summary>
+/// <param name="SetName">What the person called the set. Read with the certificate; not written with it.</param>
+public sealed record SetMembership(
+    Guid SetId, string EntryLabel, bool ExpectedToWork, string? FaultCode, string? FaultDescription, string? Warning, string? SetName = null);
 
 /// <summary>
 /// The certificates people asked for, keyed like a profile: by who issued the sign-in and the subject it
@@ -26,14 +40,18 @@ public sealed record StoredAccountCertificate(
 public sealed class AccountCertificateStore(UdapEdDataSource database)
 {
     private const string Columns =
-        "id, label, trust_domain, profile, subject_alt_name, serial_number, thumbprint, key_algorithm, not_before, not_after, " +
-        "certificate_pem, chain_pem, vault_reference, state, created_at, revoked_at";
+        "c.id, c.label, c.trust_domain, c.profile, c.subject_alt_name, c.serial_number, c.thumbprint, c.key_algorithm, c.not_before, c.not_after, " +
+        "c.certificate_pem, c.chain_pem, c.vault_reference, c.state, c.created_at, c.revoked_at, c.subject_alt_names, " +
+        "c.set_id, c.entry_label, c.expected_to_work, c.fault_code, c.fault_description, c.warning, " +
+        "(SELECT s.name FROM udaped.account_certificate_set s WHERE s.id = c.set_id)";
+
+    private static readonly JsonSerializerOptions Names = new(JsonSerializerDefaults.Web);
 
     /// <summary>The person's certificates, newest first.</summary>
     public async Task<List<StoredAccountCertificate>> ListAsync(string issuer, string subject, CancellationToken token = default)
     {
         await using var command = database.Source.CreateCommand(
-            $"SELECT {Columns} FROM udaped.account_certificate WHERE issuer = $1 AND subject = $2 ORDER BY created_at DESC, id");
+            $"SELECT {Columns} FROM udaped.account_certificate c WHERE c.issuer = $1 AND c.subject = $2 ORDER BY c.created_at DESC, c.id");
         command.Parameters.AddWithValue(issuer);
         command.Parameters.AddWithValue(subject);
         await using var reader = await command.ExecuteReaderAsync(token);
@@ -51,7 +69,7 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
     public async Task<StoredAccountCertificate?> GetAsync(string issuer, string subject, Guid id, CancellationToken token = default)
     {
         await using var command = database.Source.CreateCommand(
-            $"SELECT {Columns} FROM udaped.account_certificate WHERE issuer = $1 AND subject = $2 AND id = $3");
+            $"SELECT {Columns} FROM udaped.account_certificate c WHERE c.issuer = $1 AND c.subject = $2 AND c.id = $3");
         command.Parameters.AddWithValue(issuer);
         command.Parameters.AddWithValue(subject);
         command.Parameters.AddWithValue(id);
@@ -60,11 +78,14 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
         return await reader.ReadAsync(token) ? Read(reader) : null;
     }
 
-    /// <summary>How many of the person's certificates are issued and still good at <paramref name="now"/>.</summary>
+    /// <summary>
+    /// How many certificates the person asked for one at a time are issued and still good at <paramref name="now"/>.
+    /// The certificates of a set are not counted here; sets have a limit of their own.
+    /// </summary>
     public async Task<int> CountLiveAsync(string issuer, string subject, DateTimeOffset now, CancellationToken token = default)
     {
         await using var command = database.Source.CreateCommand(
-            "SELECT count(*) FROM udaped.account_certificate WHERE issuer = $1 AND subject = $2 AND state = 'issued' AND not_after > $3");
+            "SELECT count(*) FROM udaped.account_certificate WHERE issuer = $1 AND subject = $2 AND set_id IS NULL AND state = 'issued' AND not_after > $3");
         command.Parameters.AddWithValue(issuer);
         command.Parameters.AddWithValue(subject);
         command.Parameters.Add(Time(now));
@@ -74,12 +95,24 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
 
     public async Task InsertAsync(string issuer, string subject, StoredAccountCertificate certificate, CancellationToken token = default)
     {
-        await using var command = database.Source.CreateCommand(
+        await using var batch = database.Source.CreateBatch();
+        batch.BatchCommands.Add(Insert(issuer, subject, certificate));
+        await batch.ExecuteNonQueryAsync(token);
+    }
+
+    /// <summary>
+    /// The statement that records one certificate, for a batch: a certificate asked for on its own is a batch
+    /// of one, and a set is recorded as one batch with all its certificates, so all of it is written or none.
+    /// </summary>
+    internal static NpgsqlBatchCommand Insert(string issuer, string subject, StoredAccountCertificate certificate)
+    {
+        var command = new NpgsqlBatchCommand(
             """
             INSERT INTO udaped.account_certificate
                 (id, issuer, subject, label, trust_domain, profile, subject_alt_name, serial_number, thumbprint, key_algorithm,
-                 not_before, not_after, certificate_pem, chain_pem, vault_reference, created_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+                 not_before, not_after, certificate_pem, chain_pem, vault_reference, created_at, state, revoked_at, subject_alt_names,
+                 set_id, entry_label, expected_to_work, fault_code, fault_description, warning)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
             """);
         command.Parameters.AddWithValue(certificate.Id);
         command.Parameters.AddWithValue(issuer);
@@ -97,8 +130,24 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
         command.Parameters.AddWithValue(certificate.ChainPem);
         command.Parameters.AddWithValue(certificate.VaultReference);
         command.Parameters.Add(Time(certificate.CreatedAt));
-        await command.ExecuteNonQueryAsync(token);
+        command.Parameters.AddWithValue(certificate.State);
+        command.Parameters.Add(Nullable(certificate.RevokedAt?.ToUniversalTime(), NpgsqlDbType.TimestampTz));
+        // A certificate asked for on its own carries the one name it was given.
+        IReadOnlyList<CertificateName> names = certificate.SubjectAltNames.Count > 0
+            ? certificate.SubjectAltNames
+            : [new CertificateName(CertificateSetNames.Uri, certificate.SubjectAltName)];
+        command.Parameters.Add(new NpgsqlParameter { Value = JsonSerializer.Serialize(names, Names), NpgsqlDbType = NpgsqlDbType.Jsonb });
+        command.Parameters.Add(Nullable(certificate.Set?.SetId, NpgsqlDbType.Uuid));
+        command.Parameters.Add(Nullable(certificate.Set?.EntryLabel, NpgsqlDbType.Text));
+        command.Parameters.AddWithValue(certificate.Set?.ExpectedToWork ?? true);
+        command.Parameters.Add(Nullable(certificate.Set?.FaultCode, NpgsqlDbType.Text));
+        command.Parameters.Add(Nullable(certificate.Set?.FaultDescription, NpgsqlDbType.Text));
+        command.Parameters.Add(Nullable(certificate.Set?.Warning, NpgsqlDbType.Text));
+
+        return command;
     }
+
+    internal static NpgsqlParameter Nullable(object? value, NpgsqlDbType type) => new() { Value = value ?? DBNull.Value, NpgsqlDbType = type };
 
     /// <summary>
     /// Marks the person's certificate revoked and returns it as it is afterwards; null when they have none
@@ -108,8 +157,8 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
     {
         await using var command = database.Source.CreateCommand(
             $"""
-             UPDATE udaped.account_certificate SET state = 'revoked', revoked_at = COALESCE(revoked_at, $4)
-             WHERE issuer = $1 AND subject = $2 AND id = $3
+             UPDATE udaped.account_certificate c SET state = 'revoked', revoked_at = COALESCE(c.revoked_at, $4)
+             WHERE c.issuer = $1 AND c.subject = $2 AND c.id = $3
              RETURNING {Columns}
              """);
         command.Parameters.AddWithValue(issuer);
@@ -121,24 +170,49 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
         return await reader.ReadAsync(token) ? Read(reader) : null;
     }
 
-    /// <summary>Removes the person's certificate for good. False when they have none with this id.</summary>
+    /// <summary>
+    /// Removes the person's certificate for good. False when they have none with this id. A set whose last
+    /// certificate this was goes with it: an empty set is nothing to keep.
+    /// </summary>
     public async Task<bool> DeleteAsync(string issuer, string subject, Guid id, CancellationToken token = default)
     {
-        await using var command = database.Source.CreateCommand(
-            "DELETE FROM udaped.account_certificate WHERE issuer = $1 AND subject = $2 AND id = $3");
-        command.Parameters.AddWithValue(issuer);
-        command.Parameters.AddWithValue(subject);
-        command.Parameters.AddWithValue(id);
+        await using var batch = database.Source.CreateBatch();
+        var delete = new NpgsqlBatchCommand("DELETE FROM udaped.account_certificate WHERE issuer = $1 AND subject = $2 AND id = $3");
+        delete.Parameters.AddWithValue(issuer);
+        delete.Parameters.AddWithValue(subject);
+        delete.Parameters.AddWithValue(id);
+        batch.BatchCommands.Add(delete);
 
-        return await command.ExecuteNonQueryAsync(token) > 0;
+        var empty = new NpgsqlBatchCommand(
+            """
+            DELETE FROM udaped.account_certificate_set s
+            WHERE s.issuer = $1 AND s.subject = $2 AND NOT EXISTS (SELECT 1 FROM udaped.account_certificate c WHERE c.set_id = s.id)
+            """);
+        empty.Parameters.AddWithValue(issuer);
+        empty.Parameters.AddWithValue(subject);
+        batch.BatchCommands.Add(empty);
+
+        await batch.ExecuteNonQueryAsync(token);
+
+        return delete.RecordsAffected > 0;
     }
 
-    private static NpgsqlParameter Time(DateTimeOffset value) =>
+    internal static NpgsqlParameter Time(DateTimeOffset value) =>
         new() { Value = value.ToUniversalTime(), NpgsqlDbType = NpgsqlDbType.TimestampTz };
 
     private static StoredAccountCertificate Read(NpgsqlDataReader reader) => new(
         reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5),
         reader.GetString(6), reader.GetString(7), reader.GetFieldValue<DateTimeOffset>(8), reader.GetFieldValue<DateTimeOffset>(9),
         reader.GetString(10), reader.GetString(11), reader.GetString(12), reader.GetString(13),
-        reader.GetFieldValue<DateTimeOffset>(14), reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15));
+        reader.GetFieldValue<DateTimeOffset>(14), reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15))
+    {
+        SubjectAltNames = JsonSerializer.Deserialize<List<CertificateName>>(reader.GetString(16), Names) ?? [],
+        Set = reader.IsDBNull(17)
+            ? null
+            : new SetMembership(
+                reader.GetGuid(17), Text(reader, 18) ?? string.Empty, reader.GetBoolean(19),
+                Text(reader, 20), Text(reader, 21), Text(reader, 22), Text(reader, 23))
+    };
+
+    internal static string? Text(NpgsqlDataReader reader, int column) => reader.IsDBNull(column) ? null : reader.GetString(column);
 }

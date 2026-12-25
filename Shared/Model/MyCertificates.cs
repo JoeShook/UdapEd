@@ -123,12 +123,37 @@ public class MyCertificate
     /// <summary>True when this is the client certificate this browser session signs with now.</summary>
     public bool Active { get; set; }
 
+    /// <summary>Every name the certificate carries. <see cref="SubjectAltName"/> is the first of them.</summary>
+    public List<CertificateName> SubjectAltNames { get; set; } = [];
+
+    /// <summary>The set the certificate is part of, and what the person called that set; null for one asked for on its own.</summary>
+    public Guid? SetId { get; set; }
+
+    public string? SetName { get; set; }
+
+    /// <summary>False for a certificate of a set that was made wrong on purpose.</summary>
+    // Always written: the server leaves out a value that is the type's default, and this one's is not false.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)]
+    public bool ExpectedToWork { get; set; } = true;
+
+    /// <summary>How it is wrong (the certificate service's code) and its sentence about that; null when nothing is.</summary>
+    public string? FaultCode { get; set; }
+
+    public string? FaultDescription { get; set; }
+
+    /// <summary>What the certificate service said went wrong with a certificate it still handed over.</summary>
+    public string? Warning { get; set; }
+
     /// <summary>
-    /// True for a certificate a server should refuse: expired or revoked. It can be used and downloaded like any
-    /// other, to show that refusal, and it is the only kind that can be deleted.
+    /// True for a certificate a server should refuse: expired, revoked, or made wrong on purpose in some other
+    /// way. It can be used and downloaded like any other, to show that refusal.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool Failing => State != Issued;
+    public bool Failing => State != Issued || !ExpectedToWork;
+
+    /// <summary>Only a certificate that is expired or revoked can be deleted: no one trusts it any more.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Deletable => State != Issued;
 
     /// <summary>How it was issued. Only in the answer to the order that asked for it; it is not kept.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

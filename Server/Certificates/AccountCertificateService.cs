@@ -279,7 +279,7 @@ public sealed class AccountCertificateService(
     }
 
     /// <summary>The certificate's private key, read from the vault now. Nothing holds on to it after the caller is done.</summary>
-    private async Task<string> KeyAsync(StoredAccountCertificate stored, CancellationToken token)
+    internal async Task<string> KeyAsync(StoredAccountCertificate stored, CancellationToken token)
     {
         var vault = vaults.For(VaultPurpose);
 
@@ -371,7 +371,7 @@ public sealed class AccountCertificateService(
     /// that will not destroy is asked to disable instead, which is what it has always been allowed to do; a key
     /// that can be neither destroyed nor disabled keeps its record.
     /// </summary>
-    private async Task DestroyKeyAsync(StoredAccountCertificate stored, CancellationToken token)
+    internal async Task DestroyKeyAsync(StoredAccountCertificate stored, CancellationToken token)
     {
         var vault = vaults.For(VaultPurpose);
 
@@ -495,7 +495,7 @@ public sealed class AccountCertificateService(
         }
     }
 
-    private static MyCertificate Shown(StoredAccountCertificate stored, DateTimeOffset now) => new()
+    internal static MyCertificate Shown(StoredAccountCertificate stored, DateTimeOffset now) => new()
     {
         Id = stored.Id,
         Label = stored.Label,
@@ -511,14 +511,21 @@ public sealed class AccountCertificateService(
         State = stored.State == MyCertificate.Revoked ? MyCertificate.Revoked : stored.NotAfter <= now ? MyCertificate.Expired : MyCertificate.Issued,
         CreatedAt = stored.CreatedAt,
         RevokedAt = stored.RevokedAt,
-        CertificatePem = stored.CertificatePem
+        CertificatePem = stored.CertificatePem,
+        SubjectAltNames = [.. stored.SubjectAltNames],
+        SetId = stored.Set?.SetId,
+        SetName = stored.Set?.SetName,
+        ExpectedToWork = stored.Set?.ExpectedToWork ?? true,
+        FaultCode = stored.Set?.FaultCode,
+        FaultDescription = stored.Set?.FaultDescription,
+        Warning = stored.Set?.Warning
     };
 
     /// <summary>
     /// A sentence for the person that says which step failed. What Sigyll said is about the request; it never
     /// holds a token, a signed request or a key.
     /// </summary>
-    private static string Explain(SigyllException failure, string doing)
+    internal static string Explain(SigyllException failure, string doing)
     {
         if (failure.Status == 429)
         {

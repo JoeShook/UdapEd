@@ -89,6 +89,12 @@ public sealed class SigyllException(string step, string description, int? status
 
     /// <summary>How long Sigyll asked UdapEd to wait before asking again.</summary>
     public TimeSpan? RetryAfter { get; } = retryAfter;
+
+    /// <summary>
+    /// The certificates a refusal names: those a run of a recipe made the first time, when the same run is asked
+    /// for again and its files are gone (<c>p12-not-retained</c>). Empty otherwise.
+    /// </summary>
+    public IReadOnlyList<string> SerialNumbers { get; init; } = [];
 }
 
 public static class SigyllConnection
@@ -112,5 +118,6 @@ public static class SigyllConnection
             services.GetRequiredService<ISigyllSigningKey>(),
             services.GetRequiredService<ILogger<SigyllClient>>(),
             services.GetService<TimeProvider>()));
+        builder.Services.AddSingleton<ISigyllRecipes>(services => services.GetRequiredService<SigyllClient>());
     }
 }

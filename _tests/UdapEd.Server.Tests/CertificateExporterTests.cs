@@ -86,7 +86,7 @@ public class CertificateExporterTests
     [InlineData("P-256")]
     [InlineData("P-384")]
     [InlineData("RSA-2048")]
-    public void AFileKeptUnderAnotherPasswordIsWrappedAgainUnderThePersonsOwn(string kind)
+    public void TheKeyOfAFileMadeElsewhereComesOutAsTheVaultKeepsKeysAndGoesBackIntoAFile(string kind)
     {
         var (certificatePem, keyPem, issuer) = Issued(kind);
 
@@ -94,15 +94,28 @@ public class CertificateExporterTests
         {
             // As a certificate service hands one over: made elsewhere, with older protection, under a password of its own.
             using var made = X509Certificate2.CreateFromPem(certificatePem, keyPem);
-            var kept = new X509Certificate2Collection { made, issuer }.Export(X509ContentType.Pkcs12, "kept under this")!;
+            var handedOver = new X509Certificate2Collection { made, issuer }.Export(X509ContentType.Pkcs12, "handed over under this")!;
+            var opened = X509CertificateLoader.LoadPkcs12Collection(
+                handedOver, "handed over under this", X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.Exportable);
 
-            var file = _exporter.Pkcs12(kept, "kept under this", Password);
+            var pem = CertificateKeys.PrivateKeyPem(opened.Single(certificate => certificate.HasPrivateKey));
 
+            pem.ShouldStartWith("-----BEGIN PRIVATE KEY-----");
+            var file = _exporter.Pkcs12(certificatePem, issuer.ExportCertificatePem(), pem, Password);
             Pkcs12Reading.Open(file, Password).ShouldHoldItsKeyAndIssuers(certificatePem, issuer);
-            Pkcs12Reading.ShouldBeProtectedWithAes256AndSha256(file, Password);
-            Should.Throw<CryptographicException>(() => Pkcs12Reading.Open(file, "kept under this"));
-            Should.Throw<CryptographicException>(() => _exporter.Pkcs12(kept, "not what it is kept under", Password));
+            Should.Throw<CryptographicException>(() => CertificateKeys.PrivateKeyPem(issuer));
         }
+    }
+
+    [Fact]
+    public void SeveralFilesGoIntoOneZipInTheOrderGiven()
+    {
+        var file = CertificateExporter.Zip("My set", [("b.p12", [1, 2, 3]), ("a.txt", [4])]);
+
+        file.FileName.ShouldBe("My-set.zip");
+        file.ContentType.ShouldBe("application/zip");
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(file.Content));
+        zip.Entries.Select(entry => (entry.FullName, entry.Length)).ShouldBe([("b.p12", 3L), ("a.txt", 1L)]);
     }
 
     [Theory]

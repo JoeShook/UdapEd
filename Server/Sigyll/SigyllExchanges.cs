@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -33,7 +34,7 @@ internal static class SigyllExchanges
     };
 
     private static readonly string[] AnswerHeaders =
-        ["Content-Type", "Cache-Control", "WWW-Authenticate", "DPoP-Nonce", "Retry-After", "Idempotency-Replayed"];
+        ["Content-Type", "Cache-Control", "WWW-Authenticate", "DPoP-Nonce", "Retry-After", "Idempotency-Replayed", "Recipe-Run-Id", "Recipe-Complete"];
 
     /// <summary>Request headers that say something about the call and hold nothing to keep back.</summary>
     private static readonly string[] PlainRequestHeaders = ["Idempotency-Key"];
@@ -115,6 +116,13 @@ internal static class SigyllExchanges
 
         // Buffered, so that whoever sent the request can still read the answer.
         await response.Content.LoadIntoBufferAsync(cancel);
+
+        if (response.Content.Headers.ContentType?.MediaType == "application/zip")
+        {
+            exchange.ResponseBody = ZipShown(await response.Content.ReadAsByteArrayAsync(cancel));
+            return;
+        }
+
         var text = await response.Content.ReadAsStringAsync(cancel);
 
         if (text.Length == 0)
@@ -147,6 +155,36 @@ internal static class SigyllExchanges
         catch (JsonException)
         {
             exchange.ResponseBody = exchange.Step == SigyllSteps.Token ? "(not JSON: not shown)" : text;
+        }
+    }
+
+    /// <summary>
+    /// A zip of certificates: the names of its files and its manifest, which holds certificates and no key.
+    /// The P12 files hold private keys, so of those only the names are shown.
+    /// </summary>
+    private static string ZipShown(byte[] bytes)
+    {
+        try
+        {
+            using var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read);
+            var shown = new StringBuilder("(a zip file; its P12 files hold private keys and are not shown)\n");
+
+            foreach (var entry in zip.Entries)
+            {
+                shown.Append(entry.FullName).Append('\n');
+            }
+
+            if (zip.GetEntry(SigyllClient.ManifestName) is { Length: > 0 and < LongestBody } manifest)
+            {
+                using var reader = new StreamReader(manifest.Open(), Encoding.UTF8);
+                shown.Append('\n').Append(SigyllClient.ManifestName).Append(":\n").Append(Shown(reader.ReadToEnd()) ?? "(not JSON: not shown)");
+            }
+
+            return shown.ToString();
+        }
+        catch (InvalidDataException)
+        {
+            return "(said to be a zip file, and is not one: not shown)";
         }
     }
 

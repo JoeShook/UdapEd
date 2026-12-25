@@ -52,7 +52,7 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
         // Each test starts with no certificates, no client key and no saved connection; the tables are shared by the collection.
         await using var owner = NpgsqlDataSource.Create(fixture.OwnerConnectionString);
         await using var command = owner.CreateCommand(
-            "DELETE FROM udaped.account_certificate; DELETE FROM udaped.api_client_key; DELETE FROM udaped.sigyll_connection");
+            "DELETE FROM udaped.account_certificate; DELETE FROM udaped.account_certificate_set; DELETE FROM udaped.api_client_key; DELETE FROM udaped.sigyll_connection");
         await command.ExecuteNonQueryAsync();
 
         _sigyll.Grants.Add((Domain, Profile));
@@ -72,7 +72,7 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
     private static string Person() => "person-" + Guid.NewGuid().ToString("N");
 
     /// <summary>A server that calls the stand-in for Sigyll, with an administrator's key already registered there.</summary>
-    private async Task<WebApplicationFactory<Program>> ConnectedServer(int? maxPerAccount = null, bool connect = true)
+    private async Task<WebApplicationFactory<Program>> ConnectedServer(int? maxPerAccount = null, bool connect = true, int? maxSets = null)
     {
         var factory = ServerFactory.Create(fixture.RuntimeConnectionString, accounts: true).WithWebHostBuilder(builder =>
         {
@@ -82,6 +82,11 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
             if (maxPerAccount is { } max)
             {
                 builder.UseSetting("AccountCertificates:MaxPerAccount", max.ToString());
+            }
+
+            if (maxSets is { } sets)
+            {
+                builder.UseSetting("AccountCertificates:MaxSetsPerAccount", sets.ToString());
             }
 
             builder.ConfigureTestServices(services =>

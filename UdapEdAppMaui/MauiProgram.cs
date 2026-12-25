@@ -326,6 +326,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<IAdminService, NullAdminService>();
         builder.Services.AddSingleton<ISigyllConnectionService, NullSigyllConnectionService>();
         builder.Services.AddSingleton<IMyCertificateService, NullMyCertificateService>();
+        builder.Services.AddSingleton<IMyCertificateSetService, NullMyCertificateSetService>();
 
 #if WINDOWS && !DEBUG
         // Fire-and-forget: check GitHub Releases for a newer Velopack release and

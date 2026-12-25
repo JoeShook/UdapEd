@@ -48,6 +48,34 @@ public static class CertificateKeys
     };
 
     /// <summary>
+    /// The private key of a certificate that was opened from a PKCS #12 file, as PKCS #8 PEM: the form every
+    /// key in the key vault has, whoever made it.
+    /// </summary>
+    /// <exception cref="CryptographicException">The certificate has no private key, or one of a kind UdapEd does not keep.</exception>
+    public static string PrivateKeyPem(X509Certificate2 certificate)
+    {
+        using AsymmetricAlgorithm key = (AsymmetricAlgorithm?)certificate.GetECDsaPrivateKey() ?? certificate.GetRSAPrivateKey()
+            ?? throw new CryptographicException("The certificate has no private key of a kind UdapEd keeps.");
+
+        // A key opened from a file may refuse to be written out in the clear (Windows does that). Written out
+        // under a password that lives for these few lines and read back into a key of our own, it does not.
+        var wrap = RandomNumberGenerator.GetBytes(32);
+        var wrapped = key.ExportEncryptedPkcs8PrivateKey(wrap, new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 1));
+
+        try
+        {
+            using AsymmetricAlgorithm own = key is ECDsa ? ECDsa.Create() : RSA.Create();
+            own.ImportEncryptedPkcs8PrivateKey(wrap, wrapped, out _);
+
+            return own.ExportPkcs8PrivateKeyPem();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(wrap);
+        }
+    }
+
+    /// <summary>
     /// A PKCS#10 signing request, PEM, for one URI name. The common name is there for a person reading the
     /// certificate; the name that counts is the URI.
     /// </summary>

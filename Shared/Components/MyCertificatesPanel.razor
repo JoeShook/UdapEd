@@ -65,7 +65,7 @@
                                                OnClick="@(() => ToggleDownload(certificate))" data-testid="@($"my-certificate-download-{certificate.Id:N}")">Download</MudButton>
                                     <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_busy || certificate.State == MyCertificate.Revoked)"
                                                OnClick="@(() => Revoke(certificate))" data-testid="@($"my-certificate-revoke-{certificate.Id:N}")">Revoke</MudButton>
-                                    @if (certificate.Failing)
+                                    @if (certificate.Deletable)
                                     {
                                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Outlined.Delete" Disabled="_busy"
                                                    OnClick="@(() => Delete(certificate))" data-testid="@($"my-certificate-delete-{certificate.Id:N}")">Delete</MudButton>

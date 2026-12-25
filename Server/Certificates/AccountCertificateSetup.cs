@@ -35,6 +35,12 @@ public class AccountCertificateOptions
     /// <summary>How many certificates one person may have that are issued and not yet expired.</summary>
     public int MaxPerAccount { get; set; } = 5;
 
+    /// <summary>
+    /// How many sets of certificates one person may have that still hold a certificate which is issued and not
+    /// yet expired. The certificates of a set do not count towards <see cref="MaxPerAccount"/>.
+    /// </summary>
+    public int MaxSetsPerAccount { get; set; } = 3;
+
     /// <summary>How long a certificate lasts, in days. Left out, and never longer than, the profile's own maximum.</summary>
     public int? ValidityDays { get; set; }
 
@@ -59,5 +65,7 @@ public static class AccountCertificateSetup
         builder.Services.AddSingleton<AccountCertificateStore>();
         builder.Services.AddSingleton<CertificateExporter>();
         builder.Services.AddSingleton<AccountCertificateService>();
+        builder.Services.AddSingleton<CertificateSetStore>();
+        builder.Services.AddSingleton<CertificateSetService>();
     }
 }
