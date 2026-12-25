@@ -65,6 +65,7 @@ public class AccountSignInTests(BrowserFixture browser, ITestOutputHelper output
             await page.GetByTestId("login-email").FillAsync(email);
             await page.GetByTestId("login-password").FillAsync(firstPassword);
             await page.GetByTestId("login-submit").ClickAsync();
+            await AccountSignIn.ReturnToUdapEdAsync(page, E2ESettings.UdapEdUrl!);
             await page.WaitForURLAsync(url => url.StartsWith($"{E2ESettings.UdapEdUrl}/tools/certificates/ssraa", StringComparison.OrdinalIgnoreCase), new PageWaitForURLOptions { Timeout = 60_000 });
             output.WriteLine("Confirming the address led back to the UdapEd page the person started from.");
 
