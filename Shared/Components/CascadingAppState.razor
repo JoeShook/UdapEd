@@ -377,6 +377,9 @@
 
 
     private const string UdapStateKeyName = "udapClientState";
+
+    // The fingerprint of the profile this browser last had in step with the server (ProfileSubset.Fingerprint).
+    private const string ProfileInStepKeyName = "udapClientStateProfileInStep";
     
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -404,7 +407,8 @@
                 }
             }
 
-            // A signed-in person's profile is kept on the server; it replaces the profile part of what was loaded.
+            // A signed-in person's profile is kept on the server. It replaces the profile part of what was loaded
+            // when that part is a copy of it, and is added to what the browser holds when it is not.
             await LoadProfileFromServer();
 
             // The saved state says what the browser last saw. The server holds the anchor in its session, which
@@ -539,7 +543,7 @@
                 if (revision != null)
                 {
                     _profileRevision = revision.Value;
-                    _profileSaved = profile;
+                    await ProfileIsInStep(profile);
                     _profileSync = true;
                     Snackbar.Add("The settings in this browser are now saved to your account.", Severity.Info);
                     return;
@@ -554,7 +558,21 @@
                 }
             }
 
-            await ApplyServerProfile(server);
+            // The browser's profile part is a copy of the account's when it is exactly what was last in step with
+            // the server. Otherwise someone worked here without the server knowing: as a visitor before signing
+            // in, or after their sign-in ended. Signing in must not take that away, so it is added to the account.
+            var held = ProfileSubset.Extract(StateJson());
+            var inStep = await LocalStorageService.GetItemAsStringAsync(ProfileInStepKeyName);
+
+            if (ProfileSubset.Fingerprint(held) == inStep)
+            {
+                await ApplyServerProfile(server);
+            }
+            else
+            {
+                await AddToServerProfile(server);
+            }
+
             _profileSync = true;
         }
         catch (Exception ex)
@@ -567,9 +585,60 @@
         }
     }
 
-    private async Task ApplyServerProfile(ServerProfile server)
+    /// <summary>
+    /// Shows the account's profile together with what only this browser holds, and saves the two together to the
+    /// account when the browser held something the account did not.
+    /// </summary>
+    private async Task AddToServerProfile(ServerProfile server)
     {
-        var merged = ProfileSubset.Merge(StateJson(), server.Profile);
+        // Twice at most: once more when another browser saves between the reading and the saving here.
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var joined = ProfileSubset.Join(StateJson(), server.Profile, out var added);
+            await ApplyProfileState(joined, server.Revision, inStep: !added);
+
+            if (!added)
+            {
+                return;
+            }
+
+            // Until the server has it, the browser is not in step: if the save below never arrives, the next
+            // visit adds what is here again and does not replace it.
+            _profileSaved = null;
+            await LocalStorageService.RemoveItemAsync(ProfileInStepKeyName);
+
+            var profile = ProfileSubset.Extract(StateJson());
+
+            if (await AccountService.SaveProfileAsync(profile, server.Revision) is { } revision)
+            {
+                _profileRevision = revision;
+                await ProfileIsInStep(profile);
+                Snackbar.Add("What this browser held was added to your account's settings.", Severity.Info);
+                return;
+            }
+
+            if (await AccountService.GetProfileAsync() is not { } changed)
+            {
+                return;
+            }
+
+            server = changed;
+        }
+    }
+
+    private Task ApplyServerProfile(ServerProfile server) =>
+        ApplyProfileState(ProfileSubset.Merge(StateJson(), server.Profile), server.Revision, inStep: true);
+
+    /// <summary>Remembers the profile the server now holds, here and in the browser, so a later visit knows its copy.</summary>
+    private async Task ProfileIsInStep(string profile)
+    {
+        _profileSaved = profile;
+        await LocalStorageService.SetItemAsStringAsync(ProfileInStepKeyName, ProfileSubset.Fingerprint(profile));
+    }
+
+    /// <param name="inStep">True when the server holds exactly this profile.</param>
+    private async Task ApplyProfileState(string merged, long serverRevision, bool inStep)
+    {
         var data = JsonSerializer.Deserialize(merged, LoadContext.UdapClientState);
 
         if (data != null)
@@ -584,10 +653,14 @@
         }
 
         var json = StateJson();
-        _profileRevision = server.Revision;
-        _profileSaved = ProfileSubset.Extract(json);
+        _profileRevision = serverRevision;
         _profilePending = null;
         await LocalStorageService.SetItemAsStringAsync(UdapStateKeyName, json);
+
+        if (inStep)
+        {
+            await ProfileIsInStep(ProfileSubset.Extract(json));
+        }
     }
 
     /// <summary>Saves the profile to the server a moment after the last change, so a burst of changes is one save.</summary>
@@ -636,7 +709,7 @@
             if (revision != null)
             {
                 _profileRevision = revision.Value;
-                _profileSaved = profile;
+                await ProfileIsInStep(profile);
 
                 if (_profilePending == profile)
                 {
