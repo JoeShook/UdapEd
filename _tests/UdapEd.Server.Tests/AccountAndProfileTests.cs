@@ -102,6 +102,19 @@ public class AccountAndProfileTests(DatabaseFixture fixture)
     }
 
     [Fact]
+    public async Task AnySignedInPersonIsSentToTheirOwnAccountPageAtTheProvider()
+    {
+        await using var factory = ServerFactory.Create(fixture.RuntimeConnectionString, accounts: true);
+
+        (await factory.Visitor().GetAsync("account/manage")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        var sent = await factory.SignedIn(Person()).GetAsync("account/manage");
+
+        sent.StatusCode.ShouldBe(HttpStatusCode.Redirect);
+        sent.Headers.Location!.OriginalString.ShouldBe("https://accounts.example/");
+    }
+
+    [Fact]
     public async Task AVisitorHasNoProfile()
     {
         await using var factory = ServerFactory.Create(fixture.RuntimeConnectionString, accounts: true);

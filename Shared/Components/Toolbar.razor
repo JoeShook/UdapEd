@@ -88,6 +88,10 @@
                    {
                        <MudMenuItem Disabled="true">@_account.Email</MudMenuItem>
                    }
+                   @if (_account.SignInAvailable)
+                   {
+                       <MudMenuItem OnClick="ManageAccount" Icon="@Icons.Material.Outlined.AccountCircle" data-testid="toolbar-my-account">My account: password, passkeys, second step</MudMenuItem>
+                   }
                    @if (_account.IsAdmin)
                    {
                        <MudMenuItem Href="admin/sigyll-client" data-testid="toolbar-admin-sigyll">Sigyll API client key</MudMenuItem>
@@ -144,6 +148,9 @@
     /// <summary>Signing in leaves the app and comes back to the page the person was on.</summary>
     // A full page load: the address is the server's, not a page of this app.
     private void SignOut() => Nav.NavigateTo("account/sign-out", forceLoad: true);
+
+    // On the accounts server, where a person's password, passkeys and second step are kept.
+    private void ManageAccount() => Nav.NavigateTo("account/manage", forceLoad: true);
 
     // On the accounts server, which asks for its own sign-in and second step.
     private void AdministerAccounts() => Nav.NavigateTo("account/administration", forceLoad: true);

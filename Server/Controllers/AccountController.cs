@@ -87,6 +87,21 @@ public class AccountController(IOptions<AccountOptions> options) : Controller
         return Redirect(_options.Authority!.TrimEnd('/') + "/" + _options.AdminPath.TrimStart('/'));
     }
 
+    /// <summary>
+    /// To the provider's own page for the signed-in person: their password, passkeys and second step are kept
+    /// there, not here.
+    /// </summary>
+    [HttpGet("account/manage")]
+    public IActionResult ManageAccount()
+    {
+        if (!_options.Enabled || User.Identity?.IsAuthenticated != true)
+        {
+            return NotFound();
+        }
+
+        return Redirect(_options.Authority!.TrimEnd('/') + "/");
+    }
+
     [HttpGet("account/sign-out")]
     public IActionResult SignOutOfUdapEd()
     {
