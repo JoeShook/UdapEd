@@ -1,5 +1,4 @@
 @inject IMyCertificateService MyCertificates
-@inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject IClipboardService Clipboard
 
@@ -30,7 +29,8 @@
                 <div class="mb-3" data-testid="my-certificates-list">
                     @foreach (var certificate in _certificates)
                     {
-                        <MudPaper Outlined="true" Class="pa-3 mb-2" data-testid="@($"my-certificate-{certificate.Id:N}")">
+                        <MudPaper Outlined="true" Class="pa-3 mb-2" data-testid="@($"my-certificate-{certificate.Id:N}")"
+                                  data-certificate-label="@certificate.Label" data-key-algorithm="@certificate.KeyAlgorithm">
                             <div class="d-flex flex-wrap align-start gap-3">
                                 <div style="flex: 1 1 320px; min-width: 0;">
                                     <div class="d-flex align-center flex-wrap gap-2 mb-1">
@@ -43,13 +43,13 @@
                                                      data-testid="@($"my-certificate-active-{certificate.Id:N}")">In use in this browser</MudChip>
                                         }
                                     </div>
-                                    <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;"><code>@certificate.SubjectAltName</code></MudText>
+                                    <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;"><code data-testid="@($"my-certificate-san-{certificate.Id:N}")">@certificate.SubjectAltName</code></MudText>
                                     <MudText Typo="Typo.body2" Class="mt-1" Style="overflow-wrap: anywhere;">
                                         @certificate.Profile in <code>@certificate.TrustDomain</code>, @certificate.KeyAlgorithm key.
                                         Valid @certificate.NotBefore.ToLocalTime().ToString("d") to @certificate.NotAfter.ToLocalTime().ToString("d").
                                     </MudText>
                                     <MudText Typo="Typo.caption" Class="d-block mt-1" Style="overflow-wrap: anywhere;">Serial number <code>@certificate.SerialNumber</code></MudText>
-                                    <MudText Typo="Typo.caption" Class="d-block" Style="overflow-wrap: anywhere;">Thumbprint (sha1) <code>@certificate.Thumbprint</code></MudText>
+                                    <MudText Typo="Typo.caption" Class="d-block" Style="overflow-wrap: anywhere;">Thumbprint (sha1) <code data-testid="@($"my-certificate-thumbprint-{certificate.Id:N}")">@certificate.Thumbprint</code></MudText>
                                 </div>
                                 <div class="d-flex flex-wrap align-center gap-2">
                                     <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || !certificate.Usable)"
@@ -145,6 +145,17 @@
             }
         </MudCardContent>
     </MudCard>
+
+    @* Asked before a certificate is revoked. It is a component, not a message from the dialog service, so its
+       buttons can be found by a test. *@
+    <MudMessageBox @ref="_confirmRevoke" Title="@($"Revoke \"{_revoking?.Label}\"?")" CancelText="Keep">
+        <MessageContent>
+            <span data-testid="my-certificate-revoke-question">Servers stop trusting the certificate and its private key is disabled. This cannot be undone.</span>
+        </MessageContent>
+        <YesButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Error" data-testid="my-certificate-revoke-confirm">Revoke</MudButton>
+        </YesButton>
+    </MudMessageBox>
 }
 
 @code {
@@ -155,6 +166,10 @@
     private MyCertificateProfile? _profile;
     private string _label = string.Empty;
     private bool _busy;
+
+    // The question asked before revoking, and the certificate it is about.
+    private MudMessageBox? _confirmRevoke;
+    private MyCertificate? _revoking;
 
     // How the last order made in this visit to the page went. The server does not keep this, so it is gone on a reload.
     private (Guid Id, CertificateMechanics Mechanics)? _issued;
@@ -265,10 +280,10 @@
 
     private async Task Revoke(MyCertificate certificate)
     {
-        if (await DialogService.ShowMessageBoxAsync(
-                $"Revoke \"{certificate.Label}\"?",
-                "Servers stop trusting the certificate and its private key is disabled. This cannot be undone.",
-                yesText: "Revoke", cancelText: "Keep") != true)
+        _revoking = certificate;
+        StateHasChanged();
+
+        if (_confirmRevoke == null || await _confirmRevoke.ShowAsync() != true)
         {
             return;
         }

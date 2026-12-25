@@ -1,0 +1,90 @@
+name: E2E - my certificates
+
+# Runs the one end-to-end test of a person's own certificates (Category=MyCertificates in _tests/UdapEd.E2E)
+# against the deployed UdapEd: sign in, ask for a certificate, read how it was issued, use it, revoke it.
+#
+# Each run has ONE REAL certificate issued by the certificate service (Sigyll) that UdapEd is connected to,
+# and revokes it before it ends, also when a step in between failed. It leaves one revoked certificate in the
+# test account's list and one disabled entry in UdapEd's key vault.
+#
+# It is started by hand from the Actions tab and by nothing else: never on a schedule, a push or a deploy.
+# The certificate service limits how many certificates an app may have in an hour, so do not run it in a loop.
+# This is the only workflow that sets UDAPED_E2E_ORDER_CERTIFICATE; the deploy workflow's smoke run skips the test.
+#
+# Setup mirrors the smoke job of deploy-gcp.yml. Repository secrets: E2E_ACCOUNT_EMAIL, E2E_ACCOUNT_PASSWORD.
+
+on:
+  workflow_dispatch:
+    inputs:
+      register:
+        description: "Also register a client with the certificate at FhirLabs and get an access token"
+        type: boolean
+        default: false
+      kind:
+        description: "Kind of certificate to ask for, by the text the page shows for it (empty: the first offered)"
+        type: string
+        required: false
+        default: ""
+      url:
+        description: "UdapEd to test. Sign-in works only at an address the accounts server has registered"
+        type: string
+        required: true
+        default: https://udaped.fhirlabs.net
+
+# One run at a time; a second one waits instead of cancelling the first, which may have a certificate to revoke.
+concurrency:
+  group: e2e-my-certificates
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  my-certificates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-dotnet@v4
+      with:
+        global-json-file: global.json
+    # NuGet packages, keyed on everything that decides which packages are restored.
+    - name: Cache NuGet packages
+      uses: actions/cache@v4
+      with:
+        path: ~/.nuget/packages
+        key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Packages.props', 'nuget.config', 'global.json') }}
+        restore-keys: nuget-${{ runner.os }}-
+
+    # The Chromium build Playwright downloads, keyed on the Playwright version.
+    - name: Cache Playwright browsers
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ hashFiles('_tests/UdapEd.E2E/UdapEd.E2E.csproj') }}
+    - name: Install Playwright Chromium
+      run: |
+        dotnet build _tests/UdapEd.E2E -c Release
+        pwsh _tests/UdapEd.E2E/bin/Release/net10.0/playwright.ps1 install --with-deps chromium
+
+    - name: Ask for a certificate, use it and revoke it
+      env:
+        UDAPED_URL: ${{ inputs.url }}
+        UDAPED_E2E_ORDER_CERTIFICATE: "true"
+        UDAPED_E2E_CERTIFICATE_REGISTER: ${{ inputs.register && 'true' || 'false' }}
+        UDAPED_E2E_CERTIFICATE_KIND: ${{ inputs.kind }}
+        # The test signs in at the UdapEd under test with the same account the smoke run uses for its certificate.
+        UDAPED_CERT_ISSUER_EMAIL: ${{ secrets.E2E_ACCOUNT_EMAIL }}
+        UDAPED_CERT_ISSUER_PASSWORD: ${{ secrets.E2E_ACCOUNT_PASSWORD }}
+      run: dotnet test _tests/UdapEd.E2E -c Release --no-build --filter "Category=MyCertificates" --logger "trx;LogFileName=my-certificates.trx" --logger "console;verbosity=detailed" --results-directory test-results
+
+    # The trx only. The Playwright trace of a failed test stays on the runner: it records the sign-in, and
+    # anyone can download an artifact of a public repository.
+    - name: Keep the test results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: my-certificates-results
+        path: test-results
+        if-no-files-found: ignore

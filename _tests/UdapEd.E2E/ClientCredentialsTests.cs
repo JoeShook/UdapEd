@@ -35,16 +35,7 @@ public class ClientCredentialsTests(BrowserFixture browser, ITestOutputHelper ou
             output.WriteLine($"Registered client_id {clientId} for {E2ESettings.ClientCredentialsSan}");
 
             // Token: client_credentials request signed with the registered certificate.
-            await ui.NavigateAsync("udapBusinessToBusiness", "client-select");
-            await ui.SelectAsync("client-select", clientId);
-
-            await ui.ExpandAsync("b2b-step-cc-request");
-            await ui.ByTestId("b2b-cc-build-token-request").ClickAsync();
-            // The signed client assertion is built by a server round trip; Get Access Token sends it.
-            // "client_assertion=ey" is the start of the generated JWT, not a static label.
-            await ui.WaitForTextAsync("b2b-step-cc-request", "client_assertion=ey");
-
-            var token = await ui.GetAccessTokenAsync();
+            var token = await ui.GetClientCredentialsTokenAsync(clientId);
             Assert.Contains("access_token", token);
             output.WriteLine("Received an access token for the client_credentials registration");
         }

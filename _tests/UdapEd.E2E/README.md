@@ -7,6 +7,7 @@ Playwright tests that drive the UdapEd UI through real UDAP flows against the de
 |---|---|
 | `ClientCredentialsTests.Register_And_Get_Access_Token` | discovery → DCR for `client_credentials` → token request |
 | `TieredOAuthTests.Register_Sign_In_At_IdP_And_Get_Access_Token` | discovery → DCR for `authorization_code` with Tiered OAuth (`udap` + `openid`) → authorize naming `idp=https://idp1.securedcontrols.net` with PKCE → authorization server hands off to idp1 → sign in and allow consent at idp1, then at the authorization server → code exchange; the identity token must show `idp: TieredOAuth` and `amr: external` |
+| `MyCertificatesTests.A_Person_Asks_For_A_Certificate_Uses_It_And_Revokes_It` | opt-in (see below): sign in → ask for a certificate of one's own → read how it was issued → use it → revoke it |
 | `AuthorizationCodeTests.Register_Sign_In_And_Get_Access_Token` | discovery → DCR for `authorization_code` (user scopes, B2B redirect) → authorize with PKCE → sign in with a test account and allow consent → code exchange |
 | `AuthorizationCodeTests.Register_Push_Sign_In_And_Get_Access_Token` | the same flow with a Pushed Authorization Request (RFC 9126): the authorization request is pushed to the PAR endpoint in the server's signed metadata, the browser carries only `client_id` and `request_uri` |
 | `IdentityProviderSignInTests.Sign_In_At_Identity_Provider_Push_Identity_Token_And_Get_Access_Token` | sign in at the identity provider from the Consumer page → push an authorization request whose client assertion carries the identity token (`udap-user-id-token`) → authorize → code exchange. Passes whether or not the data holder asks the user to sign in again |
@@ -81,6 +82,61 @@ UdapEd at its Cloud Run address, which the accounts server does not have registe
 that address there, pass `UDAPED_ACCOUNT_EMAIL` and `UDAPED_ACCOUNT_PASSWORD` in the workflow, and it runs. To read mail from
 somewhere else, add an `IAccountMailbox` beside `MailpitMailbox` and return it from `E2ESettings.AccountMailbox`.
 
+## A certificate of the person's own (`MyCertificatesTests`)
+
+`A_Person_Asks_For_A_Certificate_Uses_It_And_Revokes_It` signs in, asks for one certificate on the Certificates
+page, checks it is listed as issued, opens "How this certificate was issued" (the steps are there; no private key,
+token or whole JWT is), opens its details, makes it the session's client certificate on the registration page, and
+revokes it.
+
+**It has a real certificate issued** by whatever certificate service (Sigyll) the UdapEd under test is connected
+to, so it runs only when asked:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `UDAPED_E2E_ORDER_CERTIFICATE` | unset: the test is skipped | `true` runs it |
+| `UDAPED_E2E_CERTIFICATE_KIND` | the first kind offered | the kind to ask for, by the text the page shows for it (or a part of it), for example `UDAP client` |
+| `UDAPED_E2E_CERTIFICATE_REGISTER` | unset | `true` also runs discovery, registers a `client_credentials` client with the certificate and gets an access token, against `UDAPED_FHIR_BASE_URL` in `UDAPED_COMMUNITY`. That server must trust the authority that issued the certificate |
+
+It signs in at the UdapEd under test with `UDAPED_CERT_ISSUER_EMAIL` and `UDAPED_CERT_ISSUER_PASSWORD` (when unset,
+the `UDAPED_ACCOUNT_*` pair), so `UDAPED_URL` must be an address the accounts server has registered for that
+UdapEd: the public address, not the Cloud Run one.
+
+Each run asks for exactly one certificate and never asks again, whatever the answer: the certificate service
+limits how many certificates an app may have in an hour. Each run leaves behind one revoked certificate, named
+`E2E <date> <time>Z`, in the account's list and at the certificate service, and one disabled entry in UdapEd's key
+vault. When the test stops before its own revoke step, it revokes the certificate through the server afterwards
+and says so in its output; a line that starts `CLEAN UP BY HAND` means that did not work either.
+
+The deploy workflow does not set `UDAPED_E2E_ORDER_CERTIFICATE`, so its smoke run skips this test. Do not add it there.
+
+To run it on GitHub against the deployed UdapEd, start the workflow **E2E - my certificates**
+(`.github/workflows/e2e-my-certificates.yml`) from the Actions tab. It runs only when started by hand, one run at a
+time, with the repository secrets `E2E_ACCOUNT_EMAIL` and `E2E_ACCOUNT_PASSWORD`. Its inputs are `register`
+(`UDAPED_E2E_CERTIFICATE_REGISTER`), `kind` (`UDAPED_E2E_CERTIFICATE_KIND`) and `url` (default
+`https://udaped.fhirlabs.net`). The test results, and the Playwright trace of a failed run, are kept as the
+artifact `my-certificates-results`.
+
+```bash
+# deployed
+UDAPED_URL=https://udaped.fhirlabs.net UDAPED_E2E_ORDER_CERTIFICATE=true \
+UDAPED_CERT_ISSUER_EMAIL=<account> UDAPED_CERT_ISSUER_PASSWORD=<password> \
+dotnet test _tests/UdapEd.E2E --filter "Category=MyCertificates"
+
+# local (the AppHost in tools/apphost, with its accounts server and a Sigyll connection)
+UDAPED_URL=https://udaped.dev.localhost:7041 UDAPED_E2E_ORDER_CERTIFICATE=true \
+UDAPED_CERT_ISSUER_EMAIL=<account> UDAPED_CERT_ISSUER_PASSWORD=<password> \
+dotnet test _tests/UdapEd.E2E --filter "Category=MyCertificates"
+```
+
+PowerShell: `$env:UDAPED_URL="https://udaped.fhirlabs.net"; $env:UDAPED_E2E_ORDER_CERTIFICATE="true"; $env:UDAPED_CERT_ISSUER_EMAIL="<account>"; $env:UDAPED_CERT_ISSUER_PASSWORD="<password>"; dotnet test _tests/UdapEd.E2E --filter "Category=MyCertificates"`
+
+Add `UDAPED_E2E_CERTIFICATE_REGISTER=true` for the registration and token steps, and `UDAPED_HEADED=1 UDAPED_SLOWMO=500` to watch.
+
+A UdapEd started by its own test host, which takes the signed-in person from a request header instead of an
+accounts server, is driven with `UDAPED_E2E_SIGN_IN_HEADER="<Header-Name>: <person>"`: the tests then send that
+header to the UdapEd under test (and to no other address) and fill in no sign-in form.
+
 ## The E2E client certificate
 
 The tests register with their own FhirLabs client certificate, issued by the SureFhirLabs CA through UdapEd's
@@ -131,6 +187,10 @@ authorization server instead of creating another, so repeated runs do not accumu
 | `UDAPED_HEADED` | `0` | `1` shows the browser |
 | `UDAPED_SLOWMO` | `0` | milliseconds between browser actions, for watching a run |
 | `UDAPED_IDP_ACCOUNT` | first account | test account to sign in with at the identity provider, by the name on its button |
+| `UDAPED_E2E_ORDER_CERTIFICATE` | unset | `true` runs `MyCertificatesTests`, which has a real certificate issued and revokes it |
+| `UDAPED_E2E_CERTIFICATE_KIND` | first kind offered | kind of certificate that test asks for, by its visible text |
+| `UDAPED_E2E_CERTIFICATE_REGISTER` | unset | `true`: that test also registers a client with the certificate and gets a token |
+| `UDAPED_E2E_SIGN_IN_HEADER` | unset | `Name: value` header that names the signed-in person, for a UdapEd run by its own test host |
 | `UDAPED_IDP_REFUSED_ACCOUNT` | unset | test account the data holder must refuse for its assurance level (acr), for example `Bob`; unset skips that check |
 
 ## When a test fails

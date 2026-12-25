@@ -113,6 +113,36 @@ public static class E2ESettings
     public static string? CertificateIssuerPassword => Optional("UDAPED_CERT_ISSUER_PASSWORD") ?? AccountPassword;
 
     /// <summary>
+    /// Ask the UdapEd under test for a certificate of the signed-in person's own (UDAPED_E2E_ORDER_CERTIFICATE=true).
+    /// That issues a real certificate at whatever certificate service that UdapEd is connected to, so it is never
+    /// done unless asked for.
+    /// </summary>
+    public static bool OrderCertificate => IsTrue("UDAPED_E2E_ORDER_CERTIFICATE");
+
+    /// <summary>
+    /// The kind of certificate to ask for, by the text the page shows for it, or a part of that text
+    /// (UDAPED_E2E_CERTIFICATE_KIND). Unset: the first kind offered.
+    /// </summary>
+    public static string? CertificateKind => Optional("UDAPED_E2E_CERTIFICATE_KIND");
+
+    /// <summary>
+    /// Register a client with the person's own certificate and get an access token with it
+    /// (UDAPED_E2E_CERTIFICATE_REGISTER=true). The authorization server of <see cref="FhirBaseUrl"/> must trust the
+    /// authority that issued the certificate, in <see cref="Community"/>.
+    /// </summary>
+    public static bool RegisterWithOwnCertificate => IsTrue("UDAPED_E2E_CERTIFICATE_REGISTER");
+
+    /// <summary>
+    /// A request header that names the signed-in person, as <c>Name: value</c> (UDAPED_E2E_SIGN_IN_HEADER), for a
+    /// UdapEd started by its own test host, which takes the person from that header instead of an accounts server.
+    /// Set, the tests send it to the UdapEd under test and do not fill in a sign-in form there.
+    /// </summary>
+    public static KeyValuePair<string, string>? SignInHeader =>
+        Optional("UDAPED_E2E_SIGN_IN_HEADER")?.Split(':', 2, StringSplitOptions.TrimEntries) is [{ Length: > 0 } name, { Length: > 0 } value]
+            ? new KeyValuePair<string, string>(name, value)
+            : null;
+
+    /// <summary>
     /// Use only data-testid hooks, never the visible-label fallbacks (UDAPED_STRICT_HOOKS=1). Proves a UdapEd build
     /// carries every hook the tests use.
     /// </summary>
@@ -128,6 +158,9 @@ public static class E2ESettings
 
     /// <summary>Milliseconds to pause between browser actions when watching a run.</summary>
     public static float SlowMo => float.TryParse(Environment.GetEnvironmentVariable("UDAPED_SLOWMO"), out var ms) ? ms : 0;
+
+    private static bool IsTrue(string name) =>
+        string.Equals(Environment.GetEnvironmentVariable(name), "true", StringComparison.OrdinalIgnoreCase);
 
     private static string? Optional(string name) =>
         Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
