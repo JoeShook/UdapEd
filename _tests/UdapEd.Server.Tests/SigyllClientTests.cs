@@ -588,7 +588,7 @@ public class SigyllClientTests : IDisposable
         // Neither the token nor a whole JWT is in what goes to the page.
         var said = System.Text.Json.JsonSerializer.Serialize(worked);
         _sigyll.TokensGiven.ShouldAllBe(given => !said.Contains(given));
-        said.ShouldNotContain("eyJ");
+        said.ShouldNotMatch(JwtShape.Pattern);
 
         // A refusal is shown as well, and a call outside the test writes nothing down.
         _sigyll.RegisteredKeys.Clear();
@@ -642,7 +642,7 @@ public class SigyllClientTests : IDisposable
             said.ShouldNotContain("for-the-test-only");
             said.ShouldNotContain(issued.Pkcs12);
             _sigyll.TokensGiven.ShouldAllBe(given => !said.Contains(given));
-            said.ShouldNotContain("eyJ");
+            said.ShouldNotMatch(JwtShape.Pattern);
         }
 
         // Closed: nothing more is written down.
@@ -666,7 +666,7 @@ public class SigyllClientTests : IDisposable
         _sigyll.TokensGiven.Count.ShouldBe(2);
         _sigyll.TokensGiven.ShouldAllBe(given => !said.Contains(given));
         // Every assertion and proof is a JWT, and a JWT's header starts like this.
-        said.ShouldNotContain("eyJ");
+        said.ShouldNotMatch(JwtShape.Pattern);
         said.ShouldNotContain("PRIVATE KEY");
     }
 }

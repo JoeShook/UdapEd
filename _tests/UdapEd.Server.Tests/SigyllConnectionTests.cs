@@ -130,7 +130,7 @@ public class SigyllConnectionTests(DatabaseFixture fixture) : IAsyncLifetime
 
         // The answer to the page holds no token, signed request or key.
         body.ShouldNotContain(_sigyll.TokensGiven.Single());
-        body.ShouldNotContain("eyJ");
+        body.ShouldNotMatch(JwtShape.Pattern);
         body.ShouldNotContain("PRIVATE");
     }
 
