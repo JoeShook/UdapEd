@@ -7,6 +7,8 @@
 // */
 #endregion
 
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -74,6 +76,100 @@ public static class ProfileSubset
         }
 
         return state.ToJsonString();
+    }
+
+    // The profile properties that are collections a person adds to, one entry at a time, each under its own key.
+    private static readonly string[] Collections = ["BaseUrls", "AuthorizationExtObjects"];
+
+    // The registered clients are such a collection too, one level down.
+    private const string Registrations = "ClientRegistrations";
+    private const string RegistrationEntries = "Registrations";
+
+    /// <summary>
+    /// The saved app state with its profile part made of <paramref name="profileJson"/> and, added to it, what
+    /// only this browser holds: the registered clients, servers and authorization extension objects that the
+    /// profile does not have under the same key. Where both have an entry the profile's is kept, and the single
+    /// settings (the selected server, community, flow and so on) are the profile's, as in <see cref="Merge"/>.
+    /// This is for a browser whose state is not a copy of the profile: someone worked in it before signing in,
+    /// and signing in must not take that work away.
+    /// </summary>
+    /// <param name="added">True when the browser held something the profile did not, so the profile has grown.</param>
+    public static string Join(string? stateJson, string? profileJson, out bool added)
+    {
+        var state = Parse(stateJson);
+        var profile = Parse(profileJson);
+        added = false;
+
+        foreach (var name in Properties)
+        {
+            var held = Find(state, name) is { } existing ? Detach(state, existing) : null;
+            var kept = Find(profile, name) is { } key ? profile[key]?.DeepClone() : null;
+
+            if (Collections.Contains(name))
+            {
+                kept = WithMissingEntries(kept, held, ref added);
+            }
+            else if (name == Registrations && held is JsonObject heldRegistrations && Member(heldRegistrations, RegistrationEntries) is { } heldEntries)
+            {
+                var registrations = kept as JsonObject ?? new JsonObject();
+                var entriesKey = Find(registrations, RegistrationEntries) ?? RegistrationEntries;
+                var entries = WithMissingEntries(Detach(registrations, entriesKey), heldEntries, ref added);
+
+                if (entries != null)
+                {
+                    registrations[entriesKey] = entries;
+                    kept = registrations;
+                }
+            }
+
+            if (kept != null)
+            {
+                state[name] = kept;
+            }
+        }
+
+        return state.ToJsonString();
+    }
+
+    /// <summary>
+    /// A short name for a profile's exact text. A browser keeps the one of the profile it last had in step with
+    /// the server; when its state no longer matches, something changed in it that the server never received.
+    /// </summary>
+    public static string Fingerprint(string profileJson) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(profileJson)));
+
+    /// <summary><paramref name="kept"/> with the entries of <paramref name="held"/> whose keys it does not have.</summary>
+    private static JsonNode? WithMissingEntries(JsonNode? kept, JsonNode? held, ref bool added)
+    {
+        if (held is not JsonObject { Count: > 0 } heldEntries)
+        {
+            return kept;
+        }
+
+        var entries = kept as JsonObject ?? new JsonObject();
+
+        // The keys are data (a client id, a server's address), so they are compared exactly.
+        foreach (var (key, value) in heldEntries)
+        {
+            if (!entries.ContainsKey(key))
+            {
+                entries[key] = value?.DeepClone();
+                added = true;
+            }
+        }
+
+        return entries;
+    }
+
+    private static JsonNode? Member(JsonObject json, string name) => Find(json, name) is { } key ? json[key] : null;
+
+    /// <summary>Takes a member out of its object, so it can be put into another.</summary>
+    private static JsonNode? Detach(JsonObject json, string key)
+    {
+        var value = json[key];
+        json.Remove(key);
+
+        return value;
     }
 
     /// <summary>The names in a profile that are not profile properties. The server refuses a profile that has any.</summary>
