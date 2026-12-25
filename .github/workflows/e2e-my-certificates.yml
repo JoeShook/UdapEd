@@ -79,13 +79,12 @@ jobs:
         UDAPED_CERT_ISSUER_PASSWORD: ${{ secrets.E2E_ACCOUNT_PASSWORD }}
       run: dotnet test _tests/UdapEd.E2E -c Release --no-build --filter "Category=MyCertificates" --logger "trx;LogFileName=my-certificates.trx" --logger "console;verbosity=detailed" --results-directory test-results
 
-    # The trx, and the Playwright trace the test writes when it fails (screenshots, DOM snapshots, network).
+    # The trx only. The Playwright trace of a failed test stays on the runner: it records the sign-in, and
+    # anyone can download an artifact of a public repository.
     - name: Keep the test results
       if: always()
       uses: actions/upload-artifact@v4
       with:
         name: my-certificates-results
-        path: |
-          test-results
-          _tests/UdapEd.E2E/bin/Release/net10.0/TestResults/traces
+        path: test-results
         if-no-files-found: ignore
