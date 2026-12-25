@@ -124,7 +124,7 @@ public class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLifetime
         _sigyll.TokensGiven.ShouldNotBeEmpty();
         _sigyll.TokensGiven.ShouldAllBe(token => !said.Contains(token));
         // Every assertion, proof and token is a JWT, and a JWT's header starts like this.
-        said.ShouldNotContain("eyJ");
+        said.ShouldNotMatch(JwtShape.Pattern);
         said.ShouldNotContain("PRIVATE KEY", Case.Sensitive);
 
         foreach (var pem in _certificateKeys.Stored.Values.Concat(_sigyllKeys.Stored.Values))

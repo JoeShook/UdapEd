@@ -393,7 +393,7 @@ public class SignedTokenRequestsTests
             line.ShouldNotContain("PRIVATE KEY");
             line.ShouldNotContain(waiting.PrivateKeyPem.Split('\n')[1]);
             line.ShouldNotContain(inUse.PrivateKeyPem.Split('\n')[1]);
-            line.ShouldNotContain("eyJ");
+            line.ShouldNotMatch(JwtShape.Pattern);
         }
     }
 
