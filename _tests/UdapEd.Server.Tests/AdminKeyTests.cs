@@ -41,8 +41,21 @@ public sealed class MemoryVault : IPrivateKeyVault
     /// <summary>How many times a key was asked for, whether or not it was given.</summary>
     public int Reads { get; private set; }
 
+    /// <summary>How many more keys the vault takes before it refuses, as when its account loses its role; null for no limit.</summary>
+    public int? TakesOnly { get; set; }
+
     public Task<string> StoreAsync(string pem, CancellationToken token = default)
     {
+        if (TakesOnly is { } left)
+        {
+            if (left == 0)
+            {
+                throw new InvalidOperationException("The key vault did not take the key (403).");
+            }
+
+            TakesOnly = left - 1;
+        }
+
         var reference = "memory/" + Guid.NewGuid().ToString("N");
         Stored[reference] = pem;
         return Task.FromResult(reference);

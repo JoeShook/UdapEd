@@ -37,6 +37,21 @@ public sealed partial class SigyllClient : IDisposable
     /// <summary>The name of the <see cref="HttpClient"/> this class asks the factory for.</summary>
     public const string HttpClientName = "Sigyll";
 
+    /// <summary>How long a call to Sigyll may take before UdapEd gives up on it, unless the call says otherwise.</summary>
+    public static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// The time limit a request carries, where anything that handles the request can read it. A request without
+    /// one is given <see cref="CallTimeout"/>.
+    /// </summary>
+    public static readonly HttpRequestOptionsKey<TimeSpan> TimeoutOption = new("UdapEd.Sigyll.Timeout");
+
+    /// <summary>How long running a recipe may take (<see cref="SigyllConnectionOptions.RecipeRunTimeoutSeconds"/>).</summary>
+    public TimeSpan RecipeRunTimeout { get; init; } = TimeSpan.FromSeconds(120);
+
+    /// <summary>The <see cref="SigyllException.Error"/> of a successful answer whose content could not be read.</summary>
+    public const string UnreadableAnswer = "unreadable-answer";
+
     /// <summary>The one permission Sigyll gives an API client. Without it in the token the API answers 403.</summary>
     public const string Scope = "certificates.issue";
 
@@ -236,8 +251,18 @@ public sealed partial class SigyllClient : IDisposable
     /// Sends one API call with the token and a proof made for it. When Sigyll answers 401 the token is thrown
     /// away, a new one is asked for and the call is sent once more; a second 401 is the answer.
     /// </summary>
+    private Task<(T Body, Dictionary<string, string> Headers)> SendAsync<T>(
+        HttpMethod method, string path, object? body, Dictionary<string, string>? headers, CancellationToken cancel) =>
+        SendAsync(method, path, body, headers, "application/json", ReadJson<T>, CallTimeout, cancel);
+
+    private static async Task<T> ReadJson<T>(HttpResponseMessage response, CancellationToken cancel) =>
+        await response.Content.ReadFromJsonAsync<T>(Json, cancel) ?? throw new JsonException("The answer was empty.");
+
+    /// <param name="accept">What the answer is to be, when Sigyll does as asked.</param>
+    /// <param name="read">Reads that answer. An answer it cannot read is told to the caller as one sentence.</param>
     private async Task<(T Body, Dictionary<string, string> Headers)> SendAsync<T>(
-        HttpMethod method, string path, object? body, Dictionary<string, string>? headers, CancellationToken cancel)
+        HttpMethod method, string path, object? body, Dictionary<string, string>? headers, string accept,
+        Func<HttpResponseMessage, CancellationToken, Task<T>> read, TimeSpan timeout, CancellationToken cancel)
     {
         await LoadAsync(cancel);
 
@@ -249,7 +274,14 @@ public sealed partial class SigyllClient : IDisposable
             using var request = new HttpRequestMessage(method, address);
             request.Headers.Authorization = new AuthenticationHeaderValue("DPoP", token);
             request.Headers.Add("DPoP", Proof(method.Method, address, token));
-            request.Headers.Accept.ParseAdd("application/json");
+            request.Headers.Accept.ParseAdd(accept);
+            request.Options.Set(TimeoutOption, timeout);
+
+            if (accept != "application/json")
+            {
+                // A refusal is still a problem in JSON.
+                request.Headers.Accept.ParseAdd("application/problem+json");
+            }
 
             foreach (var header in headers ?? [])
             {
@@ -276,14 +308,18 @@ public sealed partial class SigyllClient : IDisposable
 
             try
             {
-                var answer = await response.Content.ReadFromJsonAsync<T>(Json, cancel)
-                    ?? throw new JsonException("The answer was empty.");
+                var answer = await read(response, cancel);
 
                 return (answer, response.Headers.ToDictionary(h => h.Key, h => h.Value.FirstOrDefault() ?? "", StringComparer.OrdinalIgnoreCase));
             }
             catch (JsonException)
             {
                 throw Fail(new SigyllException(SigyllSteps.Api, "Sigyll's answer could not be read as the JSON this call returns.", (int)response.StatusCode));
+            }
+            catch (InvalidDataException ex)
+            {
+                // The answer was a success, so something may have been made: the caller is told it cannot know what.
+                throw Fail(new SigyllException(SigyllSteps.Api, $"Sigyll's answer could not be read as the file this call returns. {ex.Message}", (int)response.StatusCode, UnreadableAnswer));
             }
         }
     }
@@ -386,7 +422,11 @@ public sealed partial class SigyllClient : IDisposable
 
         try
         {
-            var response = await _http.CreateClient(HttpClientName).SendAsync(request, cancel);
+            // The limit is this call's own, so a long call does not make every call slow to give up.
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            limit.CancelAfter(request.Options.TryGetValue(TimeoutOption, out var timeout) ? timeout : CallTimeout);
+
+            var response = await _http.CreateClient(HttpClientName).SendAsync(request, limit.Token);
 
             if (shown != null)
             {
@@ -525,6 +565,7 @@ public sealed partial class SigyllClient : IDisposable
     private static async Task<SigyllException> Refusal(HttpResponseMessage response, string step, CancellationToken cancel)
     {
         string? error = null, description = null;
+        List<string> serialNumbers = [];
         var text = await response.Content.ReadAsStringAsync(cancel);
 
         if (text.Length is > 0 and < 65536 && response.Content.Headers.ContentType?.MediaType?.EndsWith("json", StringComparison.OrdinalIgnoreCase) == true)
@@ -539,6 +580,11 @@ public sealed partial class SigyllClient : IDisposable
                     error = Text(root, "error") ?? Text(root, "code");
                     description = Text(root, "error_description")
                         ?? string.Join(" ", new[] { Text(root, "title"), Text(root, "detail") }.Where(part => !string.IsNullOrWhiteSpace(part)));
+
+                    if (root.TryGetProperty("serialNumbers", out var serials) && serials.ValueKind == JsonValueKind.Array)
+                    {
+                        serialNumbers = [.. serials.EnumerateArray().Where(s => s.ValueKind == JsonValueKind.String).Select(s => s.GetString()!)];
+                    }
                 }
             }
             catch (JsonException)
@@ -563,7 +609,10 @@ public sealed partial class SigyllClient : IDisposable
         }
 
         return new SigyllException(step, description, (int)response.StatusCode, error,
-            response.Headers.RetryAfter?.Delta ?? (response.Headers.RetryAfter?.Date is { } date ? date - DateTimeOffset.UtcNow : null));
+            response.Headers.RetryAfter?.Delta ?? (response.Headers.RetryAfter?.Date is { } date ? date - DateTimeOffset.UtcNow : null))
+        {
+            SerialNumbers = serialNumbers
+        };
     }
 
     private static string? Text(JsonElement element, string name) =>

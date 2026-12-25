@@ -79,8 +79,14 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
                 return;
             }
 
-            // The sort keeps the server's order, newest first, within each kind.
-            _myCertificates = [.. (await MyCertificates.ListAsync()).OrderBy(Rank)];
+            // Certificates asked for on their own come first, then each set's together. The sort keeps the
+            // server's order, newest first, within each kind.
+            var mine = await MyCertificates.ListAsync();
+            _myCertificates =
+            [
+                .. mine.Where(certificate => certificate.SetId == null).OrderBy(Rank),
+                .. mine.Where(certificate => certificate.SetId != null).GroupBy(certificate => certificate.SetId).SelectMany(set => set.OrderBy(Rank))
+            ];
             // Nothing that fails is chosen for the person: the one in use, else the newest good one, else none.
             _myCertificate = _myCertificates.FirstOrDefault(certificate => certificate.Active)
                              ?? _myCertificates.FirstOrDefault(certificate => !certificate.Failing);
@@ -94,10 +100,15 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
 
     private static int Rank(MyCertificate certificate) => certificate.State switch
     {
-        MyCertificate.Issued => 0,
-        MyCertificate.Expired => 1,
-        _ => 2
+        MyCertificate.Issued when certificate.ExpectedToWork => 0,
+        // Good but for what was made wrong with it on purpose.
+        MyCertificate.Issued => 1,
+        MyCertificate.Expired => 2,
+        _ => 3
     };
+
+    /// <summary>The name of the set before a certificate of one, in the closed dropdown, where no heading shows.</summary>
+    private static string InSet(MyCertificate certificate) => certificate.SetName == null ? string.Empty : $"{certificate.SetName}: ";
 
     /// <summary>
     /// What the closed dropdown puts before the name of a certificate a server should refuse. It comes first
@@ -107,6 +118,7 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
     {
         MyCertificate.Expired => "Expired: ",
         MyCertificate.Revoked => "Revoked: ",
+        _ when !certificate.ExpectedToWork => "Made to fail: ",
         _ => string.Empty
     };
 

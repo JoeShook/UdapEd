@@ -33,6 +33,13 @@ public class SigyllConnectionOptions
     /// </summary>
     public string? Audience { get; set; }
 
+    /// <summary>
+    /// How long UdapEd waits for Sigyll to make a whole set of certificates, in seconds. Every other call is given
+    /// <see cref="SigyllClient.CallTimeout"/>; this one makes several keys and certificates before it answers, and
+    /// giving up on it early is the one case where UdapEd cannot know what was made.
+    /// </summary>
+    public int RecipeRunTimeoutSeconds { get; set; } = 120;
+
     public bool HasAddress =>
         Uri.TryCreate(BaseAddress?.Trim(), UriKind.Absolute, out var address) && address.Scheme is "https" or "http";
 
@@ -89,6 +96,12 @@ public sealed class SigyllException(string step, string description, int? status
 
     /// <summary>How long Sigyll asked UdapEd to wait before asking again.</summary>
     public TimeSpan? RetryAfter { get; } = retryAfter;
+
+    /// <summary>
+    /// The certificates a refusal names: those a run of a recipe made the first time, when the same run is asked
+    /// for again and its files are gone (<c>p12-not-retained</c>). Empty otherwise.
+    /// </summary>
+    public IReadOnlyList<string> SerialNumbers { get; init; } = [];
 }
 
 public static class SigyllConnection
@@ -101,7 +114,8 @@ public static class SigyllConnection
     public static void AddSigyllConnection(this WebApplicationBuilder builder)
     {
         builder.Services.Configure<SigyllConnectionOptions>(builder.Configuration.GetSection(SigyllConnectionOptions.Section));
-        builder.Services.AddHttpClient(SigyllClient.HttpClientName, http => http.Timeout = TimeSpan.FromSeconds(30))
+        // No time limit of the client's own: SigyllClient gives every call its limit, and they are not all the same.
+        builder.Services.AddHttpClient(SigyllClient.HttpClientName, http => http.Timeout = Timeout.InfiniteTimeSpan)
             .CallsOperatorChosenAddress();
         builder.Services.AddSingleton<ISigyllSigningKey, StoredSigyllSigningKey>();
         builder.Services.AddSingleton<StoredSigyllSettings>();
@@ -111,6 +125,12 @@ public static class SigyllConnection
             services.GetRequiredService<ISigyllSettings>(),
             services.GetRequiredService<ISigyllSigningKey>(),
             services.GetRequiredService<ILogger<SigyllClient>>(),
-            services.GetService<TimeProvider>()));
+            services.GetService<TimeProvider>())
+        {
+            RecipeRunTimeout = services.GetRequiredService<IOptions<SigyllConnectionOptions>>().Value.RecipeRunTimeoutSeconds is var seconds and > 0
+                ? TimeSpan.FromSeconds(seconds)
+                : SigyllClient.CallTimeout
+        });
+        builder.Services.AddSingleton<ISigyllRecipes>(services => services.GetRequiredService<SigyllClient>());
     }
 }

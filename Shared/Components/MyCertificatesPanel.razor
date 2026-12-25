@@ -1,9 +1,11 @@
 @inject IMyCertificateService MyCertificates
+@inject IMyCertificateSetService MyCertificateSets
 @inject ISnackbar Snackbar
 @inject IClipboardService Clipboard
 @inject IFileSaveService FileSaveService
 
-@* The signed-in person's own client certificates: ask for one, use one in this browser session, revoke one.
+@* The signed-in person's own client certificates: ask for one or for a whole set, use one in this browser
+   session, revoke one.
    The server orders them from the certificate service and keeps their private keys; a key comes here only
    inside a password-protected file the person asked to download.
    Where the server keeps no certificates for people (the desktop app, a server without a database) this
@@ -18,6 +20,7 @@
             </div>
             <MudText Typo="Typo.body2" Class="mb-3">
                 Client certificates of your own, issued for your account. The private key is kept on this UdapEd's server: use the certificate here, or download it with its key, under a password you choose, to use it in another tool. An expired or revoked certificate stays usable and downloadable, so you can show a server refusing it, until you delete it.
+                A set is several certificates made together for names you choose: one that works, and others made to fail in a known way.
             </MudText>
 
             @if (_certificates.Count == 0)
@@ -29,106 +32,79 @@
                 @* One block for each certificate, not a table: the name, serial number and thumbprint are long,
                    and a block wraps them at any width where a table's columns would squeeze or clip them. *@
                 <div class="mb-3" data-testid="my-certificates-list">
-                    @foreach (var certificate in _certificates)
+                    @foreach (var certificate in _certificates.Where(certificate => certificate.SetId == null))
                     {
-                        <MudPaper Outlined="true" Class="pa-3 mb-2" data-testid="@($"my-certificate-{certificate.Id:N}")"
-                                  data-certificate-label="@certificate.Label" data-key-algorithm="@certificate.KeyAlgorithm">
-                            <div class="d-flex flex-wrap align-start gap-3">
+                        @CertificateBlock(certificate)
+                    }
+
+                    @foreach (var set in _sets)
+                    {
+                        <MudPaper Outlined="true" Class="pa-3 mb-3" data-testid="@($"certificate-set-{set.Id:N}")" data-set-name="@set.Name">
+                            <div class="d-flex flex-wrap align-start gap-3 mb-2">
                                 <div style="flex: 1 1 320px; min-width: 0;">
                                     <div class="d-flex align-center flex-wrap gap-2 mb-1">
-                                        <MudText Typo="Typo.subtitle1" Style="overflow-wrap: anywhere;"><b>@certificate.Label</b></MudText>
-                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@StateColor(certificate)" Class="ma-0"
-                                                 data-testid="@($"my-certificate-state-{certificate.Id:N}")">@StateText(certificate)</MudChip>
-                                        @if (certificate.Active)
+                                        <MudIcon Icon="@Icons.Material.Outlined.Inventory2" Size="Size.Small" />
+                                        <MudText Typo="Typo.subtitle1" Style="overflow-wrap: anywhere;"><b>@set.Name</b></MudText>
+                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ma-0">Set of @set.Certificates.Count</MudChip>
+                                        @if (!set.Complete)
                                         {
-                                            <MudChip T="string" Size="Size.Small" Color="Color.Success" Class="ma-0"
-                                                     data-testid="@($"my-certificate-active-{certificate.Id:N}")">In use in this browser</MudChip>
+                                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Class="ma-0"
+                                                     data-testid="@($"certificate-set-incomplete-{set.Id:N}")">Not complete</MudChip>
                                         }
                                     </div>
-                                    <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;"><code data-testid="@($"my-certificate-san-{certificate.Id:N}")">@certificate.SubjectAltName</code></MudText>
-                                    <MudText Typo="Typo.body2" Class="mt-1" Style="overflow-wrap: anywhere;">
-                                        @certificate.Profile in <code>@certificate.TrustDomain</code>, @certificate.KeyAlgorithm key.
-                                        Valid @certificate.NotBefore.ToLocalTime().ToString("d") to @certificate.NotAfter.ToLocalTime().ToString("d").
+                                    <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">
+                                        @set.Recipe in <code>@set.TrustDomain</code>, made @set.CreatedAt.ToLocalTime().ToString("d").
                                     </MudText>
-                                    <MudText Typo="Typo.caption" Class="d-block mt-1" Style="overflow-wrap: anywhere;">Serial number <code>@certificate.SerialNumber</code></MudText>
-                                    <MudText Typo="Typo.caption" Class="d-block" Style="overflow-wrap: anywhere;">Thumbprint (sha1) <code data-testid="@($"my-certificate-thumbprint-{certificate.Id:N}")">@certificate.Thumbprint</code></MudText>
                                 </div>
                                 <div class="d-flex flex-wrap align-center gap-2">
-                                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="@(certificate.Failing ? Color.Default : Color.Primary)" Disabled="_busy"
-                                               OnClick="@(() => Use(certificate))" data-testid="@($"my-certificate-use-{certificate.Id:N}")">Use</MudButton>
-                                    <MudButton Size="Size.Small" Variant="Variant.Outlined"
-                                               OnClick="@(() => CopyPem(certificate))" data-testid="@($"my-certificate-copy-{certificate.Id:N}")">Copy PEM</MudButton>
-                                    <MudButton Size="Size.Small" Variant="Variant.Outlined"
-                                               OnClick="@(() => SavePem(certificate))" data-testid="@($"my-certificate-save-pem-{certificate.Id:N}")">Save .cer</MudButton>
                                     <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download"
-                                               Disabled="_busy" aria-expanded="@(_downloading == certificate.Id ? "true" : "false")"
-                                               OnClick="@(() => ToggleDownload(certificate))" data-testid="@($"my-certificate-download-{certificate.Id:N}")">Download</MudButton>
-                                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_busy || certificate.State == MyCertificate.Revoked)"
-                                               OnClick="@(() => Revoke(certificate))" data-testid="@($"my-certificate-revoke-{certificate.Id:N}")">Revoke</MudButton>
-                                    @if (certificate.Failing)
-                                    {
-                                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Outlined.Delete" Disabled="_busy"
-                                                   OnClick="@(() => Delete(certificate))" data-testid="@($"my-certificate-delete-{certificate.Id:N}")">Delete</MudButton>
-                                    }
-                                    <MudButton Size="Size.Small" Variant="Variant.Text"
-                                               EndIcon="@(_open.Contains(certificate.Id) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
-                                               OnClick="@(() => ToggleDetails(certificate))" aria-expanded="@(_open.Contains(certificate.Id) ? "true" : "false")"
-                                               data-testid="@($"my-certificate-details-{certificate.Id:N}")">Details</MudButton>
+                                               Disabled="_busy" aria-expanded="@(_downloadingSet == set.Id ? "true" : "false")"
+                                               OnClick="@(() => ToggleSetDownload(set))" data-testid="@($"certificate-set-download-{set.Id:N}")">Download the set</MudButton>
+                                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Outlined.Delete" Disabled="_busy"
+                                               OnClick="@(() => DeleteSet(set))" data-testid="@($"certificate-set-delete-{set.Id:N}")">Delete the set</MudButton>
                                 </div>
                             </div>
 
-                            @if (certificate.Failing)
+                            @if (!set.Complete)
                             {
-                                <MudText Typo="Typo.caption" Class="d-block mt-2" data-testid="@($"my-certificate-failing-{certificate.Id:N}")">
-                                    @(certificate.State == MyCertificate.Revoked
-                                        ? "Revoked: a server that checks revocation refuses it."
-                                        : "Expired: a server refuses it.")
-                                    Its key is kept so you can use or download it to show that. Delete removes the certificate and destroys the key.
-                                </MudText>
+                                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-2" data-testid="@($"certificate-set-incomplete-why-{set.Id:N}")">
+                                    The certificate service said this set is not all it should be.
+                                    @foreach (var failed in set.Failed)
+                                    {
+                                        <span class="d-block"><b>@failed.Label</b> was not made: @failed.Error</span>
+                                    }
+                                </MudAlert>
                             }
 
-                            @if (_downloading == certificate.Id)
+                            @if (_downloadingSet == set.Id)
                             {
-                                @* The password is asked for here, each time, and goes to the server with the one request
-                                   that makes the file. Nothing remembers it. *@
-                                <div class="mt-3" data-testid="@($"my-certificate-download-form-{certificate.Id:N}")">
+                                <div class="mb-3" data-testid="@($"certificate-set-download-form-{set.Id:N}")">
                                     <MudText Typo="Typo.body2" Class="mb-2">
-                                        The file (PKCS #12, <code>.p12</code>) holds the certificate, its issuers and its private key. Choose a password for it; you will need it to open the file. Keep both safe: whoever has them can act as this client.
+                                        One zip with a PKCS #12 file (<code>.p12</code>) for each certificate of the set, each with its private key, and a note that says what each file is and whether it should work. Choose one password for the files. Keep both safe.
                                     </MudText>
                                     <div class="d-flex align-start flex-wrap gap-3">
                                         <div style="flex: 1 1 260px; max-width: 420px; min-width: 0;">
-                                            <MudTextField T="string" @bind-Value="_downloadPassword" Label="Password for the file" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                            <MudTextField T="string" @bind-Value="_downloadPassword" Label="Password for the files" Variant="Variant.Outlined" Margin="Margin.Dense"
                                                           InputType="InputType.Password" Immediate="true" MaxLength="@MyCertificateDownload.MaxPasswordLength" Disabled="_busy"
                                                           HelperText="@($"At least {MyCertificateDownload.MinPasswordLength} characters. UdapEd does not keep it.")"
-                                                          autocomplete="new-password" OnKeyDown="@(key => DownloadOnEnter(key, certificate))"
-                                                          data-testid="my-certificate-download-password" />
+                                                          autocomplete="new-password" data-testid="certificate-set-download-password" />
                                         </div>
                                         <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-1" Disabled="@(_busy || !PasswordWillDo)"
-                                                   OnClick="@(() => Download(certificate))" data-testid="my-certificate-download-confirm">Download</MudButton>
+                                                   OnClick="@(() => DownloadSet(set))" data-testid="certificate-set-download-confirm">Download</MudButton>
                                         <MudButton Variant="Variant.Text" Class="mt-1" Disabled="_busy"
-                                                   OnClick="@(() => ToggleDownload(certificate))" data-testid="my-certificate-download-cancel">Cancel</MudButton>
+                                                   OnClick="@(() => ToggleSetDownload(set))" data-testid="certificate-set-download-cancel">Cancel</MudButton>
                                     </div>
                                 </div>
                             }
 
-                            @if (_open.Contains(certificate.Id))
+                            @foreach (var certificate in set.Certificates)
                             {
-                                <div class="mt-3" data-testid="@($"my-certificate-details-shown-{certificate.Id:N}")">
-                                    @if (_details.TryGetValue(certificate.Id, out var details))
-                                    {
-                                        <MudText Typo="Typo.body2" Class="mb-2">What the certificate itself says, read apart on UdapEd's server.</MudText>
-                                        <CertificateDetailsView Details="details" />
-                                    }
-                                    else
-                                    {
-                                        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
-                                    }
-                                </div>
+                                @CertificateBlock(certificate)
                             }
 
-                            @if (_issued is { } issued && issued.Id == certificate.Id)
+                            @if (_setMade is { } made && made.Id == set.Id)
                             {
-                                <CertificateMechanicsView Mechanics="issued.Mechanics" />
+                                <CertificateMechanicsView Mechanics="made.Mechanics" ForSet="true" Kept="true" Title="How this set was made" />
                             }
                         </MudPaper>
                     }
@@ -189,6 +165,35 @@
                     <CertificateMechanicsView Mechanics="_refused" Title="How far the refused order got" />
                 }
             }
+
+            @* A whole set. Where the certificate service cannot be asked at all, the alert above has said so. *@
+            @if (_setOffer is { Available: true, Connected: true } setOffer)
+            {
+                <MudDivider Class="my-3" />
+                <MudText Typo="Typo.subtitle2" Class="mb-1">Ask for a set of certificates</MudText>
+
+                @if (setOffer.Kinds.Count == 0)
+                {
+                    <MudText Typo="Typo.body2" data-testid="certificate-sets-none">The certificate service has not granted this UdapEd a set to ask for yet.</MudText>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="mb-2">
+                        Certificates of your own to use in place of the test certificates packaged with UdapEd. You choose the names; the certificate service makes the keys and the certificates, and UdapEd keeps each key like that of a certificate you ask for on its own. You may hold @setOffer.MaxSetsPerAccount sets at a time.
+                    </MudText>
+                    <CertificateSetRequestForm @ref="_setForm" Offer="setOffer" Busy="_busy" OnAsk="AskForSet" />
+
+                    @if (_setProblem != null)
+                    {
+                        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mt-3" data-testid="certificate-set-refused">@_setProblem</MudAlert>
+                    }
+
+                    @if (_setRefused != null)
+                    {
+                        <CertificateMechanicsView Mechanics="_setRefused" ForSet="true" Title="How far the refused request got" />
+                    }
+                }
+            }
         </MudCardContent>
     </MudCard>
 
@@ -211,13 +216,149 @@
             <MudButton Variant="Variant.Filled" Color="Color.Error" data-testid="my-certificate-delete-confirm">Delete</MudButton>
         </YesButton>
     </MudMessageBox>
+
+    <MudMessageBox @ref="_confirmDeleteSet" Title="@($"Delete the set \"{_deletingSet?.Name}\"?")" CancelText="Keep">
+        <MessageContent>
+            <span data-testid="certificate-set-delete-question">Every certificate of the set that is still good is revoked, all of them leave your list and their private keys are destroyed. This cannot be undone. Download the set first if you still want it.</span>
+        </MessageContent>
+        <YesButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Error" data-testid="certificate-set-delete-confirm">Delete the set</MudButton>
+        </YesButton>
+    </MudMessageBox>
 }
 
 @code {
+    // One certificate as it is listed, on its own or inside its set.
+    private RenderFragment<MyCertificate> CertificateBlock => certificate =>
+        @<MudPaper Outlined="true" Class="pa-3 mb-2" data-testid="@($"my-certificate-{certificate.Id:N}")"
+                  data-certificate-label="@certificate.Label" data-key-algorithm="@certificate.KeyAlgorithm">
+            <div class="d-flex flex-wrap align-start gap-3">
+                <div style="flex: 1 1 320px; min-width: 0;">
+                    <div class="d-flex align-center flex-wrap gap-2 mb-1">
+                        <MudText Typo="Typo.subtitle1" Style="overflow-wrap: anywhere;"><b>@certificate.Label</b></MudText>
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@StateColor(certificate)" Class="ma-0"
+                                 data-testid="@($"my-certificate-state-{certificate.Id:N}")">@StateText(certificate)</MudChip>
+                        @if (!certificate.ExpectedToWork)
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Class="ma-0"
+                                     data-testid="@($"my-certificate-fault-{certificate.Id:N}")">Made to fail</MudChip>
+                        }
+                        @if (certificate.Active)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Success" Class="ma-0"
+                                     data-testid="@($"my-certificate-active-{certificate.Id:N}")">In use in this browser</MudChip>
+                        }
+                    </div>
+                    <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;"><code data-testid="@($"my-certificate-san-{certificate.Id:N}")">@certificate.SubjectAltName</code></MudText>
+                    @foreach (var name in certificate.SubjectAltNames.Skip(1))
+                    {
+                        <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;"><code>@name.Value</code></MudText>
+                    }
+                    <MudText Typo="Typo.body2" Class="mt-1" Style="overflow-wrap: anywhere;">
+                        @certificate.Profile in <code>@certificate.TrustDomain</code>, @certificate.KeyAlgorithm key.
+                        Valid @certificate.NotBefore.ToLocalTime().ToString("d") to @certificate.NotAfter.ToLocalTime().ToString("d").
+                    </MudText>
+                    <MudText Typo="Typo.caption" Class="d-block mt-1" Style="overflow-wrap: anywhere;">Serial number <code>@certificate.SerialNumber</code></MudText>
+                    <MudText Typo="Typo.caption" Class="d-block" Style="overflow-wrap: anywhere;">Thumbprint (sha1) <code data-testid="@($"my-certificate-thumbprint-{certificate.Id:N}")">@certificate.Thumbprint</code></MudText>
+                </div>
+                <div class="d-flex flex-wrap align-center gap-2">
+                    <MudButton Size="Size.Small" Variant="Variant.Filled" Color="@(certificate.Failing ? Color.Default : Color.Primary)" Disabled="_busy"
+                               OnClick="@(() => Use(certificate))" data-testid="@($"my-certificate-use-{certificate.Id:N}")">Use</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                               OnClick="@(() => CopyPem(certificate))" data-testid="@($"my-certificate-copy-{certificate.Id:N}")">Copy PEM</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined"
+                               OnClick="@(() => SavePem(certificate))" data-testid="@($"my-certificate-save-pem-{certificate.Id:N}")">Save .cer</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download"
+                               Disabled="_busy" aria-expanded="@(_downloading == certificate.Id ? "true" : "false")"
+                               OnClick="@(() => ToggleDownload(certificate))" data-testid="@($"my-certificate-download-{certificate.Id:N}")">Download</MudButton>
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_busy || certificate.State == MyCertificate.Revoked)"
+                               OnClick="@(() => Revoke(certificate))" data-testid="@($"my-certificate-revoke-{certificate.Id:N}")">Revoke</MudButton>
+                    @if (certificate.Deletable)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Outlined.Delete" Disabled="_busy"
+                                   OnClick="@(() => Delete(certificate))" data-testid="@($"my-certificate-delete-{certificate.Id:N}")">Delete</MudButton>
+                    }
+                    <MudButton Size="Size.Small" Variant="Variant.Text"
+                               EndIcon="@(_open.Contains(certificate.Id) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
+                               OnClick="@(() => ToggleDetails(certificate))" aria-expanded="@(_open.Contains(certificate.Id) ? "true" : "false")"
+                               data-testid="@($"my-certificate-details-{certificate.Id:N}")">Details</MudButton>
+                </div>
+            </div>
+
+            @if (certificate.Failing)
+            {
+                <MudText Typo="Typo.caption" Class="d-block mt-2" data-testid="@($"my-certificate-failing-{certificate.Id:N}")">
+                    @FailingText(certificate)
+                </MudText>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(certificate.Warning))
+            {
+                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mt-2" data-testid="@($"my-certificate-warning-{certificate.Id:N}")">
+                    The certificate service said: @certificate.Warning
+                </MudAlert>
+            }
+
+            @if (_downloading == certificate.Id)
+            {
+                @* The password is asked for here, each time, and goes to the server with the one request
+                   that makes the file. Nothing remembers it. *@
+                <div class="mt-3" data-testid="@($"my-certificate-download-form-{certificate.Id:N}")">
+                    <MudText Typo="Typo.body2" Class="mb-2">
+                        The file (PKCS #12, <code>.p12</code>) holds the certificate, its issuers and its private key. Choose a password for it; you will need it to open the file. Keep both safe: whoever has them can act as this client.
+                    </MudText>
+                    <div class="d-flex align-start flex-wrap gap-3">
+                        <div style="flex: 1 1 260px; max-width: 420px; min-width: 0;">
+                            <MudTextField T="string" @bind-Value="_downloadPassword" Label="Password for the file" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                          InputType="InputType.Password" Immediate="true" MaxLength="@MyCertificateDownload.MaxPasswordLength" Disabled="_busy"
+                                          HelperText="@($"At least {MyCertificateDownload.MinPasswordLength} characters. UdapEd does not keep it.")"
+                                          autocomplete="new-password" OnKeyDown="@(key => DownloadOnEnter(key, certificate))"
+                                          data-testid="my-certificate-download-password" />
+                        </div>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-1" Disabled="@(_busy || !PasswordWillDo)"
+                                   OnClick="@(() => Download(certificate))" data-testid="my-certificate-download-confirm">Download</MudButton>
+                        <MudButton Variant="Variant.Text" Class="mt-1" Disabled="_busy"
+                                   OnClick="@(() => ToggleDownload(certificate))" data-testid="my-certificate-download-cancel">Cancel</MudButton>
+                    </div>
+                </div>
+            }
+
+            @if (_open.Contains(certificate.Id))
+            {
+                <div class="mt-3" data-testid="@($"my-certificate-details-shown-{certificate.Id:N}")">
+                    @if (_details.TryGetValue(certificate.Id, out var details))
+                    {
+                        <MudText Typo="Typo.body2" Class="mb-2">What the certificate itself says, read apart on UdapEd's server.</MudText>
+                        <CertificateDetailsView Details="details" />
+                    }
+                    else
+                    {
+                        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+                    }
+                </div>
+            }
+
+            @if (_issued is { } issued && issued.Id == certificate.Id)
+            {
+                <CertificateMechanicsView Mechanics="issued.Mechanics" />
+            }
+        </MudPaper>;
+
     [CascadingParameter] private CascadingAppState AppState { get; set; } = null!;
 
     private MyCertificateOffer? _offer;
     private List<MyCertificate> _certificates = [];
+
+    // Whole sets: what can be asked for, the person's sets, and how the last request made in this visit went.
+    private CertificateSetOffer? _setOffer;
+    private List<MyCertificateSet> _sets = [];
+    private CertificateSetRequestForm? _setForm;
+    private (Guid Id, CertificateMechanics Mechanics)? _setMade;
+    private CertificateMechanics? _setRefused;
+    private string? _setProblem;
+    private Guid? _downloadingSet;
+    private MudMessageBox? _confirmDeleteSet;
+    private MyCertificateSet? _deletingSet;
     private MyCertificateProfile? _profile;
     private string _label = string.Empty;
     private bool _busy;
@@ -257,7 +398,103 @@
         {
             _certificates = await MyCertificates.ListAsync();
             _profile = _offer.Profiles.FirstOrDefault();
+            _setOffer = await MyCertificateSets.GetOfferAsync();
+            _sets = await MyCertificateSets.ListAsync();
         }
+    }
+
+    /// <summary>What is said under a certificate a server should refuse: why, and what can still be done with it.</summary>
+    private static string FailingText(MyCertificate certificate)
+    {
+        var made = certificate.ExpectedToWork ? string.Empty : $"Made wrong on purpose: {certificate.FaultDescription} ";
+
+        return made + certificate.State switch
+        {
+            MyCertificate.Revoked => "Revoked: a server that checks revocation refuses it. Its key is kept so you can use or download it to show that. Delete removes the certificate and destroys the key.",
+            MyCertificate.Expired => "Expired: a server refuses it. Its key is kept so you can use or download it to show that. Delete removes the certificate and destroys the key.",
+            _ => "Use or download it to show a server refusing it."
+        };
+    }
+
+    private Task AskForSet(CertificateSetRequest request) => Do(async () =>
+    {
+        _setMade = null;
+        _setRefused = null;
+        _setProblem = null;
+        request.ShowMechanics = true;
+
+        try
+        {
+            var made = await MyCertificateSets.AskAsync(request);
+            _setForm?.Clear();
+
+            if (made.Mechanics != null)
+            {
+                _setMade = (made.Id, made.Mechanics);
+            }
+
+            return made.Complete
+                ? $"The set \"{made.Name}\" was made: {made.Certificates.Count} certificates."
+                : $"The set \"{made.Name}\" was made, but not all of it. See what the set says.";
+        }
+        catch (MyCertificateRefusedException refused)
+        {
+            // It stays on the page: what went wrong with a set can be more than a passing message holds.
+            _setProblem = refused.Message;
+            _setRefused = refused.Mechanics;
+            throw;
+        }
+    });
+
+    /// <summary>Opens the download form of a set, or closes it. Only one download form is open at a time.</summary>
+    private void ToggleSetDownload(MyCertificateSet set)
+    {
+        _downloadingSet = _downloadingSet == set.Id ? null : set.Id;
+        _downloading = null;
+        _downloadPassword = string.Empty;
+    }
+
+    private Task DownloadSet(MyCertificateSet set) => Do(async () =>
+    {
+        var password = _downloadPassword;
+        _downloadPassword = string.Empty;
+
+        var file = await MyCertificateSets.DownloadAsync(set.Id, password);
+        await FileSaveService.SaveAsync(file.FileName, file.Content, file.ContentType);
+        _downloadingSet = null;
+
+        return $"The set \"{set.Name}\" was downloaded with its private keys. The files open with the password you chose.";
+    });
+
+    private async Task DeleteSet(MyCertificateSet set)
+    {
+        _deletingSet = set;
+        StateHasChanged();
+
+        if (_confirmDeleteSet == null || await _confirmDeleteSet.ShowAsync() != true)
+        {
+            return;
+        }
+
+        await Do(async () =>
+        {
+            await MyCertificateSets.DeleteAsync(set.Id);
+
+            foreach (var certificate in set.Certificates)
+            {
+                _open.Remove(certificate.Id);
+                _details.Remove(certificate.Id);
+            }
+
+            if (set.Certificates.Any(certificate => certificate.Active))
+            {
+                // The server took it out of the session; the app state follows.
+                await AppState.SetPropertyAsync(this, nameof(AppState.UdapClientCertificateInfo), new CertificateStatusViewModel(), false, false);
+                await AppState.SetPropertyAsync(this, nameof(AppState.CertificateLoaded), false);
+            }
+
+            return $"The set \"{set.Name}\" was deleted.";
+        });
     }
 
     private static string StateText(MyCertificate certificate) => certificate.State switch
@@ -416,6 +653,7 @@
     private void ToggleDownload(MyCertificate certificate)
     {
         _downloading = _downloading == certificate.Id ? null : certificate.Id;
+        _downloadingSet = null;
         _downloadPassword = string.Empty;
     }
 
@@ -452,6 +690,7 @@
             try
             {
                 _certificates = await MyCertificates.ListAsync();
+                _sets = await MyCertificateSets.ListAsync();
             }
             catch (HttpRequestException)
             {

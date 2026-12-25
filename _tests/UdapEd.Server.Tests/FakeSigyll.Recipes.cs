@@ -1,0 +1,367 @@
+#region (c) 2026 Joseph Shook. All rights reserved.
+// /*
+//  Authors:
+//     Joseph Shook   Joseph.Shook@Surescripts.com
+//
+//  See LICENSE in the project root for license information.
+// */
+#endregion
+
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
+
+namespace UdapEd.Server.Tests;
+
+/// <summary>One certificate of a fake recipe: its label, and the fault it is made with (null for one meant to work).</summary>
+public sealed record FakeRecipeEntry(string Label, string? Fault = null, int ValidityDays = 365)
+{
+    public const string Expired = "expired";
+    public const string Revoked = "revoked";
+    public const string WrongName = "wrongName";
+
+    public string Description => Fault switch
+    {
+        null => "For a client a server should accept.",
+        Expired => "For showing a server refusing a client whose certificate has run out.",
+        Revoked => "For showing a server that checks revocation refusing a client.",
+        _ => "For showing a server refusing a client that signs under another name than it registered."
+    };
+
+    public string? FaultDescription => Fault switch
+    {
+        null => null,
+        Expired => "Its validity ended a day before it was made.",
+        Revoked => "It was revoked straight after it was issued.",
+        _ => "It is good in every way but its names."
+    };
+}
+
+/// <summary>A recipe staff granted the client.</summary>
+public sealed class FakeRecipe(string trustDomain, string name)
+{
+    public string TrustDomain { get; } = trustDomain;
+
+    public string Name { get; } = name;
+
+    public string Description { get; set; } = "One certificate that works and one for each way a server should refuse a client.";
+
+    public List<string> Types { get; } = ["uri", "dns", "email"];
+
+    public List<string> RequiredTypes { get; } = ["uri"];
+
+    public int Min { get; set; } = 1;
+
+    public int Max { get; set; } = 50;
+
+    public List<FakeRecipeEntry> Entries { get; } =
+    [
+        new("valid"), new("expired", FakeRecipeEntry.Expired), new("revoked", FakeRecipeEntry.Revoked), new("wrong-name", FakeRecipeEntry.WrongName)
+    ];
+}
+
+/// <summary>
+/// The recipes part of the fake Sigyll (<c>GET /api/v1/recipes</c>, <c>POST /api/v1/recipes/run</c>). A run makes
+/// real certificates with real keys: the expired one has expired, the revoked one is reported revoked from then
+/// on, and one with a fault carries names changed the way the recipe says. Nothing is granted until a test
+/// grants it.
+/// </summary>
+public sealed partial class FakeSigyll
+{
+    private readonly Dictionary<string, List<string>> _runsByKey = [];
+
+    /// <summary>The recipes staff granted the client. Empty, as for an app nobody has granted any.</summary>
+    public List<FakeRecipe> Recipes { get; } = [];
+
+    /// <summary>Labels a run fails to make: they are in the manifest as failed, and the run is not complete.</summary>
+    public HashSet<string> FailingEntries { get; } = [];
+
+    /// <summary>True when the certificate that should come back revoked could not be revoked: it comes back issued, with a warning.</summary>
+    public bool RevokingFails { get; set; }
+
+    /// <summary>Changes a certificate's file before it goes into the answer; null leaves it out.</summary>
+    public Func<string, byte[], byte[]?>? ChangeFile { get; set; }
+
+    /// <summary>Answers a run that passed every check, after it made its certificates, instead of the zip.</summary>
+    public Func<HttpResponseMessage?>? AfterRun { get; set; }
+
+    /// <summary>The body of the last run that was asked for.</summary>
+    public JsonElement? LastRun { get; private set; }
+
+    /// <summary>The password of every run so far: what must never turn up anywhere.</summary>
+    public List<string> RunPasswords { get; } = [];
+
+    /// <summary>How many runs made certificates.</summary>
+    public int Runs { get; private set; }
+
+    /// <summary>The serial numbers of everything runs made, in order.</summary>
+    public List<string> MadeByRuns { get; } = [];
+
+    public FakeRecipe GrantRecipe(string trustDomain, string name)
+    {
+        var recipe = new FakeRecipe(trustDomain, name);
+        Recipes.Add(recipe);
+
+        return recipe;
+    }
+
+    /// <summary>The answer to a run that was answered before: its files went out once and were not kept.</summary>
+    public HttpResponseMessage NotRetained(IEnumerable<string> serialNumbers)
+    {
+        var gone = Problem(409, "p12-not-retained", "The run was answered before, and its files were not kept.", "Revoke its certificates and run the recipe again.");
+        gone.Content = new StringContent(JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["type"] = "urn:sigyll:problem:p12-not-retained", ["title"] = "The run was answered before, and its files were not kept.",
+            ["status"] = 409, ["detail"] = "Revoke its certificates and run the recipe again.", ["code"] = "p12-not-retained",
+            ["serialNumbers"] = serialNumbers.ToList()
+        }), System.Text.Encoding.UTF8, "application/problem+json");
+
+        return gone;
+    }
+
+    private HttpResponseMessage RecipesGranted() => Reply(HttpStatusCode.OK, "application/json", new Dictionary<string, object?>
+    {
+        ["recipes"] = Recipes.Select(recipe => new Dictionary<string, object?>
+        {
+            ["trustDomain"] = recipe.TrustDomain,
+            ["recipe"] = recipe.Name,
+            ["description"] = recipe.Description,
+            ["p12IncludesRoot"] = false,
+            ["uriPrefixes"] = UriPrefixes.ToList(),
+            ["inputs"] = new Dictionary<string, object?>
+            {
+                ["subjectAltNames"] = new Dictionary<string, object?>
+                {
+                    ["min"] = recipe.Min, ["max"] = recipe.Max, ["types"] = recipe.Types, ["requiredTypes"] = recipe.RequiredTypes
+                },
+                ["p12Password"] = new Dictionary<string, object?> { ["required"] = true, ["maxLength"] = 256 },
+                ["requester"] = new Dictionary<string, object?> { ["required"] = false, ["maxLength"] = 256 },
+                ["subject"] = new Dictionary<string, object?> { ["required"] = false }
+            },
+            ["certificates"] = recipe.Entries.Select(Described).ToList()
+        }).ToList()
+    });
+
+    private static Dictionary<string, object?> Described(FakeRecipeEntry entry) => new()
+    {
+        ["label"] = entry.Label,
+        ["fileName"] = entry.Label + ".p12",
+        ["description"] = entry.Description,
+        ["profile"] = "client",
+        ["certificateType"] = "EndEntityClient",
+        ["keyAlgorithm"] = "ECDSA-P384",
+        ["validityDays"] = entry.ValidityDays,
+        ["sanTypes"] = new[] { "uri", "dns", "email" },
+        ["expectedToWork"] = entry.Fault == null,
+        ["fault"] = entry.Fault == null ? null : new Dictionary<string, object?> { ["code"] = entry.Fault, ["description"] = entry.FaultDescription },
+        ["namePatterns"] = entry.Fault == null
+            ? null
+            : new Dictionary<string, object?>
+            {
+                ["uri"] = "{name}/" + entry.Label, ["dns"] = entry.Label + ".{name}", ["email"] = "{local}+" + entry.Label + "@{domain}"
+            }
+    };
+
+    /// <summary>A name as a certificate with a fault carries it: the label added, as the recipe's patterns say.</summary>
+    public static string Renamed(string label, string type, string value)
+    {
+        var at = value.IndexOf('@');
+
+        return type switch
+        {
+            "dns" => $"{label}.{value}",
+            "email" when at > 0 => $"{value[..at]}+{label}@{value[(at + 1)..]}",
+            _ => $"{value}/{label}"
+        };
+    }
+
+    private async Task<HttpResponseMessage> Run(HttpRequestMessage request, DateTimeOffset now)
+    {
+        if (request.Content?.Headers.ContentType?.MediaType != "application/json")
+        {
+            return Problem(400, "invalid-request", "The request is not valid.", "Send the body as application/json.");
+        }
+
+        var run = JsonDocument.Parse(await request.Content.ReadAsStringAsync()).RootElement.Clone();
+        LastRun = run;
+        string? Text(string name) => run.TryGetProperty(name, out var value) ? value.GetString() : null;
+
+        if (Recipes.FirstOrDefault(r => r.TrustDomain == Text("trustDomain") && r.Name == Text("recipe")) is not { } recipe)
+        {
+            return Problem(403, "not-granted", "The client may not run this recipe.", "GET /api/v1/recipes lists what the client may run.");
+        }
+
+        var password = Text("p12Password");
+
+        if (string.IsNullOrEmpty(password) || password.Length > 256)
+        {
+            return Problem(400, "invalid-request", "The request is not valid.", "p12Password is needed, at most 256 characters.");
+        }
+
+        RunPasswords.Add(password);
+
+        var names = run.TryGetProperty("subjectAltNames", out var sans)
+            ? sans.EnumerateArray().Select(san => (Type: san.GetProperty("type").GetString() ?? "", Value: san.GetProperty("value").GetString() ?? "")).ToList()
+            : [];
+
+        if (names.Count < recipe.Min || names.Count > recipe.Max || recipe.RequiredTypes.Any(type => names.All(name => name.Type != type)))
+        {
+            return Problem(400, "invalid-request", "The request is not valid.", "subjectAltNames does not fit the recipe.");
+        }
+
+        var notAllowed = names
+            .Where(name => name.Type == "uri" && UriPrefixes.Count > 0 && !UriPrefixes.Any(prefix => name.Value.StartsWith(prefix, StringComparison.Ordinal) && name.Value.Length > prefix.Length))
+            .Select(name => $"{name.Type} '{name.Value}'")
+            .ToList();
+
+        if (notAllowed.Count > 0)
+        {
+            return Problem(403, "name-not-allowed", "The client may not ask for that name.",
+                $"This app may ask only for uri names that start with {string.Join(" or ", UriPrefixes)}. Not allowed: {string.Join(", ", notAllowed)}.");
+        }
+
+        var key = request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null;
+        LastIdempotencyKey = key;
+
+        if (key != null && _runsByKey.TryGetValue(key, out var earlier))
+        {
+            return NotRetained(earlier);
+        }
+
+        Runs++;
+        var runId = Guid.NewGuid().ToString("N");
+        var listed = new List<Dictionary<string, object?>>();
+        var files = new List<(string Name, byte[] Content)>();
+        var serials = new List<string>();
+        var complete = true;
+
+        foreach (var entry in recipe.Entries)
+        {
+            var described = Described(entry);
+
+            if (FailingEntries.Contains(entry.Label))
+            {
+                complete = false;
+                described["fileName"] = null;
+                described["status"] = "failed";
+                described["error"] = "The certificate authority did not answer in time.";
+                listed.Add(described);
+                continue;
+            }
+
+            var carried = entry.Fault == null ? names : [.. names.Select(name => (name.Type, Value: Renamed(entry.Label, name.Type, name.Value)))];
+            // An expired one ended a day before it was made; every other starts now.
+            var notAfter = entry.Fault == FakeRecipeEntry.Expired ? now.AddDays(-1) : now.AddDays(entry.ValidityDays);
+            var notBefore = entry.Fault == FakeRecipeEntry.Expired ? notAfter.AddDays(-entry.ValidityDays) : now.AddMinutes(-5);
+
+            using var certificate = Authority.IssueWithKey(carried[0].Value, carried, notBefore, notAfter);
+            var revoked = entry.Fault == FakeRecipeEntry.Revoked && !RevokingFails;
+
+            if (entry.Fault == FakeRecipeEntry.Revoked && RevokingFails)
+            {
+                complete = false;
+                described["warning"] = "It should have been revoked and could not be: it is still good.";
+            }
+
+            described["status"] = revoked ? "revoked" : "issued";
+            described["error"] = null;
+            described["subjectAltNames"] = carried.Select(name => new Dictionary<string, object?> { ["type"] = name.Type, ["value"] = name.Value }).ToList();
+            described["serialNumber"] = certificate.SerialNumber;
+            described["thumbprint"] = certificate.Thumbprint;
+            described["subject"] = certificate.Subject;
+            described["notBefore"] = notBefore.UtcDateTime;
+            described["notAfter"] = notAfter.UtcDateTime;
+            described["revokedAt"] = revoked ? now.UtcDateTime : null;
+            described["revocationReason"] = revoked ? "cessationOfOperation" : null;
+            described["certificate"] = certificate.ExportCertificatePem();
+            described["chain"] = Authority.ChainPem;
+            listed.Add(described);
+            serials.Add(certificate.SerialNumber);
+
+            // What Sigyll remembers of it, and so what a later read or a revoke finds: never the key or the file.
+            _certificates[certificate.SerialNumber] = new Dictionary<string, object?>
+            {
+                ["id"] = (_certificates.Count + 1).ToString(),
+                ["serialNumber"] = certificate.SerialNumber,
+                ["thumbprint"] = certificate.Thumbprint,
+                ["trustDomain"] = recipe.TrustDomain,
+                ["profile"] = "client",
+                ["subject"] = certificate.Subject,
+                ["subjectAltNames"] = described["subjectAltNames"],
+                ["keyAlgorithm"] = "ECDSA-P384",
+                ["serverMadeKey"] = true,
+                ["notBefore"] = notBefore.UtcDateTime,
+                ["notAfter"] = notAfter.UtcDateTime,
+                ["status"] = described["status"],
+                ["requester"] = Text("requester"),
+                ["createdAt"] = now.UtcDateTime,
+                ["revokedAt"] = described["revokedAt"],
+                ["revocationReason"] = described["revocationReason"],
+                ["certificate"] = described["certificate"],
+                ["chain"] = Authority.ChainPem,
+                ["pkcs12"] = null,
+                ["pkcs12IncludesRoot"] = null,
+                ["recipe"] = new Dictionary<string, object?> { ["runId"] = runId, ["label"] = entry.Label, ["fault"] = entry.Fault }
+            };
+
+            var bundle = new X509Certificate2Collection { certificate, Authority.Intermediate };
+            var file = bundle.ExportPkcs12(Pkcs12ExportPbeParameters.Pbes2Aes256Sha256, password);
+
+            if ((ChangeFile == null ? file : ChangeFile(entry.Label, file)) is { } sent)
+            {
+                files.Add((entry.Label + ".p12", sent));
+            }
+        }
+
+        MadeByRuns.AddRange(serials);
+
+        if (key != null)
+        {
+            _runsByKey[key] = serials;
+        }
+
+        if (AfterRun?.Invoke() is { } other)
+        {
+            return other;
+        }
+
+        if (serials.Count == 0)
+        {
+            return Problem(400, "recipe-failed", "The recipe made nothing.", "No certificate of the recipe could be issued.");
+        }
+
+        var manifest = new Dictionary<string, object?>
+        {
+            ["runId"] = runId,
+            ["trustDomain"] = recipe.TrustDomain,
+            ["recipe"] = recipe.Name,
+            ["description"] = recipe.Description,
+            ["requester"] = Text("requester"),
+            ["createdAt"] = now.UtcDateTime,
+            ["complete"] = complete,
+            ["p12IncludesRoot"] = false,
+            ["certificates"] = listed
+        };
+
+        using var bytes = new MemoryStream();
+
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, content) in files.Append(("manifest.json", JsonSerializer.SerializeToUtf8Bytes(manifest))))
+            {
+                using var entry = zip.CreateEntry(name).Open();
+                entry.Write(content);
+            }
+        }
+
+        var answer = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes.ToArray()) };
+        answer.Content.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
+        answer.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };
+        answer.Headers.Add("Recipe-Run-Id", runId);
+        answer.Headers.Add("Recipe-Complete", complete ? "true" : "false");
+
+        return answer;
+    }
+}

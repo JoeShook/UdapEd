@@ -37,7 +37,7 @@ public sealed class TestClock : TimeProvider
 /// certificate authority made here for the life of this object: a root and one intermediate under it.
 /// </para>
 /// </summary>
-public sealed class FakeSigyll : HttpMessageHandler
+public sealed partial class FakeSigyll : HttpMessageHandler
 {
     public const string Address = "https://sigyll.example";
     public const string Issuer = Address + "/";
@@ -120,6 +120,9 @@ public sealed class FakeSigyll : HttpMessageHandler
     public TestCertificateAuthority Authority { get; } = new();
 
     public string? LastQuery { get; private set; }
+
+    /// <summary>How long the client said it would wait for the last call to each path of the API.</summary>
+    public Dictionary<string, TimeSpan?> TimeAllowed { get; } = [];
 
     /// <summary>Every token given so far stops working, as when Sigyll's own keys change.</summary>
     public void ForgetTokens() => _tokens.Clear();
@@ -361,6 +364,7 @@ public sealed class FakeSigyll : HttpMessageHandler
         }
 
         var path = request.RequestUri.AbsolutePath["/api/v1/".Length..];
+        TimeAllowed[path] = request.Options.TryGetValue(UdapEd.Server.Sigyll.SigyllClient.TimeoutOption, out var allowed) ? allowed : null;
         LastQuery = request.RequestUri.Query;
 
         if (path == "profiles" && request.Method == HttpMethod.Get)
@@ -388,6 +392,16 @@ public sealed class FakeSigyll : HttpMessageHandler
             {
                 ["certificates"] = _certificates.Values.ToList(), ["nextCursor"] = null
             });
+        }
+
+        if (path == "recipes" && request.Method == HttpMethod.Get)
+        {
+            return RecipesGranted();
+        }
+
+        if (path == "recipes/run" && request.Method == HttpMethod.Post)
+        {
+            return await Run(request, now);
         }
 
         var parts = path.Split('/');
@@ -793,6 +807,39 @@ public sealed class TestCertificateAuthority : IDisposable
 
         return request.Create(
             Intermediate.SubjectName, X509SignatureGenerator.CreateForECDsa(_intermediateKey), now.AddMinutes(-5), now.AddDays(365), Serial());
+    }
+
+    /// <summary>
+    /// A certificate for a key made here, as Sigyll makes one for a recipe: with its private key, good from
+    /// <paramref name="notBefore"/> to <paramref name="notAfter"/> whatever the time is now.
+    /// </summary>
+    public X509Certificate2 IssueWithKey(
+        string commonName, IEnumerable<(string Type, string Value)> subjectAltNames, DateTimeOffset notBefore, DateTimeOffset notAfter)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP384);
+        var request = new CertificateRequest($"CN={commonName}", key, HashAlgorithmName.SHA384);
+        var names = new SubjectAlternativeNameBuilder();
+
+        foreach (var (type, value) in subjectAltNames)
+        {
+            switch (type)
+            {
+                case "dns": names.AddDnsName(value); break;
+                case "email": names.AddEmailAddress(value); break;
+                default: names.AddUri(new Uri(value)); break;
+            }
+        }
+
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.2")], false));
+        request.CertificateExtensions.Add(names.Build());
+        request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+        request.CertificateExtensions.Add(X509AuthorityKeyIdentifierExtension.CreateFromCertificate(Intermediate, true, false));
+
+        using var signed = request.Create(Intermediate.SubjectName, X509SignatureGenerator.CreateForECDsa(_intermediateKey), notBefore, notAfter, Serial());
+
+        return signed.CopyWithPrivateKey(key);
     }
 
     /// <summary>The certificate's key as Sigyll names it.</summary>

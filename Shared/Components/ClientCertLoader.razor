@@ -2,22 +2,36 @@
 
 @* A signed-in person's own certificates come first. Nothing is shown to a visitor, or to someone with none.
    Expired and revoked ones are offered too, after the good ones and named as what they are: they are for showing
-   a server refusing them. *@
+   a server refusing them. The certificates of a set come under the set's name, the ones meant to work first. *@
 @if (_myCertificates.Count > 0)
 {
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="my-2" data-testid="cert-mine">
         <div style="width: 340px; max-width: 100%;">
             <MudSelect T="MyCertificate" @bind-Value="_myCertificate" Label="Use one of my certificates" Variant="Variant.Outlined" Margin="Margin.Dense"
-                       ToStringFunc="@(certificate => certificate == null ? string.Empty : $"{Failing(certificate)}{certificate.Label} ({certificate.TrustDomain})")"
+                       ToStringFunc="@(certificate => certificate == null ? string.Empty : $"{Failing(certificate)}{InSet(certificate)}{certificate.Label} ({certificate.TrustDomain})")"
                        data-testid="cert-mine-select">
-                @foreach (var certificate in _myCertificates)
+                @for (var index = 0; index < _myCertificates.Count; index++)
                 {
-                    <MudSelectItem T="MyCertificate" Value="certificate" data-testid="@($"cert-mine-{certificate.Id:N}")" data-certificate-state="@certificate.State">
+                    var certificate = _myCertificates[index];
+
+                    @if (certificate.SetId != null && (index == 0 || _myCertificates[index - 1].SetId != certificate.SetId))
+                    {
+                        @* The name of the set, above its certificates. It is not a choice. *@
+                        <div class="mud-typography mud-typography-caption mud-text-secondary px-4 pt-2" role="presentation"
+                             data-testid="@($"cert-mine-set-{certificate.SetId:N}")">Set: @certificate.SetName</div>
+                    }
+
+                    <MudSelectItem T="MyCertificate" Value="certificate" data-testid="@($"cert-mine-{certificate.Id:N}")" data-certificate-state="@certificate.State"
+                                   data-expected-to-work="@(certificate.ExpectedToWork ? "true" : "false")">
                         @certificate.Label <span class="mud-text-secondary">(@certificate.TrustDomain)</span>
-                        @if (certificate.Failing)
+                        @if (certificate.State != MyCertificate.Issued)
                         {
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="my-0 ml-2"
                                      Color="@(certificate.State == MyCertificate.Revoked ? Color.Error : Color.Warning)">@certificate.State</MudChip>
+                        }
+                        else if (!certificate.ExpectedToWork)
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="my-0 ml-2" Color="Color.Warning">made to fail</MudChip>
                         }
                     </MudSelectItem>
                 }

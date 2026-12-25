@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -18,17 +19,16 @@ public sealed record ExportedFile(string FileName, string ContentType, byte[] Co
 
 /// <summary>
 /// Packages a certificate for leaving UdapEd: with its private key and issuers as a PKCS #12 file under a
-/// password the person chose. The certificate and key come either as PEM text (a key UdapEd made and keeps in
-/// its vault) or as a PKCS #12 that is already kept under another password (a certificate whose key was made
-/// elsewhere); both give the same file. It keeps nothing, so whoever calls it decides where the key comes from
-/// and for how long it is held. Packaging a whole set of certificates as one download belongs here too, when
-/// that is wanted.
+/// password the person chose, and several such files with what describes them as one zip. The certificate and
+/// key come as PEM text, the key from the vault, whoever made it. It keeps nothing, so whoever calls it decides
+/// where the key comes from and for how long it is held.
 /// </summary>
 public sealed class CertificateExporter
 {
     public const string Pkcs12ContentType = "application/x-pkcs12";
+    public const string ZipContentType = "application/zip";
+    public const string Pkcs12Extension = ".p12";
 
-    private const string Pkcs12Extension = ".p12";
     private const int MaxNameLength = 60;
 
     /// <summary>
@@ -55,28 +55,6 @@ public sealed class CertificateExporter
         }
     }
 
-    /// <summary>
-    /// A PKCS #12 that is kept under <paramref name="storedPassword"/>, wrapped again under the person's
-    /// <paramref name="password"/> with the same protection as <see cref="Pkcs12(string,string,string,string)"/>.
-    /// Everything the stored file holds goes into the new one.
-    /// </summary>
-    /// <exception cref="CryptographicException">The stored file does not open with its password.</exception>
-    public byte[] Pkcs12(ReadOnlySpan<byte> storedPkcs12, string? storedPassword, string password)
-    {
-        // The keys are opened in memory only, and so that they can be written out again.
-        var bundle = X509CertificateLoader.LoadPkcs12Collection(
-            storedPkcs12, storedPassword, X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.Exportable);
-
-        try
-        {
-            return Wrapped(bundle, password);
-        }
-        finally
-        {
-            Dispose(bundle);
-        }
-    }
-
     /// <summary>The one place that says how a file a person takes away is protected.</summary>
     private static byte[] Wrapped(X509Certificate2Collection bundle, string password) =>
         bundle.ExportPkcs12(Pkcs12ExportPbeParameters.Pbes2Aes256Sha256, password);
@@ -92,6 +70,26 @@ public sealed class CertificateExporter
     /// <summary>A PKCS #12 made here, as a file named after what the person calls the certificate.</summary>
     public static ExportedFile Pkcs12File(string label, byte[] pkcs12) =>
         new(FileName(label, Pkcs12Extension), Pkcs12ContentType, pkcs12);
+
+    /// <summary>
+    /// Several files as one zip, named after what the person calls the whole. Files are written in the order
+    /// given; the caller sees to it that no two share a name.
+    /// </summary>
+    public static ExportedFile Zip(string label, IEnumerable<(string Name, byte[] Content)> files)
+    {
+        using var bytes = new MemoryStream();
+
+        using (var zip = new ZipArchive(bytes, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, content) in files)
+            {
+                using var entry = zip.CreateEntry(name, CompressionLevel.Optimal).Open();
+                entry.Write(content);
+            }
+        }
+
+        return new ExportedFile(FileName(label, ".zip"), ZipContentType, bytes.ToArray());
+    }
 
     /// <summary>
     /// A file name any system takes, made from a label a person typed: letters and digits stay, everything else
