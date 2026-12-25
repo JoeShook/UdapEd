@@ -29,18 +29,20 @@
                    StartIcon="@(AnchorIsLoaded ? Icons.Material.Outlined.VerifiedUser : Icons.Material.Outlined.GppMaybe)"
                    OnClick="OpenAnchorDialog"
                    Class="ml-2 udaped-anchor-status"
-                   data-testid="toolbar-anchor">@AnchorLabel</MudButton>
+                   data-testid="toolbar-anchor"><span class="udaped-appbar-label">@AnchorLabel</span></MudButton>
     </MudTooltip>
 
     <div Class="pl-1 pr-1 ml-2 mr-2 d-flex flex-nowrap udaped-status">
         @if (AppState.ClientRegistrations.SelectedRegistration?.ClientId != null)
         {
+            <div class="d-flex flex-nowrap align-center udaped-status-client">
             <MudTooltip Text="@($"ClientId: {@AppState.ClientRegistrations.SelectedRegistration.ClientId}")" >
             <MudText Color="Color.Secondary">
                 ClientId: @AppState.ClientRegistrations.SelectedRegistration.ClientId.TrimForDisplay(10, "...")
             </MudText>
             </MudTooltip>
             <CopyToClipboard CopyText="@AppState.ClientRegistrations.SelectedRegistration.ClientId" HoverText="Copy ClientId" />
+            </div>
         }
        
         <MudText Class="ml-4"
@@ -55,6 +57,8 @@
         }
     </div>
    
+   @* Links out: the first things to give way on a narrow screen. *@
+   <div class="d-flex flex-nowrap align-center udaped-appbar-extras">
    <MudTooltip Text="HL7 UDAP Security IG">
    <MudImage
        Class="cursor-pointer mud-ripple udaped-appbar-badge"
@@ -71,6 +75,7 @@
    </MudTooltip>
    <MudIconButton Icon="@Icons.Custom.Brands.GitHub" Color="Color.Inherit"
                    Href="https://github.com/JoeShook" Target="_blank" aria-label="GitHub" />
+   </div>
    <MudTooltip Text="@(IsDarkMode ? "Switch to light theme" : "Switch to dark theme")">
        <MudIconButton Icon="@(IsDarkMode ? Icons.Material.Outlined.LightMode : Icons.Material.Outlined.DarkMode)"
                       Color="Color.Inherit" OnClick="ToggleDarkMode" aria-label="Toggle dark theme" />
@@ -80,9 +85,13 @@
        @if (_account.SignedIn)
        {
            <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true"
-                    Label="@_account.DisplayName.TrimForDisplay(24, "...")" Variant="Variant.Text" Color="Color.Inherit"
-                    StartIcon="@Icons.Material.Outlined.AccountCircle" EndIcon="@Icons.Material.Filled.ArrowDropDown"
-                    data-testid="toolbar-account">
+                    Class="udaped-account" data-testid="toolbar-account">
+               <ActivatorContent>
+                   <MudButton Variant="Variant.Text" Color="Color.Inherit" aria-label="Account menu" OnClick="@context.ToggleAsync"
+                              StartIcon="@Icons.Material.Outlined.AccountCircle" EndIcon="@Icons.Material.Filled.ArrowDropDown">
+                       <span class="udaped-appbar-label">@_account.DisplayName.TrimForDisplay(24, "...")</span>
+                   </MudButton>
+               </ActivatorContent>
                <ChildContent>
                    @if (!string.IsNullOrEmpty(_account.Email))
                    {

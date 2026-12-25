@@ -90,6 +90,40 @@ code, kbd, samp, pre {
     flex-shrink: 0;
 }
 
+/* The app bar on a narrow screen: the menu, the anchor and the account stay in reach, the rest gives way. */
+@media (max-width: 959.98px) {
+    .udaped-appbar-extras,
+    .udaped-status-client,
+    .udaped-account .udaped-appbar-label {
+        display: none !important;
+    }
+
+    .udaped-status {
+        min-width: 0;
+        overflow: hidden;
+    }
+}
+
+@media (max-width: 599.98px) {
+    .udaped-wordmark,
+    .udaped-status,
+    .udaped-anchor-status .udaped-appbar-label {
+        display: none !important;
+    }
+
+    .udaped-lockup {
+        margin-right: 4px;
+    }
+
+    .udaped-anchor-status {
+        min-width: 0;
+    }
+
+    .udaped-anchor-status .mud-button-icon-start {
+        margin: 0;
+    }
+}
+
 .udaped-appbar-badge {
     height: 32px;
     width: 32px;
