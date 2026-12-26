@@ -23,6 +23,16 @@
 
 @code {
 
+    /// <summary>
+    /// Where a person's settings are kept has changed, or the settings themselves have. It stays until the person
+    /// closes it: it is said once, and may come while they are looking elsewhere.
+    /// </summary>
+    private void TellAboutSettings(string message) => Snackbar.Add(message, Severity.Info, options =>
+    {
+        options.RequireInteraction = true;
+        options.ShowCloseIcon = true;
+    });
+
     [Parameter] public RenderFragment ChildContent { get; set; } = null!;
 
     private List<string> _certDefaultBaseUrls = new List<string>();
@@ -545,7 +555,7 @@
                     _profileRevision = revision.Value;
                     await ProfileIsInStep(profile);
                     _profileSync = true;
-                    Snackbar.Add("The settings in this browser are now saved to your account.", Severity.Info);
+                    TellAboutSettings("The settings in this browser are now saved to your account.");
                     return;
                 }
 
@@ -613,7 +623,7 @@
             {
                 _profileRevision = revision;
                 await ProfileIsInStep(profile);
-                Snackbar.Add("What this browser held was added to your account's settings.", Severity.Info);
+                TellAboutSettings("What this browser held was added to your account's settings.");
                 return;
             }
 
@@ -723,7 +733,7 @@
             if (await AccountService.GetProfileAsync() is { } server)
             {
                 await ApplyServerProfile(server);
-                Snackbar.Add("Your account's settings were changed in another browser. This one now shows them.", Severity.Info);
+                TellAboutSettings("Your account's settings were changed in another browser. This one now shows them.");
                 await InvokeAsync(StateHasChanged);
             }
         }

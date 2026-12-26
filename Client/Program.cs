@@ -26,7 +26,9 @@ builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 
 
-builder.Services.AddSingleton(sp => new HttpClient
+// Every call to the server goes through this one client, so every one of them shows as waiting.
+builder.Services.AddSingleton<ServerActivity>();
+builder.Services.AddSingleton(sp => new HttpClient(new ActivityHandler(sp.GetRequiredService<ServerActivity>()) { InnerHandler = new HttpClientHandler() })
 {
     BaseAddress = new Uri(builder.HostEnvironment.BaseAddress)
 });

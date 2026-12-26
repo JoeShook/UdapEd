@@ -5,6 +5,7 @@
 @using UdapEd.Shared.Services
 @inject IIdentityProviderService IdentityProviders
 @inject NavigationManager NavManager
+@inject ServerActivity Activity
 @inject IJSRuntime JSRuntime
 @implements IDisposable
 
@@ -216,7 +217,7 @@
     private void SignOut()
     {
         _expiryWatch?.Cancel();
-        NavManager.NavigateTo(IdentityProviders.SignOutUrl(ReturnPath), forceLoad: true);
+        NavManager.LeaveTo(Activity, IdentityProviders.SignOutUrl(ReturnPath), "Signing out at the identity provider.");
     }
 
     public void Dispose() => _expiryWatch?.Cancel();
@@ -225,7 +226,7 @@
     {
         await Store("on");
         await SignInStarting.InvokeAsync();
-        NavManager.NavigateTo(IdentityProviders.SignInUrl(provider.Name, ReturnPath), forceLoad: true);
+        NavManager.LeaveTo(Activity, IdentityProviders.SignInUrl(provider.Name, ReturnPath), $"Opening {provider.Name}.");
     }
 
     private async Task Forget()
