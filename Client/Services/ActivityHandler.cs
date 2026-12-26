@@ -12,7 +12,7 @@ using UdapEd.Shared.Services;
 namespace UdapEd.Client.Services;
 
 /// <summary>Counts every call the app makes to its server as something the person is waiting for.</summary>
-public sealed class ActivityHandler(ActivityIndicator activity) : DelegatingHandler
+public sealed class ActivityHandler(ServerActivity activity) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {

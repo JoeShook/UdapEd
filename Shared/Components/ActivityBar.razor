@@ -1,6 +1,6 @@
 @* A moving line along the bottom of the app bar while the app waits for a server, and words when it is leaving for another page. *@
 @implements IDisposable
-@inject ActivityIndicator Activity
+@inject ServerActivity Activity
 
 <div class="udaped-activity @(Activity.Busy ? "udaped-activity--busy" : null)" role="status" aria-live="polite" data-testid="activity-bar" data-busy="@(Activity.Busy ? "true" : "false")">
     @if (Activity.Busy)

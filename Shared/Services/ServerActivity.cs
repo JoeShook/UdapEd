@@ -19,7 +19,7 @@ namespace UdapEd.Shared.Services;
 /// A server that has been idle can take many seconds to answer its first request. Without a sign that the click
 /// was taken, a person clicks again or gives up.
 /// </remarks>
-public sealed class ActivityIndicator
+public sealed class ServerActivity
 {
     /// <summary>
     /// How long the notice of leaving stays. The page is normally replaced long before; this ends the notice when
@@ -82,7 +82,7 @@ public sealed class ActivityIndicator
         }
     }
 
-    private sealed class Call(ActivityIndicator indicator) : IDisposable
+    private sealed class Call(ServerActivity activity) : IDisposable
     {
         private int _ended;
 
@@ -90,7 +90,7 @@ public sealed class ActivityIndicator
         {
             if (Interlocked.Exchange(ref _ended, 1) == 0)
             {
-                indicator.End();
+                activity.End();
             }
         }
     }
@@ -105,7 +105,7 @@ public static class ActivityNavigation
     /// address may be on a server that has to wake first.
     /// </summary>
     /// <param name="doing">What is happening, as a sentence: "Opening sign-in."</param>
-    public static void LeaveTo(this NavigationManager navigation, ActivityIndicator activity, string address, string doing)
+    public static void LeaveTo(this NavigationManager navigation, ServerActivity activity, string address, string doing)
     {
         activity.Leaving($"{doing} {ServerMayBeWaking}");
         navigation.NavigateTo(address, forceLoad: true);

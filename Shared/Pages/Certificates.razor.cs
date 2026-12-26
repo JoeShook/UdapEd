@@ -21,7 +21,7 @@ public partial class Certificates
     [Inject] MudBlazor.ISnackbar Snackbar { get; set; } = null!;
     [Inject] IAccountService Accounts { get; set; } = null!;
     [Inject] NavigationManager Nav { get; set; } = null!;
-    [Inject] ActivityIndicator Activity { get; set; } = null!;
+    [Inject] ServerActivity Activity { get; set; } = null!;
 
     /// <summary>Null until the server has said who is signed in.</summary>
     private AccountInfo? _account;
