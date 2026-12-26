@@ -40,7 +40,7 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
         try
         {
             await AccountSignIn.SignInToUdapEdUnderTestAsync(page);
-            await ui.OpenAsync("/tools/certificates", "my-certificates");
+            await ui.OpenAsync("/tools/certificates/mine", "my-certificates");
 
             // Ask: one kind, one name, one click. A refusal fails the test; nothing here asks a second time.
             if (E2ESettings.CertificateKind is { } kind)
@@ -129,7 +129,7 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
             }
 
             // Revoke it, as the person would.
-            await ui.NavigateAsync("tools/certificates", "my-certificates");
+            await ui.NavigateAsync("tools/certificates/mine", "my-certificates");
             await ui.ByTestId($"my-certificate-revoke-{id}").ClickAsync();
             await ui.ByTestId("my-certificate-revoke-confirm").ClickAsync();
             await Assertions.Expect(ui.ByTestId($"my-certificate-state-{id}")).ToHaveTextAsync("Revoked", new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
