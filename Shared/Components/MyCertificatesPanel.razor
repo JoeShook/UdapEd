@@ -8,8 +8,7 @@
    session, revoke one.
    The server orders them from the certificate service and keeps their private keys; a key comes here only
    inside a password-protected file the person asked to download.
-   Where the server keeps no certificates for people (the desktop app, a server without a database) this
-   shows nothing at all. *@
+   Where the server keeps no certificates for people (a server without a database) this says so. *@
 @if (_offer is { Available: true } offer)
 {
     <MudCard Elevation="2" Class="mb-6" data-testid="my-certificates">
@@ -225,6 +224,12 @@
             <MudButton Variant="Variant.Filled" Color="Color.Error" data-testid="certificate-set-delete-confirm">Delete the set</MudButton>
         </YesButton>
     </MudMessageBox>
+}
+else if (_offer != null)
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" data-testid="my-certificates-unavailable">
+        This UdapEd does not keep certificates for accounts.
+    </MudAlert>
 }
 
 @code {

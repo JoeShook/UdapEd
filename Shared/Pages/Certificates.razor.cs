@@ -71,7 +71,19 @@ public partial class Certificates
             "Community name to come", ["ML-DSA-87"], Available: false)
     ];
 
-    private CertificateKind? Selected => Kinds.FirstOrDefault(k => string.Equals(k.Key, Kind, StringComparison.OrdinalIgnoreCase));
+    private const string MineKey = "mine";
+
+    /// <summary>A person's own certificates, kept for their account: a card of its own, for people who are signed in.</summary>
+    private static readonly CertificateKind Mine = new(MineKey, "Your account", "My certificates",
+        "Client certificates of your own, issued for your account: one at a time, or a set with one that works and others made to fail in a known way.",
+        string.Empty, []);
+
+    private static readonly CertificateKind[] KindsWithMine = [Mine, .. Kinds];
+
+    /// <summary>The cards this person sees: their own certificates first when they are signed in.</summary>
+    private CertificateKind[] Cards => _account is { SignedIn: true } ? KindsWithMine : Kinds;
+
+    private CertificateKind? Selected => Cards.FirstOrDefault(k => string.Equals(k.Key, Kind, StringComparison.OrdinalIgnoreCase));
 
     private string subjectAltName = "";
     private List<string> SubjectAltNames { get; set; } = new List<string>();
