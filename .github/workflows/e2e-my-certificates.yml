@@ -1,7 +1,11 @@
 name: E2E - my certificates
 
 # Runs the one end-to-end test of a person's own certificates (Category=MyCertificates in _tests/UdapEd.E2E)
-# against the deployed UdapEd: sign in, ask for a certificate, read how it was issued, use it, revoke it.
+# against the deployed UdapEd: sign in, ask for a certificate, read how it was issued, check that it names where
+# its issuer and its revocation list are and which authority its chain ends at, use it, revoke it.
+#
+# One run covers one kind of certificate. To cover every trust domain, start one run for each, with the kind,
+# the community and the root that go together.
 #
 # Each run has ONE REAL certificate issued by the certificate service (Sigyll) that UdapEd is connected to,
 # and revokes it before it ends, also when a step in between failed. It leaves one revoked certificate in the
@@ -25,6 +29,21 @@ on:
         type: string
         required: false
         default: ""
+      root:
+        description: "Authority the certificate's chain must end at, by a part of its subject (empty: not checked)"
+        type: string
+        required: false
+        default: ""
+      community:
+        description: "With register: the community at FhirLabs that trusts that authority"
+        type: string
+        required: false
+        default: udap://fhirlabs.net/
+      anchor:
+        description: "With register: UdapEd's packaged trust anchor for that community"
+        type: string
+        required: false
+        default: FhirLabs Test CA
       url:
         description: "UdapEd to test. Sign-in works only at an address the accounts server has registered"
         type: string
@@ -74,6 +93,9 @@ jobs:
         UDAPED_E2E_ORDER_CERTIFICATE: "true"
         UDAPED_E2E_CERTIFICATE_REGISTER: ${{ inputs.register && 'true' || 'false' }}
         UDAPED_E2E_CERTIFICATE_KIND: ${{ inputs.kind }}
+        UDAPED_E2E_CERTIFICATE_ROOT: ${{ inputs.root }}
+        UDAPED_COMMUNITY: ${{ inputs.community }}
+        UDAPED_ANCHOR: ${{ inputs.anchor }}
         # The test signs in at the UdapEd under test with the same account the smoke run uses for its certificate.
         UDAPED_CERT_ISSUER_EMAIL: ${{ secrets.E2E_ACCOUNT_EMAIL }}
         UDAPED_CERT_ISSUER_PASSWORD: ${{ secrets.E2E_ACCOUNT_PASSWORD }}
