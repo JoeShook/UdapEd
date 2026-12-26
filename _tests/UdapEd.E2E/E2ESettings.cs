@@ -126,6 +126,12 @@ public static class E2ESettings
     public static string? CertificateKind => Optional("UDAPED_E2E_CERTIFICATE_KIND");
 
     /// <summary>
+    /// The authority the issued certificate's chain must end at, by its subject or a part of it
+    /// (UDAPED_E2E_CERTIFICATE_ROOT). Unset: the top of the chain is written out and not checked.
+    /// </summary>
+    public static string? CertificateRoot => Optional("UDAPED_E2E_CERTIFICATE_ROOT");
+
+    /// <summary>
     /// Register a client with the person's own certificate and get an access token with it
     /// (UDAPED_E2E_CERTIFICATE_REGISTER=true). The authorization server of <see cref="FhirBaseUrl"/> must trust the
     /// authority that issued the certificate, in <see cref="Community"/>.

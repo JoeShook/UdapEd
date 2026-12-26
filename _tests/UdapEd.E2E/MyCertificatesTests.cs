@@ -85,6 +85,26 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
             var details = ui.ByTestId($"my-certificate-details-shown-{id}").Locator("[data-testid='certificate-details']");
             await Assertions.Expect(details).ToContainTextAsync(subjectAltName);
 
+            // A server that is not handed the chain finds the issuer through the certificate, and checks revocation
+            // through it: a certificate without the two addresses registers nowhere that looks.
+            foreach (var address in new[] { "Revocation list (CRL)", "Issuer's certificate (AIA)" })
+            {
+                var value = (await DetailAsync(details, address)).Trim();
+                Assert.True(Uri.TryCreate(value.Split('\n')[0].Trim(), UriKind.Absolute, out _), $"{address} of the issued certificate is \"{value}\", not an address.");
+                output.WriteLine($"{address}: {value}");
+            }
+
+            // The authority at the top is the one this kind of certificate is expected to come from.
+            var chain = details.Locator("[data-testid='certificate-details-chain-entry']");
+            Assert.True(await chain.CountAsync() > 0, "The certificate service gave no certificates of the authorities above the issued one.");
+            var top = (await chain.Last.Locator("code").First.InnerTextAsync()).Trim();
+            output.WriteLine($"The chain ends at {top}");
+
+            if (E2ESettings.CertificateRoot is { } expected)
+            {
+                Assert.Contains(expected, top, StringComparison.OrdinalIgnoreCase);
+            }
+
             if (E2ESettings.RegisterWithOwnCertificate)
             {
                 // Discovery loads the page afresh; the certificate is chosen after it, on the registration page.
@@ -177,6 +197,13 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
         {
             output.WriteLine($"CLEAN UP BY HAND: could not check for a certificate named \"{label}\" ({ex.Message}). Revoke it on the Certificates page if it is there.");
         }
+    }
+
+    /// <summary>The value the details show under a name, or an empty string when the name is not there.</summary>
+    private static async Task<string> DetailAsync(ILocator details, string name)
+    {
+        var value = details.Locator("dt").GetByText(name, new LocatorGetByTextOptions { Exact = true }).Locator("xpath=following-sibling::dd[1]");
+        return await value.CountAsync() == 0 ? string.Empty : await value.First.InnerTextAsync();
     }
 
     /// <summary>The JWT signing algorithm that goes with the key UdapEd made for the certificate.</summary>
