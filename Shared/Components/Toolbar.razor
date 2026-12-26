@@ -119,6 +119,7 @@
            </MudTooltip>
        }
    }
+   <ActivityBar />
 @*   $1$ <MudIconButton Icon="@Icons.Material.Filled.MoreVert" Color="Color.Dark" Edge="Edge.End" /> #1# *@
 </MudAppBar>
 
@@ -151,21 +152,22 @@
     [Inject] IDialogService DialogService { get; set; } = null!;
     [Inject] IAccountService AccountService { get; set; } = null!;
     [Inject] NavigationManager Nav { get; set; } = null!;
+    [Inject] ActivityIndicator Activity { get; set; } = null!;
 
     private AccountInfo _account = new();
 
     /// <summary>Signing in leaves the app and comes back to the page the person was on.</summary>
     // A full page load: the address is the server's, not a page of this app.
-    private void SignOut() => Nav.NavigateTo("account/sign-out", forceLoad: true);
+    private void SignOut() => Nav.LeaveTo(Activity, "account/sign-out", "Signing you out.");
 
     // On the accounts server, where a person's password, passkeys and second step are kept.
-    private void ManageAccount() => Nav.NavigateTo("account/manage", forceLoad: true);
+    private void ManageAccount() => Nav.LeaveTo(Activity, "account/manage", "Opening your account.");
 
     // On the accounts server, which asks for its own sign-in and second step.
-    private void AdministerAccounts() => Nav.NavigateTo("account/administration", forceLoad: true);
+    private void AdministerAccounts() => Nav.LeaveTo(Activity, "account/administration", "Opening account administration.");
 
     private void SignIn() =>
-        Nav.NavigateTo($"account/sign-in?returnUrl={Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri))}", forceLoad: true);
+        Nav.LeaveTo(Activity, $"account/sign-in?returnUrl={Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri))}", "Opening sign-in.");
     bool _drawerOpen = true;
 
     private CertificateStatusViewModel? Anchor => AppState.UdapAnchorCertificateInfo;

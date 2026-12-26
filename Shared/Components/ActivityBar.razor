@@ -1,0 +1,22 @@
+@* A moving line along the bottom of the app bar while the app waits for a server, and words when it is leaving for another page. *@
+@implements IDisposable
+@inject ActivityIndicator Activity
+
+<div class="udaped-activity @(Activity.Busy ? "udaped-activity--busy" : null)" role="status" aria-live="polite" data-testid="activity-bar" data-busy="@(Activity.Busy ? "true" : "false")">
+    @if (Activity.Busy)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Size="Size.Small" Class="udaped-activity-line" />
+    }
+    @if (Activity.Message is { } message)
+    {
+        <div class="udaped-activity-message" data-testid="activity-message">@message</div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized() => Activity.Changed += Refresh;
+
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Activity.Changed -= Refresh;
+}

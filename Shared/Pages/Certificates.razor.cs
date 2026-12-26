@@ -21,6 +21,7 @@ public partial class Certificates
     [Inject] MudBlazor.ISnackbar Snackbar { get; set; } = null!;
     [Inject] IAccountService Accounts { get; set; } = null!;
     [Inject] NavigationManager Nav { get; set; } = null!;
+    [Inject] ActivityIndicator Activity { get; set; } = null!;
 
     /// <summary>Null until the server has said who is signed in.</summary>
     private AccountInfo? _account;
@@ -37,9 +38,9 @@ public partial class Certificates
     }
 
     // Full page loads: these addresses are the server's. Signing in comes back to the page that was asked for.
-    private void SignIn() => Nav.NavigateTo($"account/sign-in?returnUrl={ThisPage}", forceLoad: true);
+    private void SignIn() => Nav.LeaveTo(Activity, $"account/sign-in?returnUrl={ThisPage}", "Opening sign-in.");
 
-    private void CreateAccount() => Nav.NavigateTo($"account/sign-up?returnUrl={ThisPage}", forceLoad: true);
+    private void CreateAccount() => Nav.LeaveTo(Activity, $"account/sign-up?returnUrl={ThisPage}", "Opening account sign-up.");
 
     /// <summary>This page's address within UdapEd, to come back to.</summary>
     private string ThisPage => Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri));

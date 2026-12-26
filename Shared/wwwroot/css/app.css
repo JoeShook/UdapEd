@@ -124,6 +124,42 @@ code, kbd, samp, pre {
     }
 }
 
+/* Waiting for a server: a line along the bottom of the app bar. It fades in after a moment, so a call that
+   answers at once does not flash. */
+.udaped-activity {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.udaped-activity--busy {
+    opacity: 1;
+    transition: opacity 0.15s linear 0.25s;
+}
+
+.udaped-activity-line.mud-progress-linear {
+    height: 3px;
+}
+
+.udaped-activity-message {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    padding: 8px 14px;
+    border: 1px solid var(--udaped-rule);
+    border-radius: 6px;
+    background: var(--mud-palette-surface);
+    color: var(--mud-palette-text-primary);
+    font-size: 0.875rem;
+    box-shadow: var(--mud-elevation-4);
+}
+
 .udaped-appbar-badge {
     height: 32px;
     width: 32px;
