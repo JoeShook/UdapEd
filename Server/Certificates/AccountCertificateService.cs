@@ -43,7 +43,7 @@ public sealed record CertificateWithKey(byte[] Pkcs12, string Password);
 /// that is not theirs is, to them, not there.
 /// </summary>
 public sealed class AccountCertificateService(
-    AccountCertificateStore store, SigyllClient sigyll, PrivateKeyVaults vaults, ISubjectAltNameBuilder names, CertificateExporter exporter,
+    AccountCertificateStore store, SigyllClient sigyll, PrivateKeyVaults vaults, CertificateExporter exporter,
     IOptions<AccountCertificateOptions> options, ILogger<AccountCertificateService> logger, TimeProvider? clock = null)
 {
     /// <summary>The kind of key these are, to the key vault: a vault of their own, apart from UdapEd's client keys.</summary>
@@ -77,11 +77,9 @@ public sealed class AccountCertificateService(
             offer.Profiles = [.. granted.Select(Offered)];
             offer.Connected = true;
 
-            if (granted.Count > 0)
-            {
-                // Sigyll gives the same prefixes with every profile: they are set for UdapEd, not for a profile.
-                offer.NamesFrom = names.Describe(requestOrigin, granted[0].UriPrefixes);
-            }
+            // Sigyll gives the same prefixes with every profile: they are set for UdapEd, not for a profile.
+            offer.RequiredPrefixes = granted.Count > 0 ? [.. granted[0].UriPrefixes] : [];
+            offer.NamePrefix = offer.RequiredPrefixes.Count > 0 ? offer.RequiredPrefixes[0] : OwnPrefix(requestOrigin);
         }
         catch (SigyllException ex)
         {
@@ -89,6 +87,14 @@ public sealed class AccountCertificateService(
         }
 
         return offer;
+    }
+
+    /// <summary>What a name is suggested to start with where the certificate service sets no prefix: this UdapEd's own address.</summary>
+    private string OwnPrefix(string requestOrigin)
+    {
+        var origin = string.IsNullOrWhiteSpace(Options.PublicOrigin) ? requestOrigin : Options.PublicOrigin;
+
+        return Options.SubjectAltNamePrefix.Replace("{origin}", origin.Trim().TrimEnd('/'), StringComparison.Ordinal);
     }
 
     /// <summary>The person's certificates, newest first.</summary>
@@ -147,6 +153,15 @@ public sealed class AccountCertificateService(
                 $"Give the certificate a name of at most {MyCertificateRequest.MaxLabelLength} characters.", invalid: true);
         }
 
+        // The name is the person's to choose and goes into the certificate as typed. Whether this UdapEd may
+        // ask for it is the certificate service's rule, and its refusal is passed on in its own words.
+        var subjectAltName = request.SubjectAltName ?? string.Empty;
+
+        if (SubjectAltNameRules.Problem(subjectAltName) is { } unusable)
+        {
+            throw new AccountCertificateException(unusable, invalid: true);
+        }
+
         var vault = vaults.For(VaultPurpose);
 
         if (vault.Problem is { } problem)
@@ -164,7 +179,6 @@ public sealed class AccountCertificateService(
 
         var profile = await ProfileAsync(request, token);
         var id = Guid.NewGuid();
-        var subjectAltName = names.Build(new SubjectAltNameContext(id, requestOrigin, owner.Issuer, owner.Subject, profile.TrustDomain, profile.UriPrefixes));
         var algorithm = CertificateKeys.Choose(profile.KeyAlgorithms);
 
         using var key = CertificateKeys.Create(algorithm);

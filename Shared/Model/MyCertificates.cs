@@ -24,10 +24,14 @@ public class MyCertificateOffer
     public List<MyCertificateProfile> Profiles { get; set; } = [];
 
     /// <summary>
-    /// One sentence about where a certificate's subject alternative name comes from: the prefix the certificate
-    /// service set for this UdapEd, or this UdapEd's own address. Null when nothing is offered.
+    /// What the page suggests a certificate's subject alternative name starts with: the first prefix the
+    /// certificate service set for this UdapEd, or this UdapEd's own address. A suggestion only: the person
+    /// types the name.
     /// </summary>
-    public string? NamesFrom { get; set; }
+    public string? NamePrefix { get; set; }
+
+    /// <summary>What the certificate service says a URI name from this UdapEd must start with; empty when it sets no limit.</summary>
+    public List<string> RequiredPrefixes { get; set; } = [];
 
     /// <summary>How many certificates a person may have that are issued and not yet expired.</summary>
     public int MaxPerAccount { get; set; }
@@ -49,7 +53,10 @@ public class MyCertificateProfile
     public string KeyAlgorithm { get; set; } = string.Empty;
 }
 
-/// <summary>A request for a certificate. The person chooses the kind and a name for it; UdapEd chooses the rest.</summary>
+/// <summary>
+/// A request for a certificate. The person chooses the kind, what to call it and the URI it names; UdapEd
+/// makes the key.
+/// </summary>
 public class MyCertificateRequest
 {
     public const int MaxLabelLength = 64;
@@ -60,6 +67,9 @@ public class MyCertificateRequest
 
     /// <summary>What the person calls the certificate. It is also the common name in the certificate's subject.</summary>
     public string Label { get; set; } = string.Empty;
+
+    /// <summary>The URI the certificate names, written into it exactly as given. See <see cref="SubjectAltNameRules"/>.</summary>
+    public string SubjectAltName { get; set; } = string.Empty;
 
     /// <summary>
     /// True to get back, with the answer, how the certificate was issued: the key, the signing request, what

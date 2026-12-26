@@ -128,10 +128,10 @@
             else
             {
                 <MudText Typo="Typo.body2" Class="mb-2">
-                    Choose the kind of certificate and give it a name you will recognise. UdapEd makes the key and chooses the certificate's subject alternative name; you may hold @offer.MaxPerAccount at a time.
-                    @if (!string.IsNullOrEmpty(offer.NamesFrom))
+                    Choose the kind of certificate, give it a name you will recognise, and say which URI it names: its subject alternative name, written into the certificate exactly as you type it. UdapEd makes the key; you may hold @offer.MaxPerAccount at a time.
+                    @if (offer.RequiredPrefixes.Count > 0)
                     {
-                        <span data-testid="my-certificates-names-from">@offer.NamesFrom</span>
+                        <span data-testid="my-certificates-required-prefixes">Sigyll issues this UdapEd only names that start with @string.Join(" or ", offer.RequiredPrefixes).</span>
                     }
                 </MudText>
                 <div class="d-flex align-start flex-wrap gap-4">
@@ -153,8 +153,14 @@
                                       MaxLength="@MyCertificateRequest.MaxLabelLength" HelperText="For example: My laptop" Disabled="_busy"
                                       data-testid="my-certificates-label" />
                     </div>
+                    <div style="flex: 1 1 420px; max-width: 640px; min-width: 0;">
+                        <MudTextField T="string" @bind-Value="_subjectAltName" Label="Subject alternative name" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                                      MaxLength="@SubjectAltNameRules.MaxLength" Placeholder="@SuggestedName" OnKeyDown="FillSuggestedName"
+                                      Error="@(NameProblem != null)" ErrorText="@NameProblem" HelperText="@NameHelp" Disabled="_busy"
+                                      data-testid="my-certificates-san" />
+                    </div>
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-1" OnClick="Order"
-                               Disabled="@(_busy || _profile == null || string.IsNullOrWhiteSpace(_label))" data-testid="my-certificates-order">
+                               Disabled="@(_busy || _profile == null || string.IsNullOrWhiteSpace(_label) || SubjectAltNameRules.Problem(_subjectAltName) != null)" data-testid="my-certificates-order">
                         Ask for a certificate
                     </MudButton>
                 </div>
@@ -366,6 +372,28 @@ else if (_offer != null)
     private MyCertificateSet? _deletingSet;
     private MyCertificateProfile? _profile;
     private string _label = string.Empty;
+    private string _subjectAltName = string.Empty;
+
+    /// <summary>The name shown as the hint: the suggested prefix and the certificate's name, as <see cref="SubjectAltNameRules.Suggest"/> makes it.</summary>
+    private string? SuggestedName => SubjectAltNameRules.Suggest(_offer?.NamePrefix, _label);
+
+    /// <summary>What is wrong with the name typed so far; nothing while the field is still empty.</summary>
+    private string? NameProblem => _subjectAltName.Length == 0 ? null : SubjectAltNameRules.Problem(_subjectAltName);
+
+    private string NameHelp => _subjectAltName.Length > 0
+        ? "Any URI. A UDAP client is registered under exactly this name."
+        : SuggestedName != null
+            ? "Press Tab to use the name shown, or type any URI."
+            : "Any URI. Give the certificate a name first to get a suggestion.";
+
+    /// <summary>Tab in the empty field takes the name shown as its hint.</summary>
+    private void FillSuggestedName(KeyboardEventArgs key)
+    {
+        if (key is { Key: "Tab", ShiftKey: false } && _subjectAltName.Length == 0 && SuggestedName is { } suggested)
+        {
+            _subjectAltName = suggested;
+        }
+    }
     private bool _busy;
 
     // The question asked before revoking, and the certificate it is about.
@@ -525,9 +553,11 @@ else if (_offer != null)
         {
             var issued = await MyCertificates.OrderAsync(new MyCertificateRequest
             {
-                TrustDomain = _profile!.TrustDomain, Profile = _profile.Profile, Label = _label.Trim(), ShowMechanics = true
+                TrustDomain = _profile!.TrustDomain, Profile = _profile.Profile, Label = _label.Trim(),
+                SubjectAltName = _subjectAltName, ShowMechanics = true
             });
             _label = string.Empty;
+            _subjectAltName = string.Empty;
 
             if (issued.Mechanics != null)
             {

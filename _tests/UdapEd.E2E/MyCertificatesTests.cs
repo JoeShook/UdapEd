@@ -51,6 +51,13 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
             }
 
             await ui.InputOf("my-certificates-label").FillAsync(label);
+
+            // Tab in the empty name field takes the name the page suggests from the label.
+            var name = ui.InputOf("my-certificates-san");
+            await name.FocusAsync();
+            await name.PressAsync("Tab");
+            await Assertions.Expect(name).Not.ToHaveValueAsync(string.Empty);
+            output.WriteLine($"Subject alternative name asked for: {await name.InputValueAsync()}");
             ordered = true;
             await ui.ByTestId("my-certificates-order").ClickAsync();
 
