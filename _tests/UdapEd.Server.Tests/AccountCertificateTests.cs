@@ -117,8 +117,15 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
         return factory;
     }
 
-    private static Task<HttpResponseMessage> Ask(HttpClient person, string label = "My laptop", string profile = Profile, bool showMechanics = false) =>
-        person.PostAsJsonAsync(Mine, new MyCertificateRequest { TrustDomain = Domain, Profile = profile, Label = label, ShowMechanics = showMechanics });
+    /// <summary>The name a person would get by pressing Tab at udaped.fhirlabs.net after calling the certificate "My laptop".</summary>
+    private const string Name = "https://udaped.fhirlabs.net/client/my-laptop";
+
+    private static Task<HttpResponseMessage> Ask(
+        HttpClient person, string label = "My laptop", string profile = Profile, bool showMechanics = false, string name = Name) =>
+        person.PostAsJsonAsync(Mine, new MyCertificateRequest
+        {
+            TrustDomain = Domain, Profile = profile, Label = label, SubjectAltName = name, ShowMechanics = showMechanics
+        });
 
     /// <summary>
     /// Nothing that could be used again is in what goes to the page: no access token, no whole JWT (so no
@@ -175,7 +182,7 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
         var issued = JsonSerializer.Deserialize<MyCertificate>(body, Web)!;
 
         // The name is the server's own: this UdapEd's address, then the certificate's id. The person typed none of it.
-        issued.SubjectAltName.ShouldBe($"https://localhost/client/{issued.Id:N}");
+        issued.SubjectAltName.ShouldBe(Name);
         issued.Label.ShouldBe("My laptop");
         issued.State.ShouldBe(MyCertificate.Issued);
         issued.KeyAlgorithm.ShouldBe(CertificateKeys.EcdsaP384);
@@ -581,26 +588,59 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
     }
 
     [Fact]
-    public async Task WhenSigyllSetsAPrefixForUdapEdEveryNameStartsWithItAndThePageSaysSo()
+    public async Task TheCertificateNamesExactlyWhatThePersonTyped()
     {
         var server = await ConnectedServer();
         using var person = server.SignedIn(Person());
 
-        // Without a prefix the name comes from this UdapEd's own address, and the page says that.
+        // A trailing slash, upper case, another host: none of it is tidied, so a person can make any case they want to test.
+        foreach (var name in new[] { "https://Client.Example/Apps/One/", "urn:oid:2.999.1#T-TREAT", Name })
+        {
+            var response = await Ask(person, name: name);
+            var body = await response.Content.ReadAsStringAsync();
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+
+            JsonSerializer.Deserialize<MyCertificate>(body, Web)!.SubjectAltName.ShouldBe(name);
+            var sent = _sigyll.LastOrder!.Value.GetProperty("subjectAltNames").EnumerateArray().ShouldHaveSingleItem();
+            sent.GetProperty("type").GetString().ShouldBe("uri");
+            sent.GetProperty("value").GetString().ShouldBe(name);
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("client/my-laptop")]
+    [InlineData("https://client.example/my laptop")]
+    public async Task ANameThatIsNoUriIsRefusedBeforeAKeyIsMadeOrSigyllIsAsked(string name)
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+
+        var response = await Ask(person, name: name);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).ShouldContain(SubjectAltNameRules.Problem(name)!);
+        _sigyll.LastOrder.ShouldBeNull();
+        (await Rows()).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ThePageIsToldWhatToSuggestAndWhatSigyllRequires()
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+
+        // Without a prefix from Sigyll the suggestion starts at this UdapEd's own address, and nothing is required.
         var before = (await person.GetFromJsonAsync<MyCertificateOffer>($"{Mine}/profiles"))!;
-        before.NamesFrom.ShouldBe("Names start with https://localhost/client/ which is this UdapEd's own address.");
-        (await Order(person, "Before")).SubjectAltName.ShouldStartWith("https://localhost/client/");
+        before.NamePrefix.ShouldBe("https://localhost/client/");
+        before.RequiredPrefixes.ShouldBeEmpty();
 
         _sigyll.UriPrefixes.Add("https://udaped.fhirlabs.net/client/");
+        _sigyll.UriPrefixes.Add("https://second.example/");
 
         var offer = (await person.GetFromJsonAsync<MyCertificateOffer>($"{Mine}/profiles"))!;
-        offer.NamesFrom.ShouldBe("Names start with https://udaped.fhirlabs.net/client/ as set for UdapEd in Sigyll.");
-
-        var ordered = await Order(person, "After");
-        ordered.SubjectAltName.ShouldBe($"https://udaped.fhirlabs.net/client/{ordered.Id:N}");
-        var sent = _sigyll.LastOrder!.Value.GetProperty("subjectAltNames").EnumerateArray().ShouldHaveSingleItem();
-        sent.GetProperty("type").GetString().ShouldBe("uri");
-        sent.GetProperty("value").GetString().ShouldBe(ordered.SubjectAltName);
+        offer.NamePrefix.ShouldBe("https://udaped.fhirlabs.net/client/");
+        offer.RequiredPrefixes.ShouldBe(["https://udaped.fhirlabs.net/client/", "https://second.example/"]);
     }
 
     [Fact]
@@ -608,26 +648,16 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
     {
         var server = await ConnectedServer();
         using var person = server.SignedIn(Person());
-        _sigyll.UriPrefixes.Add("https://udaped.fhirlabs.net/client/");
+        _sigyll.UriPrefixes.Add("https://elsewhere.example/apps/");
 
-        // The prefix changes at Sigyll between reading the profiles and the order: the name no longer fits.
-        _sigyll.InFront = request =>
-        {
-            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/api/v1/certificates")
-            {
-                _sigyll.UriPrefixes[0] = "https://elsewhere.example/apps/";
-            }
-
-            return null;
-        };
-
+        // UdapEd does not judge the name against the prefixes: the person may type anything, and Sigyll says no.
         var response = await Ask(person, showMechanics: true);
         var said = await response.Content.ReadAsStringAsync();
 
         response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         var refusal = JsonSerializer.Deserialize<MyCertificateRefusal>(said, Web)!;
         refusal.Message.ShouldStartWith("Sigyll refused while ordering the certificate. Sigyll said: The client may not ask for that name. " +
-            "This app may ask only for uri names that start with https://elsewhere.example/apps/. Not allowed: uri 'https://udaped.fhirlabs.net/client/");
+            "This app may ask only for uri names that start with https://elsewhere.example/apps/. Not allowed: uri 'https://udaped.fhirlabs.net/client/my-laptop'");
         var answer = refusal.Mechanics.ShouldNotBeNull().Exchanges[^1];
         answer.Status.ShouldBe(403);
         answer.ResponseBody.ShouldNotBeNull().ShouldContain("name-not-allowed");
@@ -948,69 +978,24 @@ public class AccountCertificateChoiceTests
         Should.Throw<ArgumentOutOfRangeException>(() => CertificateKeys.Create("ML-DSA-65"));
 
     [Theory]
-    [InlineData(null, null, "https://localhost:7041/client/0123456789abcdef0123456789abcdef")]
-    [InlineData(null, "https://udaped.fhirlabs.net/", "https://udaped.fhirlabs.net/client/0123456789abcdef0123456789abcdef")]
-    [InlineData("urn:udaped:{id}", null, "urn:udaped:0123456789abcdef0123456789abcdef")]
-    [InlineData("{origin}/apps/{id}/fhir", "https://udaped.example", "https://udaped.example/apps/0123456789abcdef0123456789abcdef/fhir")]
-    public void TheNameIsTheTemplateFilledIn(string? template, string? publicOrigin, string expected)
-    {
-        var options = new AccountCertificateOptions { PublicOrigin = publicOrigin };
+    [InlineData("https://udaped.fhirlabs.net/client/", "My laptop", "https://udaped.fhirlabs.net/client/my-laptop")]
+    [InlineData("https://udaped.fhirlabs.net/client/", "  Joe's 2nd  App!! ", "https://udaped.fhirlabs.net/client/joes-2nd-app")]
+    [InlineData("urn:udaped:", "RSA", "urn:udaped:rsa")]
+    [InlineData("https://udaped.fhirlabs.net/client/", "", null)]
+    [InlineData("https://udaped.fhirlabs.net/client/", "***", null)]
+    [InlineData(null, "My laptop", null)]
+    public void TheSuggestedNameIsThePrefixAndTheCertificatesNameInLowerCaseWithHyphens(string? prefix, string label, string? expected) =>
+        SubjectAltNameRules.Suggest(prefix, label).ShouldBe(expected);
 
-        if (template != null)
-        {
-            options.SubjectAltNameTemplate = template;
-        }
-
-        var context = new SubjectAltNameContext(
-            Guid.Parse("01234567-89ab-cdef-0123-456789abcdef"), "https://localhost:7041", "https://accounts.example/", "someone", "udap://test-community", []);
-
-        new TemplateSubjectAltNameBuilder(Options.Create(options)).Build(context).ShouldBe(expected);
-    }
+    [Theory]
+    [InlineData("https://udaped.fhirlabs.net/client/my-laptop")]
+    [InlineData("https://Client.Example/Apps/One/")]
+    [InlineData("urn:oid:2.999.1#T-TREAT")]
+    public void AnyUriIsTakenAsAName(string name) => SubjectAltNameRules.Problem(name).ShouldBeNull();
 
     [Fact]
-    public void WithAPrefixFromSigyllTheNameIsThatPrefixAndTheIdAndTheTemplateIsNotUsed()
-    {
-        var builder = new TemplateSubjectAltNameBuilder(Options.Create(new AccountCertificateOptions
-        {
-            PublicOrigin = "https://udaped.example", SubjectAltNameTemplate = "{origin}/apps/{id}/fhir"
-        }));
-        var id = Guid.Parse("01234567-89ab-cdef-0123-456789abcdef");
-        string[] prefixes = ["https://udaped.fhirlabs.net/client/", "https://second.example/"];
-
-        builder.Build(new SubjectAltNameContext(id, "https://localhost:7041", "https://accounts.example/", "someone", "udap://test-community", prefixes))
-            .ShouldBe("https://udaped.fhirlabs.net/client/0123456789abcdef0123456789abcdef");
-
-        builder.Describe("https://localhost:7041", prefixes)
-            .ShouldBe("Names start with https://udaped.fhirlabs.net/client/ as set for UdapEd in Sigyll.");
-        builder.Describe("https://localhost:7041", [])
-            .ShouldBe("Names start with https://udaped.example/apps/ which is this UdapEd's own address.");
-        new TemplateSubjectAltNameBuilder(Options.Create(new AccountCertificateOptions())).Describe("https://localhost:7041", [])
-            .ShouldBe("Names start with https://localhost:7041/client/ which is this UdapEd's own address.");
-    }
-
-    [Theory]
-    [InlineData("udaped/client/")]
-    [InlineData("https://udaped example/client/")]
-    public void APrefixThatMakesNoUriIsRefused(string prefix)
-    {
-        var builder = new TemplateSubjectAltNameBuilder(Options.Create(new AccountCertificateOptions()));
-
-        Should.Throw<InvalidOperationException>(() => builder.Build(
-                new SubjectAltNameContext(Guid.NewGuid(), "https://localhost", "https://accounts.example/", "someone", "udap://test-community", [prefix])))
-            .Message.ShouldContain(prefix);
-    }
-
-    [Theory]
-    [InlineData("{origin}/client/")]
-    [InlineData("client/{id}")]
-    [InlineData("{origin}/client {id}")]
-    public void ATemplateThatMakesNoUsableUriIsRefused(string template)
-    {
-        var builder = new TemplateSubjectAltNameBuilder(Options.Create(new AccountCertificateOptions { SubjectAltNameTemplate = template }));
-
-        Should.Throw<InvalidOperationException>(() => builder.Build(
-            new SubjectAltNameContext(Guid.NewGuid(), "https://localhost", "https://accounts.example/", "someone", "udap://test-community", [])));
-    }
+    public void ANameLongerThanTheLimitIsNotTaken() =>
+        SubjectAltNameRules.Problem("https://client.example/" + new string('a', SubjectAltNameRules.MaxLength)).ShouldNotBeNull();
 
     [Theory]
     [InlineData(null, "projects/p/secrets/udaped-sigyll-key", "projects/p/secrets/udaped-account-certificate-keys")]

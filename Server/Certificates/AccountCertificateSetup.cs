@@ -20,10 +20,10 @@ public class AccountCertificateOptions
     public const string DefaultKeySecret = "udaped-account-certificate-keys";
 
     /// <summary>
-    /// The URI each certificate names. <c>{origin}</c> is this UdapEd's public address (<see cref="PublicOrigin"/>)
-    /// and <c>{id}</c> a new random id, so no two certificates share a name.
+    /// What the page suggests a certificate's name starts with when the certificate service sets no prefix for
+    /// this UdapEd. <c>{origin}</c> is this UdapEd's public address (<see cref="PublicOrigin"/>).
     /// </summary>
-    public string SubjectAltNameTemplate { get; set; } = "{origin}/client/{id}";
+    public string SubjectAltNamePrefix { get; set; } = "{origin}/client/";
 
     /// <summary>
     /// This UdapEd's public address, for example https://udaped.fhirlabs.net. Left out, it is the address the
@@ -61,7 +61,6 @@ public static class AccountCertificateSetup
     public static void AddAccountCertificates(this WebApplicationBuilder builder)
     {
         builder.Services.Configure<AccountCertificateOptions>(builder.Configuration.GetSection(AccountCertificateOptions.Section));
-        builder.Services.TryAddSingleton<ISubjectAltNameBuilder, TemplateSubjectAltNameBuilder>();
         builder.Services.AddSingleton<AccountCertificateStore>();
         builder.Services.AddSingleton<CertificateExporter>();
         builder.Services.AddSingleton<AccountCertificateService>();
