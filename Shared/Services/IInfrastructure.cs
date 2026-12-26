@@ -61,7 +61,7 @@ public interface IInfrastructure
     /// </summary>
     Task RemoveIntermediatesFromX5c(string? certContext = null);
 
-    Task<string?> GetCrldata(string url);
+    Task<CrlDescription> GetCrldata(string url);
     Task<X509CacheSettings?> GetX509StoreCache(string thumbprint);
     Task<CrlFileCacheSettings?> GetCryptNetUrlCache(string? path);
     Task RemoveFromX509Store(X509CacheSettings? settings);

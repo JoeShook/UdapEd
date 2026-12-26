@@ -91,7 +91,7 @@ public partial class CertificateViewer : ComponentBase
     public EventCallback<CertificateViewModel?> IntermediateResolvedEvent { get; set; }
 
     [Parameter]
-    public EventCallback<string?> CrlResolvedEvent { get; set; }
+    public EventCallback<CrlDescription?> CrlResolvedEvent { get; set; }
 
     [Parameter]
     public EventCallback<CrlFileCacheSettings?> CrlCachedEvent { get; set; }

@@ -30,7 +30,7 @@ public partial class CertificatePKIViewer : ComponentBase
 
     private CertificateViewModel? IntermediateCertificate { get; set; }
 
-    private string? Crl { get; set; }
+    private CrlDescription? Crl { get; set; }
     public CrlFileCacheSettings? CrlUrlCache { get; set; }
 
 

@@ -1,0 +1,57 @@
+@* A resolved certificate revocation list: its facts as label and value, then one block for each revoked
+   certificate. Values wrap anywhere, so a long issuer or serial number never forces the panel wider. *@
+@if (Crl.Problem != null)
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" data-testid="crl-problem">@Crl.Problem</MudAlert>
+}
+else
+{
+    <dl class="udaped-crl-facts" data-testid="crl-facts">
+        <dt>Issuer</dt>
+        <dd>@Crl.Issuer</dd>
+        <dt>This update</dt>
+        <dd title="@Local(Crl.ThisUpdate)">@Utc(Crl.ThisUpdate)</dd>
+        @if (Crl.NextUpdate is { } next)
+        {
+            <dt>Next update</dt>
+            <dd title="@Local(next)">@Utc(next)</dd>
+        }
+        @if (Crl.Number != null)
+        {
+            <dt>CRL number</dt>
+            <dd>@Crl.Number</dd>
+        }
+        <dt>Signature</dt>
+        <dd>@Crl.SignatureAlgorithm</dd>
+        <dt>Version</dt>
+        <dd>@Crl.Version</dd>
+    </dl>
+
+    @if (Crl.Revoked.Count == 0)
+    {
+        <MudText Typo="Typo.body2" data-testid="crl-none-revoked">No certificates are revoked.</MudText>
+    }
+    else
+    {
+        <MudText Typo="Typo.subtitle2" Class="mb-1" data-testid="crl-revoked-count">Revoked certificates: @Crl.Revoked.Count</MudText>
+        @* One block for each, not a table: this panel is often narrow, and a block wraps where columns would clip. *@
+        <ul class="udaped-crl-revoked" data-testid="crl-revoked">
+            @foreach (var revoked in Crl.Revoked)
+            {
+                <li>
+                    <span class="udaped-crl-serial" title="Serial number, hexadecimal">@revoked.SerialNumber</span>
+                    <span class="udaped-crl-when" title="@Local(revoked.RevokedAt)">Revoked @Utc(revoked.RevokedAt)</span>
+                    <span class="udaped-crl-reason">Reason: @(revoked.Reason ?? "not given")</span>
+                </li>
+            }
+        </ul>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public CrlDescription Crl { get; set; } = null!;
+
+    private static string Utc(DateTimeOffset time) => time.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss") + " UTC";
+
+    private static string Local(DateTimeOffset time) => "Your time: " + time.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz");
+}

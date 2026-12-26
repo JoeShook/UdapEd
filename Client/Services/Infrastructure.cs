@@ -176,18 +176,22 @@ public class Infrastructure : IInfrastructure
         }
     }
 
-    public async Task<string?> GetCrldata(string url)
+    public async Task<CrlDescription> GetCrldata(string url)
     {
+        const string unread = "The revocation list could not be read.";
+
         try
         {
-            var response = await _httpClient.GetAsync($"Infrastructure/GetCrldata?url={url}");
+            using var response = await _httpClient.GetAsync($"Infrastructure/GetCrldata?url={Uri.EscapeDataString(url)}");
 
-            return await response.Content.ReadAsStringAsync();
+            return response.IsSuccessStatusCode
+                ? await response.Content.ReadFromJsonAsync<CrlDescription>() ?? CrlDescription.Unreadable(unread)
+                : CrlDescription.Unreadable(unread);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed GetCertificateData from list");
-            return null;
+            _logger.LogError(ex, "Failed to read a revocation list");
+            return CrlDescription.Unreadable(unread);
         }
     }
 

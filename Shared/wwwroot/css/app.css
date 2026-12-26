@@ -1559,3 +1559,13 @@ textarea.pre {
 .udaped-mechanics-link {
     color: var(--mud-palette-text-secondary);
 }
+
+/* A resolved revocation list: label and value pairs that wrap, then the revoked certificates. */
+.udaped-crl-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0 0 16px; font-size: .875rem; }
+.udaped-crl-facts dt { font-weight: 600; white-space: nowrap; }
+.udaped-crl-facts dd { margin: 0; overflow-wrap: anywhere; }
+.udaped-crl-revoked { list-style: none; margin: 0; padding: 0; border: 1px solid var(--mud-palette-lines-default); border-radius: var(--mud-default-borderradius); font-size: .875rem; }
+.udaped-crl-revoked li { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 8px 12px; }
+.udaped-crl-revoked li + li { border-top: 1px solid var(--mud-palette-lines-default); }
+.udaped-crl-revoked .udaped-crl-serial { flex: 1 1 100%; font-weight: 600; }
+.udaped-crl-serial { font-family: var(--mud-typography-code-family, ui-monospace, Consolas, monospace); overflow-wrap: anywhere; word-break: break-all; }
