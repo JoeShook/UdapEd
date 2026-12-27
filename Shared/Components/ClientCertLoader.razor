@@ -80,7 +80,7 @@
         </MudText>
     }
     <MudText Typo="Typo.caption"><b>Thumbprint (sha1)</b></MudText>
-    <MudText Typo="Typo.body2" data-testid="cert-thumbprint">@AppState.UdapClientCertificateInfo?.Thumbprint</MudText>
+    <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;" data-testid="cert-thumbprint">@AppState.UdapClientCertificateInfo?.Thumbprint</MudText>
     <MudText Typo="Typo.body2"><b>Issuer:</b> @AppState.UdapClientCertificateInfo?.Issuer</MudText>
 
     @if (AppState.UdapClientCertificateInfo.CertLoaded == CertLoadedEnum.Expired)

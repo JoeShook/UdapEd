@@ -24,7 +24,7 @@
         <MudExpansionPanels MultiExpansion="true" Class="mt-2">
 
             @* amamamamamamamamamamam Step 1: Certificate & Configuration amamamamamamamamamamam *@
-            <MudCard Class="mt-2" Elevation="1">
+            <MudCard Class="mt-2 udaped-step-card" Elevation="1">
                 <MudCardHeader>
                     <div class="d-flex align-center">
                         <MudIcon Icon="@Icons.Material.Filled.Badge" Class="mr-2" Color="Color.Primary"/>
@@ -34,20 +34,10 @@
                 <MudCardContent>
                     <MudTabs Class="udap-rowgroup" Elevation="2" Rounded="true" ApplyEffectsToContainer="true" TabPanelsClass="pa-2">
                         <MudTabPanel Text="Udap Client Certificate">
-                            <MudGrid Spacing="2" Justify="Justify.FlexStart" align-start>
-                                <MudItem>
-                                    <ClientCertLoader OnCertificateLoaded="@Reset" />
-                                </MudItem>
-                                <MudSpacer />
-                            </MudGrid>
+                            <ClientCertLoader OnCertificateLoaded="@Reset" />
                         </MudTabPanel>
                         <MudTabPanel Text="Self-Declared Declerations" ToolTip="Self-Declared Certifications and Endorsements">
-                            <MudGrid Spacing="2" Justify="Justify.FlexStart" align-start>
-                                <MudItem>
-                                    <CertificationAndEndorsementLoader OnCertificationCertLoaded="@CiertificationReset" />
-                                </MudItem>
-                                <MudSpacer />
-                            </MudGrid>
+                            <CertificationAndEndorsementLoader OnCertificationCertLoaded="@CiertificationReset" />
                             <MudDivider Class="my-2" />
                             <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
                                 <MudIcon Icon="@Icons.Material.Filled.Description" Size="Size.Small" Color="Color.Primary" />

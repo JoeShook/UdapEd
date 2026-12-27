@@ -651,6 +651,30 @@ textarea.pre {
   margin: 8px;
 }
 
+/* A phone has no width to spend on nested margins: the page, a step card and its tinted group each give some back. */
+@media (max-width: 599.98px) {
+  .mud-main-content.udaped-main {
+    padding-left: 12px !important;
+    padding-right: 12px !important;
+  }
+
+  .udaped-step-card > .mud-card-header,
+  .udaped-step-card > .mud-card-content {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .udaped-step-card .mud-card-content .mud-card-content {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .udap-rowgroup {
+    margin: 8px 0;
+    padding: 4px;
+  }
+}
+
 @keyframes blink {
   0% {
     background-color: transparent;
