@@ -19,19 +19,42 @@ public class AccountService(HttpClient http) : IAccountService
 {
     private Task<AccountInfo>? _account;
 
-    public Task<AccountInfo> GetAccountAsync() => _account ??= LoadAccountAsync();
+    public event Action? Changed;
 
-    private async Task<AccountInfo> LoadAccountAsync()
+    public Task<AccountInfo> GetAccountAsync() => _account ??= FirstAnswerAsync();
+
+    public async Task<AccountInfo> RefreshAsync()
+    {
+        var before = await GetAccountAsync();
+
+        if (await AskAsync() is not { } now)
+        {
+            return before;
+        }
+
+        _account = Task.FromResult(now);
+
+        if (now.SignedIn != before.SignedIn || now.Email != before.Email || now.IsAdmin != before.IsAdmin)
+        {
+            Changed?.Invoke();
+        }
+
+        return now;
+    }
+
+    // An older server, or no network: carry on as a visitor.
+    private async Task<AccountInfo> FirstAnswerAsync() => await AskAsync() ?? new AccountInfo();
+
+    private async Task<AccountInfo?> AskAsync()
     {
         try
         {
-            return await http.GetFromJsonAsync<AccountInfo>("api/account") ?? new AccountInfo();
+            return await http.GetFromJsonAsync<AccountInfo>("api/account");
         }
         catch (Exception ex)
         {
-            // An older server, or no network: carry on as a visitor.
             Console.WriteLine($"Could not read the account: {ex.Message}");
-            return new AccountInfo();
+            return null;
         }
     }
 
