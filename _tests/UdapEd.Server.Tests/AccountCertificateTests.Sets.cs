@@ -66,8 +66,8 @@ public partial class AccountCertificateTests
 
     private static MyCertificate Entry(MyCertificateSet set, string label) => set.Certificates.Single(certificate => certificate.Label == label);
 
-    /// <summary>Answers the next runs of a recipe the way <paramref name="answer"/> says, and everything else as usual.</summary>
-    private void RunsAnswer(Func<HttpResponseMessage> answer) =>
+    /// <summary>Answers the next runs of a recipe the way <paramref name="answer"/> says (null: as usual), and everything else as usual.</summary>
+    private void RunsAnswer(Func<HttpResponseMessage?> answer) =>
         _sigyll.Instead = request => request.RequestUri!.AbsolutePath.EndsWith("/recipes/run", StringComparison.Ordinal) ? answer() : null;
 
     [Fact]

@@ -148,6 +148,22 @@ public class MyCertificateSet
     public CertificateMechanics? Mechanics { get; set; }
 }
 
+/// <summary>
+/// The signed-in person's ready-made test certificates: a set of their own, made from one recipe this UdapEd
+/// is set up with, with names no one else has. It stands in for the fixed files everyone used to share.
+/// </summary>
+public class ReadyMadeCertificates
+{
+    /// <summary>False where this UdapEd is not set up to make a person's own. Then the fixed files are offered.</summary>
+    public bool Available { get; set; }
+
+    /// <summary>The person's set, the newest when there are several; null until one is made.</summary>
+    public MyCertificateSet? Set { get; set; }
+
+    /// <summary>True while the set still holds a certificate that is meant to work and does. A set that is not fresh is due for another.</summary>
+    public bool Fresh { get; set; }
+}
+
 public class CertificateSetFailure
 {
     public string Label { get; set; } = string.Empty;

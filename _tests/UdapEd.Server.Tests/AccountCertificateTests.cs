@@ -72,7 +72,9 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
     private static string Person() => "person-" + Guid.NewGuid().ToString("N");
 
     /// <summary>A server that calls the stand-in for Sigyll, with an administrator's key already registered there.</summary>
-    private async Task<WebApplicationFactory<Program>> ConnectedServer(int? maxPerAccount = null, bool connect = true, int? maxSets = null)
+    /// <param name="readyMade">The recipe a person's ready-made certificates are made from; null for a server that is not set up for them.</param>
+    private async Task<WebApplicationFactory<Program>> ConnectedServer(
+        int? maxPerAccount = null, bool connect = true, int? maxSets = null, string? readyMade = null)
     {
         var factory = ServerFactory.Create(fixture.RuntimeConnectionString, accounts: true).WithWebHostBuilder(builder =>
         {
@@ -87,6 +89,12 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
             if (maxSets is { } sets)
             {
                 builder.UseSetting("AccountCertificates:MaxSetsPerAccount", sets.ToString());
+            }
+
+            if (readyMade != null)
+            {
+                builder.UseSetting("AccountCertificates:ReadyMade:TrustDomain", Domain);
+                builder.UseSetting("AccountCertificates:ReadyMade:Recipe", readyMade);
             }
 
             builder.ConfigureTestServices(services =>

@@ -61,7 +61,7 @@ public partial class Certificates
             "Build a server certificate for your FHIR endpoint, or a client certificate that carries every exchange purpose code.",
             "tefca://test-community", ["RSA"]),
         new("ready-made", "SSRAA", "Ready-made test certificates",
-            "Download fixed client certificates for success and failure cases: expired, revoked, untrusted, mismatched names.",
+            "Client certificates for success and failure cases: expired, revoked, mismatched names.",
             "udap://fhirlabs.net/", ["RSA", "ECDSA"]),
         new("ssraa-pqc", "SSRAA · post-quantum", "FhirLabs post-quantum community",
             "Client certificates signed with ML-DSA under a post-quantum certificate authority.",

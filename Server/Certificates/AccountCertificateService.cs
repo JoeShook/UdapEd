@@ -90,7 +90,7 @@ public sealed class AccountCertificateService(
     }
 
     /// <summary>What a name is suggested to start with where the certificate service sets no prefix: this UdapEd's own address.</summary>
-    private string OwnPrefix(string requestOrigin)
+    internal string OwnPrefix(string requestOrigin)
     {
         var origin = string.IsNullOrWhiteSpace(Options.PublicOrigin) ? requestOrigin : Options.PublicOrigin;
 
