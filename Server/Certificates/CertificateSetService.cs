@@ -30,7 +30,7 @@ public sealed record DeletedCertificateSet(IReadOnlyList<Guid> Certificates);
 /// revoked and deleted through <see cref="AccountCertificateService"/> like any other. Neither the files nor
 /// their password are kept.
 /// </summary>
-public sealed class CertificateSetService(
+public sealed partial class CertificateSetService(
     CertificateSetStore sets, AccountCertificateStore certificates, AccountCertificateService single, ISigyllRecipes sigyll,
     PrivateKeyVaults vaults, CertificateExporter exporter, IOptions<AccountCertificateOptions> options,
     ILogger<CertificateSetService> logger, TimeProvider? clock = null)
@@ -50,6 +50,7 @@ public sealed class CertificateSetService(
     }
 
     private const string RevocationReason = "cessationOfOperation";
+    private const string NotOffered = "That kind of set is not offered here. Choose one from the list.";
 
     private static readonly JsonSerializerOptions Readable = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
@@ -73,7 +74,8 @@ public sealed class CertificateSetService(
 
         try
         {
-            offer.Kinds = [.. (await sigyll.GetRecipesAsync(token)).Select(Kind)];
+            // The ready-made recipe is not one to ask for: everyone has that set made for them.
+            offer.Kinds = [.. (await sigyll.GetRecipesAsync(token)).Where(recipe => !IsReadyMade(recipe.TrustDomain, recipe.Recipe)).Select(Kind)];
             offer.Connected = true;
         }
         catch (SigyllException ex)
@@ -128,8 +130,11 @@ public sealed class CertificateSetService(
         }
     }
 
+    /// <param name="recipe">The recipe when the caller has read it already; otherwise it is read from Sigyll now.</param>
+    /// <param name="counted">False for a set that does not count towards how many a person may have.</param>
     private async Task<MyCertificateSet> RunAsync(
-        CertificateOwner owner, CertificateSetRequest request, CertificateMechanics? mechanics, CancellationToken token)
+        CertificateOwner owner, CertificateSetRequest request, CertificateMechanics? mechanics, CancellationToken token,
+        SigyllRecipe? recipe = null, bool counted = true)
     {
         var name = (request.Name ?? string.Empty).Trim();
 
@@ -146,13 +151,18 @@ public sealed class CertificateSetService(
 
         var now = _clock.GetUtcNow();
 
-        if (await sets.CountLiveAsync(owner.Issuer, owner.Subject, now, token) >= Options.MaxSetsPerAccount)
+        if (counted && await sets.CountLiveAsync(owner.Issuer, owner.Subject, now, ReadyMadeRecipe, token) >= Options.MaxSetsPerAccount)
         {
             throw new AccountCertificateException(
                 $"You already have {Options.MaxSetsPerAccount} sets with certificates that are issued and not expired, which is the most one account may have. Delete a set you no longer use, then ask again.");
         }
 
-        var recipe = await RecipeAsync(request, token);
+        if (recipe == null && IsReadyMade(request.TrustDomain, request.Recipe))
+        {
+            throw new AccountCertificateException(NotOffered, invalid: true);
+        }
+
+        recipe ??= await RecipeAsync(request, token);
         var names = (request.SubjectAltNames ?? [])
             .Select(given => new CertificateName((given.Type ?? string.Empty).Trim().ToLowerInvariant(), (given.Value ?? string.Empty).Trim()))
             .ToList();
@@ -338,7 +348,7 @@ public sealed class CertificateSetService(
         }
 
         return granted.FirstOrDefault(recipe => recipe.TrustDomain == request.TrustDomain && recipe.Recipe == request.Recipe)
-               ?? throw new AccountCertificateException("That kind of set is not offered here. Choose one from the list.", invalid: true);
+               ?? throw new AccountCertificateException(NotOffered, invalid: true);
     }
 
     /// <summary>

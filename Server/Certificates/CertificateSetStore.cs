@@ -64,18 +64,24 @@ public sealed class CertificateSetStore(UdapEdDataSource database)
         return await reader.ReadAsync(token) ? Read(reader) : null;
     }
 
-    /// <summary>How many of the person's sets still hold a certificate that is issued and good at <paramref name="now"/>.</summary>
-    public async Task<int> CountLiveAsync(string issuer, string subject, DateTimeOffset now, CancellationToken token = default)
+    /// <summary>
+    /// How many of the person's sets still hold a certificate that is issued and good at <paramref name="now"/>.
+    /// Sets of the recipe <paramref name="except"/> are left out; an empty one leaves none out.
+    /// </summary>
+    public async Task<int> CountLiveAsync(
+        string issuer, string subject, DateTimeOffset now, (string TrustDomain, string Recipe) except = default, CancellationToken token = default)
     {
         await using var command = database.Source.CreateCommand(
             """
             SELECT count(*) FROM udaped.account_certificate_set s
-            WHERE s.issuer = $1 AND s.subject = $2 AND EXISTS (
+            WHERE s.issuer = $1 AND s.subject = $2 AND NOT (s.trust_domain = $4 AND s.recipe = $5) AND EXISTS (
                 SELECT 1 FROM udaped.account_certificate c WHERE c.set_id = s.id AND c.state = 'issued' AND c.not_after > $3)
             """);
         command.Parameters.AddWithValue(issuer);
         command.Parameters.AddWithValue(subject);
         command.Parameters.Add(AccountCertificateStore.Time(now));
+        command.Parameters.AddWithValue(except.TrustDomain ?? string.Empty);
+        command.Parameters.AddWithValue(except.Recipe ?? string.Empty);
 
         return Convert.ToInt32(await command.ExecuteScalarAsync(token));
     }

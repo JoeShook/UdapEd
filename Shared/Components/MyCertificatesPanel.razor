@@ -8,11 +8,15 @@
    session, revoke one.
    The server orders them from the certificate service and keeps their private keys; a key comes here only
    inside a password-protected file the person asked to download.
-   Where the server keeps no certificates for people (a server without a database) this says so. *@
+   Where the server keeps no certificates for people (a server without a database) this says so.
+   With OnlySet it is one set and what can be done with it, for a page that has its own words and its own way
+   of asking: nothing else of the person's is listed and nothing can be asked for. *@
 @if (_offer is { Available: true } offer)
 {
-    <MudCard Elevation="2" Class="mb-6" data-testid="my-certificates">
-        <MudCardContent>
+    <MudCard Elevation="@(Whole ? 2 : 0)" Class="@(Whole ? "mb-6" : null)" data-testid="my-certificates">
+        <MudCardContent Class="@(Whole ? null : "pa-0")">
+            @if (Whole)
+            {
             <div class="d-flex align-center mb-1">
                 <MudIcon Icon="@Icons.Material.Outlined.Badge" Color="Color.Primary" Class="mr-2" />
                 <MudText Typo="Typo.h6">My certificates</MudText>
@@ -21,8 +25,9 @@
                 Client certificates of your own, issued for your account. The private key is kept on this UdapEd's server: use the certificate here, or download it with its key, under a password you choose, to use it in another tool. An expired or revoked certificate stays usable and downloadable, so you can show a server refusing it, until you delete it.
                 A set is several certificates made together for names you choose: one that works, and others made to fail in a known way.
             </MudText>
+            }
 
-            @if (_certificates.Count == 0)
+            @if (Whole && _certificates.Count == 0)
             {
                 <MudText Typo="Typo.body2" Class="mb-3" data-testid="my-certificates-empty">You have no certificates yet.</MudText>
             }
@@ -31,12 +36,12 @@
                 @* One block for each certificate, not a table: the name, serial number and thumbprint are long,
                    and a block wraps them at any width where a table's columns would squeeze or clip them. *@
                 <div class="mb-3" data-testid="my-certificates-list">
-                    @foreach (var certificate in _certificates.Where(certificate => certificate.SetId == null))
+                    @foreach (var certificate in _certificates.Where(certificate => Whole && certificate.SetId == null))
                     {
                         @CertificateBlock(certificate)
                     }
 
-                    @foreach (var set in _sets)
+                    @foreach (var set in _sets.Where(set => Whole || set.Id == OnlySet))
                     {
                         <MudPaper Outlined="true" Class="pa-3 mb-3" data-testid="@($"certificate-set-{set.Id:N}")" data-set-name="@set.Name">
                             <div class="d-flex flex-wrap align-start gap-3 mb-2">
@@ -110,6 +115,8 @@
                 </div>
             }
 
+            @if (Whole)
+            {
             <MudDivider Class="mb-3" />
             <MudText Typo="Typo.subtitle2" Class="mb-1">Ask for a certificate</MudText>
 
@@ -199,6 +206,7 @@
                     }
                 }
             }
+            }
         </MudCardContent>
     </MudCard>
 
@@ -231,7 +239,7 @@
         </YesButton>
     </MudMessageBox>
 }
-else if (_offer != null)
+else if (_offer != null && Whole)
 {
     <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" data-testid="my-certificates-unavailable">
         This UdapEd does not keep certificates for accounts.
@@ -356,6 +364,14 @@ else if (_offer != null)
         </MudPaper>;
 
     [CascadingParameter] private CascadingAppState AppState { get; set; } = null!;
+
+    /// <summary>Shows this one set and nothing else of the person's, with nothing to ask for.</summary>
+    [Parameter] public Guid? OnlySet { get; set; }
+
+    /// <summary>Raised after a change was tried, when the list has been read again.</summary>
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private bool Whole => OnlySet == null;
 
     private MyCertificateOffer? _offer;
     private List<MyCertificate> _certificates = [];
@@ -734,5 +750,7 @@ else if (_offer != null)
 
             _busy = false;
         }
+
+        await Changed.InvokeAsync();
     }
 }

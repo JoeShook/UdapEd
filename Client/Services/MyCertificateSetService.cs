@@ -54,6 +54,27 @@ public class MyCertificateSetService(HttpClient http) : IMyCertificateSetService
             : new MyCertificateRefusedException(Reason(response, said));
     }
 
+    public async Task<ReadyMadeCertificates> GetReadyMadeAsync()
+    {
+        using var response = await http.GetAsync($"{Sets}/ready-made");
+
+        return response.IsSuccessStatusCode
+            ? await response.Content.ReadFromJsonAsync<ReadyMadeCertificates>() ?? new ReadyMadeCertificates()
+            : new ReadyMadeCertificates();
+    }
+
+    public async Task<ReadyMadeCertificates> EnsureReadyMadeAsync()
+    {
+        using var response = await http.PostAsync($"{Sets}/ready-made", null);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException(Reason(response, await response.Content.ReadAsStringAsync()));
+        }
+
+        return (await response.Content.ReadFromJsonAsync<ReadyMadeCertificates>())!;
+    }
+
     public async Task<DownloadedFile> DownloadAsync(Guid id, string password)
     {
         using var response = await http.PostAsJsonAsync($"{Sets}/{id}/download", new MyCertificateDownload { Password = password });

@@ -41,6 +41,9 @@ public class AccountCertificateOptions
     /// </summary>
     public int MaxSetsPerAccount { get; set; } = 3;
 
+    /// <summary>The recipe a person's ready-made test certificates are made from. Left out, the fixed files are offered.</summary>
+    public ReadyMadeOptions ReadyMade { get; set; } = new();
+
     /// <summary>How long a certificate lasts, in days. Left out, and never longer than, the profile's own maximum.</summary>
     public int? ValidityDays { get; set; }
 
@@ -50,6 +53,20 @@ public class AccountCertificateOptions
     /// key's secret. Left out, it is <see cref="DefaultKeySecret"/> there.
     /// </summary>
     public string? KeySecret { get; set; }
+}
+
+/// <summary>Which of the certificate service's recipes makes a person's ready-made test certificates, section <c>AccountCertificates:ReadyMade</c>.</summary>
+public class ReadyMadeOptions
+{
+    public string? TrustDomain { get; set; }
+
+    /// <summary>The recipe's name at the certificate service.</summary>
+    public string? Recipe { get; set; }
+
+    /// <summary>What the person's set is called in their list.</summary>
+    public string Name { get; set; } = "Ready-made test certificates";
+
+    public bool Configured => !string.IsNullOrWhiteSpace(TrustDomain) && !string.IsNullOrWhiteSpace(Recipe);
 }
 
 public static class AccountCertificateSetup

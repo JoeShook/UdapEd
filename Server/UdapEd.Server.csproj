@@ -64,4 +64,7 @@
   <ItemGroup>
     <Folder Include="Authentication\" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="UdapEd.Server.Tests" />
+  </ItemGroup>
 </Project>

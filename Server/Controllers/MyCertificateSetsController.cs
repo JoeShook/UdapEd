@@ -45,14 +45,47 @@ public class MyCertificateSetsController : ControllerBase
         }
 
         var mine = await sets.ListAsync(owner, token);
-        var active = HttpContext.Session.AccountClientCertificate();
-
-        foreach (var certificate in mine.SelectMany(set => set.Certificates))
-        {
-            certificate.Active = certificate.Id == active;
-        }
+        MarkActive(mine);
 
         return mine;
+    }
+
+    /// <summary>The person's ready-made test certificates as they are now. Nothing is made.</summary>
+    [HttpGet("ready-made")]
+    public async Task<ActionResult<ReadyMadeCertificates>> ReadyMade(CancellationToken token)
+    {
+        if (Who(out var sets, out var owner) is { } refusal)
+        {
+            return refusal;
+        }
+
+        var mine = await sets.ReadyMadeAsync(owner, token);
+        MarkActive(mine.Set);
+
+        return mine;
+    }
+
+    /// <summary>Makes the person's ready-made test certificates when they have none that still works, and answers with them.</summary>
+    [HttpPost("ready-made")]
+    public async Task<ActionResult<ReadyMadeCertificates>> EnsureReadyMade(CancellationToken token)
+    {
+        if (Who(out var sets, out var owner) is { } refusal)
+        {
+            return refusal;
+        }
+
+        try
+        {
+            var (mine, removed) = await sets.EnsureReadyMadeAsync(owner, $"{Request.Scheme}://{Request.Host}", token);
+            ForgetIfActive(removed);
+            MarkActive(mine.Set);
+
+            return mine;
+        }
+        catch (AccountCertificateException ex)
+        {
+            return Refused(ex);
+        }
     }
 
     [HttpPost]
@@ -122,13 +155,29 @@ public class MyCertificateSetsController : ControllerBase
             return NotFound();
         }
 
-        // Its key is gone, so a session must not go on signing with the copy it holds.
-        if (HttpContext.Session.AccountClientCertificate() is { } active && deleted.Certificates.Contains(active))
+        ForgetIfActive(deleted.Certificates);
+
+        return NoContent();
+    }
+
+    /// <summary>The keys of these certificates are gone, so a session must not go on signing with the copy it holds.</summary>
+    private void ForgetIfActive(IReadOnlyList<Guid> removed)
+    {
+        if (HttpContext.Session.AccountClientCertificate() is { } active && removed.Contains(active))
         {
             HttpContext.Session.ClearClientCertificate();
         }
+    }
 
-        return NoContent();
+    /// <summary>Says which certificate this browser's session signs with.</summary>
+    private void MarkActive(params IEnumerable<MyCertificateSet?> sets)
+    {
+        var active = HttpContext.Session.AccountClientCertificate();
+
+        foreach (var certificate in sets.OfType<MyCertificateSet>().SelectMany(set => set.Certificates))
+        {
+            certificate.Active = certificate.Id == active;
+        }
     }
 
     private ActionResult Refused(AccountCertificateException refusal)

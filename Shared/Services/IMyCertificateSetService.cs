@@ -27,6 +27,12 @@ public interface IMyCertificateSetService
 
     Task<MyCertificateSet> AskAsync(CertificateSetRequest request);
 
+    /// <summary>The person's ready-made test certificates as they are now. Never throws: not available says so.</summary>
+    Task<ReadyMadeCertificates> GetReadyMadeAsync();
+
+    /// <summary>Makes the person's ready-made test certificates when they have none that still works.</summary>
+    Task<ReadyMadeCertificates> EnsureReadyMadeAsync();
+
     /// <summary>
     /// The whole set as one zip: each certificate with its private key as a PKCS #12 file under
     /// <paramref name="password"/>, and a note that says what each is.
@@ -45,6 +51,10 @@ public class NullMyCertificateSetService : IMyCertificateSetService
     public Task<List<MyCertificateSet>> ListAsync() => Task.FromResult(new List<MyCertificateSet>());
 
     public Task<MyCertificateSet> AskAsync(CertificateSetRequest request) => throw new NotSupportedException();
+
+    public Task<ReadyMadeCertificates> GetReadyMadeAsync() => Task.FromResult(new ReadyMadeCertificates());
+
+    public Task<ReadyMadeCertificates> EnsureReadyMadeAsync() => throw new NotSupportedException();
 
     public Task<DownloadedFile> DownloadAsync(Guid id, string password) => throw new NotSupportedException();
 

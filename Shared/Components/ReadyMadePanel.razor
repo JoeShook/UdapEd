@@ -1,0 +1,93 @@
+@inject IMyCertificateSetService Sets
+
+@* The ready-made test certificates. Where this UdapEd is set up for it, a signed-in person gets a set of their
+   own, made the first time they open this and without asking them anything: its names are theirs alone, so what
+   they register with one cannot be replaced by someone else's registration. Elsewhere the fixed files everyone
+   shares are offered (Fixed). *@
+@if (_mine is { Available: false })
+{
+    @Fixed
+}
+else if (_mine != null)
+{
+    <MudCard Class="mb-4" data-testid="ready-made-mine">
+        <MudCardContent>
+            <MudText Typo="Typo.body1" Color="Color.Primary">Your test client certificates</MudText>
+            <MudText Typo="Typo.body2" Class="mb-3">
+                A set of your own for success and failure cases: certificates that work, and others a server should refuse.
+                Their names are yours alone, so nobody else can change what you register with them.
+                Choose one under "Use one of my certificates" on a page that needs a client certificate, or download them here under a password you choose.
+            </MudText>
+
+            @if (_making)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+                <MudText Typo="Typo.body2" data-testid="ready-made-making">Making your test certificates. This takes a few seconds.</MudText>
+            }
+            else if (_problem != null)
+            {
+                <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mb-3" data-testid="ready-made-problem">@_problem</MudAlert>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" OnClick="Make" data-testid="ready-made-again">Try again</MudButton>
+            }
+            else if (_mine.Set == null)
+            {
+                <MudText Typo="Typo.body2" Class="mb-2" data-testid="ready-made-none">You have no test certificates now.</MudText>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" OnClick="Make" data-testid="ready-made-make">Make my test certificates</MudButton>
+            }
+            else if (!_mine.Fresh)
+            {
+                <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="mb-3" data-testid="ready-made-stale">
+                    None of the certificates that were meant to work still does. A fresh set replaces this one: the certificates below are removed and their keys destroyed.
+                </MudAlert>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Class="mb-3" OnClick="Make" data-testid="ready-made-refresh">Make a fresh set</MudButton>
+            }
+
+            @if (_mine.Set is { } set && !_making)
+            {
+                <MyCertificatesPanel @key="set.Id" OnlySet="set.Id" Changed="Read" />
+            }
+        </MudCardContent>
+    </MudCard>
+}
+
+@code {
+    /// <summary>What is offered where a person's own set cannot be made: the files everyone shares.</summary>
+    [Parameter] public RenderFragment? Fixed { get; set; }
+
+    private ReadyMadeCertificates? _mine;
+    private bool _making;
+    private string? _problem;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Read();
+
+        // The first visit makes the set. A person who deleted theirs gets it again the next time they come.
+        if (_mine is { Available: true, Set: null })
+        {
+            await Make();
+        }
+    }
+
+    private async Task Read() => _mine = await Sets.GetReadyMadeAsync();
+
+    private async Task Make()
+    {
+        _making = true;
+        _problem = null;
+        StateHasChanged();
+
+        try
+        {
+            _mine = await Sets.EnsureReadyMadeAsync();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            _problem = ex.Message;
+        }
+        finally
+        {
+            _making = false;
+        }
+    }
+}
