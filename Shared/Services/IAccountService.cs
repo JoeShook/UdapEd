@@ -14,8 +14,17 @@ namespace UdapEd.Shared.Services;
 /// <summary>Who is signed in to this UdapEd, and their profile on the server.</summary>
 public interface IAccountService
 {
-    /// <summary>Asked once and remembered: signing in or out reloads the app.</summary>
+    /// <summary>Asked once and remembered: signing in or out here reloads the app.</summary>
     Task<AccountInfo> GetAccountAsync();
+
+    /// <summary>
+    /// Asks again. A sign-in ends on its own (it times out, or the person signs out in another tab) while the app
+    /// stays loaded. When the server cannot be reached the last answer stands.
+    /// </summary>
+    Task<AccountInfo> RefreshAsync();
+
+    /// <summary>Raised when asking again found someone else, or nobody, signed in.</summary>
+    event Action? Changed;
 
     /// <summary>The signed-in person's profile, or null when the server has none yet.</summary>
     Task<ServerProfile?> GetProfileAsync();
@@ -31,6 +40,10 @@ public interface IAccountService
 public class NullAccountService : IAccountService
 {
     public Task<AccountInfo> GetAccountAsync() => Task.FromResult(new AccountInfo());
+
+    public Task<AccountInfo> RefreshAsync() => GetAccountAsync();
+
+    public event Action? Changed { add { } remove { } }
 
     public Task<ServerProfile?> GetProfileAsync() => Task.FromResult<ServerProfile?>(null);
 

@@ -1,5 +1,6 @@
 ﻿@using UdapEd.Shared.Extensions
 @using UdapEd.Shared.Services
+@implements IDisposable
 
 @inject IJSRuntime JSRuntime
 @inject IRegisterService RegisterService
@@ -200,6 +201,7 @@
     protected override async Task OnInitializedAsync()
     {
         _account = await AccountService.GetAccountAsync();
+        AccountService.Changed += OnAccountChanged;
         try
         {
             _drawerOpen = await JSRuntime.InvokeAsync<string?>("localStorage.getItem", DrawerKey) != "closed";
@@ -209,6 +211,15 @@
             // Storage is not available: the menu starts open.
         }
     }
+
+    // The sign-in ended, or changed in another tab: show who the server sees now.
+    private void OnAccountChanged() => _ = InvokeAsync(async () =>
+    {
+        _account = await AccountService.GetAccountAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => AccountService.Changed -= OnAccountChanged;
 
     Task DrawerToggle() => SetDrawerOpen(!_drawerOpen);
 

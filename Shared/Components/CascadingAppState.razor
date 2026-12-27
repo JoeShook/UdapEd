@@ -425,10 +425,41 @@
             // ends on its own (timeout, restart), so ask it now and again on each page change.
             await RefreshAnchorStatus();
             Navigation.LocationChanged += OnLocationChanged;
+            AccountService.Changed += OnAccountChanged;
         }
     }
 
-    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => _ = InvokeAsync(RefreshAnchorStatus);
+    // The sign-in ends on its own too, so the server is asked who is signed in on each page change as well.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        _ = InvokeAsync(RefreshAnchorStatus);
+        _ = AccountService.RefreshAsync();
+    }
+
+    private void OnAccountChanged() => _ = InvokeAsync(FollowAccount);
+
+    /// <summary>
+    /// The person signed in to this app when it loaded is no longer who the server sees. A sign-in that ended stops
+    /// the saving of settings to the account and says so; one made in another tab brings that account's settings in.
+    /// </summary>
+    private async Task FollowAccount()
+    {
+        var wasSignedIn = _account.SignedIn;
+        _account = await AccountService.GetAccountAsync();
+        _profileSync = false;
+        _profileDelay?.Cancel();
+
+        if (_account.SignedIn)
+        {
+            await LoadProfileFromServer();
+        }
+        else if (wasSignedIn)
+        {
+            TellAboutSettings("Your sign-in to UdapEd has ended. Sign in again to use your account's settings and certificates.");
+        }
+
+        StateHasChanged();
+    }
 
     /// <summary>
     /// Makes the anchor in the app state match the one the server holds for this session. The pre-packaged name
@@ -481,7 +512,11 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        AccountService.Changed -= OnAccountChanged;
+    }
 
     // Built once. A new JsonSerializerOptions (and context) per call rebuilds all serializer metadata on every save,
     // and app state is saved on almost every property change.
