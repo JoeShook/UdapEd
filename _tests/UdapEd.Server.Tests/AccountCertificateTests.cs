@@ -74,7 +74,7 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
     /// <summary>A server that calls the stand-in for Sigyll, with an administrator's key already registered there.</summary>
     /// <param name="readyMade">The recipe a person's ready-made certificates are made from; null for a server that is not set up for them.</param>
     private async Task<WebApplicationFactory<Program>> ConnectedServer(
-        int? maxPerAccount = null, bool connect = true, int? maxSets = null, string? readyMade = null)
+        int? maxPerAccount = null, bool connect = true, int? maxSets = null, string? readyMade = null, int? renewalNoticeDays = null)
     {
         var factory = ServerFactory.Create(fixture.RuntimeConnectionString, accounts: true).WithWebHostBuilder(builder =>
         {
@@ -89,6 +89,11 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
             if (maxSets is { } sets)
             {
                 builder.UseSetting("AccountCertificates:MaxSetsPerAccount", sets.ToString());
+            }
+
+            if (renewalNoticeDays is { } days)
+            {
+                builder.UseSetting("AccountCertificates:RenewalNoticeDays", days.ToString());
             }
 
             if (readyMade != null)
@@ -563,20 +568,17 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
         _certificateKeys.Disabled.Count.ShouldBe(2);
     }
 
-    [Fact]
-    public async Task ACertificateForADifferentKeyIsNotRecordedAndIsRevokedAtSigyll()
+    /// <summary>Something between UdapEd and Sigyll swaps the next signing request sent to this address for one of its own.</summary>
+    private void SwapTheSigningRequestSentTo(string path)
     {
-        var server = await ConnectedServer();
-        using var person = server.SignedIn(Person());
-        using var another = ECDsa.Create(ECCurve.NamedCurves.nistP384);
         var swapped = false;
 
-        // Something between UdapEd and Sigyll swaps the signing request for one of its own.
         _sigyll.InFront = request =>
         {
-            if (!swapped && request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/api/v1/certificates")
+            if (!swapped && request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == path)
             {
                 swapped = true;
+                using var another = ECDsa.Create(ECCurve.NamedCurves.nistP384);
                 var order = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(request.Content!.ReadAsStream())!;
                 var csr = new CertificateRequest("CN=someone else", another, HashAlgorithmName.SHA384).CreateSigningRequestPem();
                 order["csr"] = JsonSerializer.SerializeToElement(csr);
@@ -585,6 +587,14 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
 
             return null;
         };
+    }
+
+    [Fact]
+    public async Task ACertificateForADifferentKeyIsNotRecordedAndIsRevokedAtSigyll()
+    {
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+        SwapTheSigningRequestSentTo("/api/v1/certificates");
 
         var refused = await Ask(person);
 

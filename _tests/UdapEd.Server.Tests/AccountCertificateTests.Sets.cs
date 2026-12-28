@@ -67,8 +67,11 @@ public partial class AccountCertificateTests
     private static MyCertificate Entry(MyCertificateSet set, string label) => set.Certificates.Single(certificate => certificate.Label == label);
 
     /// <summary>Answers the next runs of a recipe the way <paramref name="answer"/> says (null: as usual), and everything else as usual.</summary>
-    private void RunsAnswer(Func<HttpResponseMessage?> answer) =>
-        _sigyll.Instead = request => request.RequestUri!.AbsolutePath.EndsWith("/recipes/run", StringComparison.Ordinal) ? answer() : null;
+    private void RunsAnswer(Func<HttpResponseMessage?> answer) => Answers("/recipes/run", answer);
+
+    /// <summary>The same for the calls to any address that ends in <paramref name="path"/>.</summary>
+    private void Answers(string path, Func<HttpResponseMessage?> answer) =>
+        _sigyll.Instead = request => request.RequestUri!.AbsolutePath.EndsWith(path, StringComparison.Ordinal) ? answer() : null;
 
     [Fact]
     public async Task UntilSigyllGrantsARecipeThereIsNoSetToAskFor()
@@ -518,11 +521,9 @@ public partial class AccountCertificateTests
         (await Rows()).ShouldBe(0);
     }
 
-    [Fact]
-    public async Task ThePasswordTheFilesAndTheKeysOfASetGoNowhereButTheVault()
+    /// <summary>A connected server that writes everything it logs, down to the smallest thing, to <paramref name="logged"/>.</summary>
+    private async Task<WebApplicationFactory<Program>> LoggedServer(Logged logged)
     {
-        _sigyll.GrantRecipe(Domain, Recipe);
-        var logged = new Logged();
         var server = (await ConnectedServer()).WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
@@ -530,6 +531,16 @@ public partial class AccountCertificateTests
                 services.AddSingleton<ILoggerFactory>(new LoggerFactory([logged], new LoggerFilterOptions { MinLevel = LogLevel.Trace }));
             }));
         _factories.Add(server);
+
+        return server;
+    }
+
+    [Fact]
+    public async Task ThePasswordTheFilesAndTheKeysOfASetGoNowhereButTheVault()
+    {
+        _sigyll.GrantRecipe(Domain, Recipe);
+        var logged = new Logged();
+        var server = await LoggedServer(logged);
         using var person = server.SignedIn(Person());
 
         var made = await AskForSet(person, showMechanics: true);
