@@ -96,7 +96,7 @@ public partial class AccountCertificateTests
         _certificateKeys.Disabled.Count.ShouldBe(1);
     }
 
-    [Fact(Skip = "Bug: UdapEd reads only keyAlgorithms, which is empty where Sigyll makes no keys, and so makes a key the profile does not allow. The keys it does allow are in allowedKeys.")]
+    [Fact]
     public async Task AProfileThatTakesOnlySigningRequestsIsOrderedWithAKeyItAllows()
     {
         // No key is made at Sigyll here, so keyAlgorithms is empty; what the profile allows is in allowedKeys alone.
@@ -109,7 +109,7 @@ public partial class AccountCertificateTests
         (await Order(person)).KeyAlgorithm.ShouldBe(CertificateKeys.Rsa2048);
     }
 
-    [Fact(Skip = "Bug: a profile that allows none of the keys UdapEd makes is offered with an ECDSA-P384 key, and every order for it is refused.")]
+    [Fact]
     public async Task AProfileThatAllowsNoKeyUdapEdMakesIsNotOffered()
     {
         const string postQuantum = "Post-quantum client";
@@ -177,7 +177,7 @@ public partial class AccountCertificateTests
         (await List(person)).ShouldHaveSingleItem().Id.ShouldBe(next.Id);
     }
 
-    [Fact(Skip = "Gap: UdapEd does not read formerNames, so it refuses a name Sigyll would still take.")]
+    [Fact]
     public async Task AnOrderFromAPageThatStillShowsAProfilesFormerNameGoesThrough()
     {
         var server = await ConnectedServer();

@@ -47,6 +47,7 @@ public sealed partial class CertificateSetService(
         public const string RequestInProgress = "request-in-progress";
         public const string P12NotRetained = "p12-not-retained";
         public const string CaUnavailable = "ca-unavailable";
+        public const string NotRevocable = "not-revocable";
     }
 
     private const string RevocationReason = "cessationOfOperation";
@@ -297,7 +298,7 @@ public sealed partial class CertificateSetService(
         var members = await MembersAsync(owner, id, token);
         var now = _clock.GetUtcNow();
 
-        foreach (var member in members.Where(member => member.State != MyCertificate.Revoked && member.NotAfter > now))
+        foreach (var member in members.Where(member => member.TrustedAt(now)))
         {
             try
             {
@@ -436,6 +437,10 @@ public sealed partial class CertificateSetService(
             try
             {
                 await sigyll.RevokeCertificateAsync(serialNumber, RevocationReason, CancellationToken.None);
+            }
+            catch (SigyllException ex) when (ex.Error == Problems.NotRevocable)
+            {
+                // From an authority nobody trusts: there is nothing to take back.
             }
             catch (Exception ex) when (ex is SigyllException or HttpRequestException)
             {

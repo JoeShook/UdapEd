@@ -173,7 +173,7 @@ public partial class AccountCertificateTests
         (await Download(person, untrusted.Id)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    [Fact(Skip = "Bug: UdapEd wants a certificate in date revoked before it is deleted, and this one can never be revoked, so it stays until it expires.")]
+    [Fact]
     public async Task AnUntrustedCertificateIsDeletedWithoutBeingRevokedFirst()
     {
         GrantFive(Recipe);
@@ -188,7 +188,7 @@ public partial class AccountCertificateTests
         (await ListSets(person)).ShouldHaveSingleItem().Certificates.Count.ShouldBe(4);
     }
 
-    [Fact(Skip = "Bug: deleting a set revokes every member in date first and stops at Sigyll's not-revocable, so the set stays until its untrusted certificate expires.")]
+    [Fact]
     public async Task DeletingASetWithAnUntrustedCertificateRemovesAllOfItAndFreesItsPlace()
     {
         GrantFive(Recipe);
@@ -206,7 +206,7 @@ public partial class AccountCertificateTests
         await MakeSet(person);
     }
 
-    [Fact(Skip = "Bug: the stale set is deleted like any other, stops at Sigyll's not-revocable, and stays in the person's list beside the new one.")]
+    [Fact]
     public async Task AStaleReadyMadeSetIsRemovedThoughItsUntrustedCertificateIsInDate()
     {
         GrantFive(ReadyMadeRecipe);
@@ -239,7 +239,7 @@ public partial class AccountCertificateTests
         _sigyll.Revoked.ShouldBeEmpty();
     }
 
-    [Fact(Skip = "Bug: taking a set back counts Sigyll's not-revocable as a certificate that may still be trusted.")]
+    [Fact]
     public async Task ASetTakenBackDoesNotCallItsUntrustedCertificateOneThatMayStillBeTrusted()
     {
         GrantFive(Recipe);

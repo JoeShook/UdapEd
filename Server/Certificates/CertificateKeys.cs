@@ -31,11 +31,14 @@ public static class CertificateKeys
     /// own key algorithms. A profile names the keys the certificate service would make itself; one that names
     /// none, or none of ours, still takes a signing request, and then the first preference stands.
     /// </summary>
-    public static string Choose(IEnumerable<string>? profileAlgorithms)
-    {
-        var named = (profileAlgorithms ?? []).Select(Canonical).ToHashSet(StringComparer.Ordinal);
+    public static string Choose(IEnumerable<string>? profileAlgorithms) => Among(profileAlgorithms ?? []) ?? Preferred[0];
 
-        return Preferred.FirstOrDefault(algorithm => named.Contains(Canonical(algorithm))) ?? Preferred[0];
+    /// <summary>The first of <see cref="Preferred"/> among the keys a profile allows; null when it allows none of them.</summary>
+    public static string? Among(IEnumerable<string> allowed)
+    {
+        var named = allowed.Select(Canonical).ToHashSet(StringComparer.Ordinal);
+
+        return Preferred.FirstOrDefault(algorithm => named.Contains(Canonical(algorithm)));
     }
 
     /// <summary>A new key pair of the kind <see cref="Choose"/> named. The caller disposes it.</summary>

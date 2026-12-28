@@ -290,8 +290,11 @@ else if (_offer != null && Whole)
                     <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download"
                                Disabled="_busy" aria-expanded="@(_downloading == certificate.Id ? "true" : "false")"
                                OnClick="@(() => ToggleDownload(certificate))" data-testid="@($"my-certificate-download-{certificate.Id:N}")">Download</MudButton>
-                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_busy || certificate.State == MyCertificate.Revoked)"
-                               OnClick="@(() => Revoke(certificate))" data-testid="@($"my-certificate-revoke-{certificate.Id:N}")">Revoke</MudButton>
+                    @if (certificate.Revocable)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_busy || certificate.State == MyCertificate.Revoked)"
+                                   OnClick="@(() => Revoke(certificate))" data-testid="@($"my-certificate-revoke-{certificate.Id:N}")">Revoke</MudButton>
+                    }
                     @if (certificate.Deletable)
                     {
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Outlined.Delete" Disabled="_busy"

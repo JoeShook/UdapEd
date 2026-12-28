@@ -35,8 +35,23 @@ public class SigyllProfile
     /// <summary>Whether such a P12 holds the root certificate as well as the issuing CAs.</summary>
     public bool P12IncludesRoot { get; set; }
 
-    /// <summary>The keys Sigyll will make (RSA-2048, ECDSA-P384, ML-DSA-65 and so on); empty when it makes none.</summary>
+    /// <summary>
+    /// The keys Sigyll will make (RSA-2048, ECDSA-P384, ML-DSA-65 and so on), among those the profile allows;
+    /// empty when it makes none.
+    /// </summary>
     public List<string> KeyAlgorithms { get; set; } = [];
+
+    /// <summary>
+    /// Every key the profile allows, whoever makes it, the profile's own choice first. Null from a Sigyll that
+    /// does not say.
+    /// </summary>
+    public List<string>? AllowedKeys { get; set; }
+
+    /// <summary>The names of profiles that were merged into this one. Sigyll still takes an order under any of them.</summary>
+    public List<string> FormerNames { get; set; } = [];
+
+    /// <summary>True when <paramref name="name"/> is this profile's name, or one it had before a merge.</summary>
+    public bool Answers(string name) => Profile == name || FormerNames.Contains(name, StringComparer.Ordinal);
 
     /// <summary>
     /// What every URI name UdapEd asks for must start with, as Sigyll's staff set it for UdapEd: http or https

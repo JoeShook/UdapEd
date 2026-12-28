@@ -26,6 +26,13 @@ public sealed record StoredAccountCertificate(
 
     /// <summary>What places the certificate in a set; null for one asked for on its own.</summary>
     public SetMembership? Set { get; init; }
+
+    /// <summary>
+    /// True while someone could still trust it: in date, not revoked, and from an authority that is trusted.
+    /// Such a certificate is revoked before it is removed; any other has nothing to take back.
+    /// </summary>
+    public bool TrustedAt(DateTimeOffset now) =>
+        State != MyCertificate.Revoked && NotAfter > now && Set?.FaultCode != MyCertificate.UntrustedFault;
 }
 
 /// <summary>A certificate's place in a set: which set, which of the recipe's certificates it is, and what is wrong with it on purpose.</summary>
