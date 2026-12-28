@@ -131,6 +131,9 @@ public class MyCertificateSet
     /// <summary>The certificate service's id for the run that made the set.</summary>
     public string RunId { get; set; } = string.Empty;
 
+    /// <summary>True for the person's ready-made test certificates: the set UdapEd makes for everyone.</summary>
+    public bool ReadyMade { get; set; }
+
     /// <summary>False when the certificate service said the set is not all it should be.</summary>
     // Always written: the server leaves out a value that is the type's default, and this one's is not false.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)]
