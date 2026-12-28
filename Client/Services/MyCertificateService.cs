@@ -18,6 +18,15 @@ public class MyCertificateService(HttpClient http) : IMyCertificateService
 {
     private const string Certificates = "api/my-certificates";
 
+    public async Task<CertificateCards> GetCardsAsync()
+    {
+        using var response = await http.GetAsync($"{Certificates}/cards");
+
+        return response.IsSuccessStatusCode
+            ? await response.Content.ReadFromJsonAsync<CertificateCards>() ?? new CertificateCards()
+            : new CertificateCards();
+    }
+
     public async Task<MyCertificateOffer> GetOfferAsync()
     {
         using var response = await http.GetAsync($"{Certificates}/profiles");

@@ -8,6 +8,7 @@
 #endregion
 
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using UdapEd.Shared.Model;
 
 namespace UdapEd.Server.Certificates;
 
@@ -46,6 +47,27 @@ public class AccountCertificateOptions
 
     /// <summary>How long a certificate lasts, in days. Left out, and never longer than, the profile's own maximum.</summary>
     public int? ValidityDays { get; set; }
+
+    /// <summary>
+    /// The certificate service's portal, where people ask for access of their own
+    /// (<c>https://sigyll.example/</c>). Left out, the page does not point there.
+    /// </summary>
+    public string? PortalAddress { get; set; }
+
+    /// <summary>Where the certificate service's API is described. Only shown together with <see cref="PortalAddress"/>.</summary>
+    public string? PortalDocsAddress { get; set; }
+
+    /// <summary>How the certificates page is laid out here.</summary>
+    public CertificateCards Cards => new()
+    {
+        ReadyMade = ReadyMade.Configured,
+        PortalAddress = Address(PortalAddress),
+        PortalDocsAddress = Address(PortalAddress) == null ? null : Address(PortalDocsAddress)
+    };
+
+    /// <summary>An http or https address, or nothing: what is linked to is never anything else.</summary>
+    private static string? Address(string? given) =>
+        Uri.TryCreate(given?.Trim(), UriKind.Absolute, out var address) && address.Scheme is "https" or "http" ? address.ToString() : null;
 
     /// <summary>How many days before its end a certificate that is meant to work is shown as worth renewing.</summary>
     public int RenewalNoticeDays { get; set; } = 7;

@@ -26,6 +26,11 @@ public class MyCertificatesController(ILogger<MyCertificatesController> logger) 
     /// <summary>Scheme and host the person's browser reached this UdapEd at.</summary>
     private string Origin => $"{Request.Scheme}://{Request.Host}";
 
+    /// <summary>How the certificates page is laid out here: which cards there are for a signed-in person.</summary>
+    [HttpGet("cards")]
+    public ActionResult<CertificateCards> Cards() =>
+        Who(out var certificates, out _) is { } refusal ? refusal : certificates.Cards;
+
     /// <summary>The kinds of certificate that can be asked for, or one sentence about why none can.</summary>
     [HttpGet("profiles")]
     public async Task<ActionResult<MyCertificateOffer>> Profiles(CancellationToken token)

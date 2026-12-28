@@ -19,6 +19,9 @@ namespace UdapEd.Shared.Services;
 /// </summary>
 public interface IMyCertificateService
 {
+    /// <summary>How the certificates page is laid out here. Never throws: where nothing is kept for a person, nothing is offered.</summary>
+    Task<CertificateCards> GetCardsAsync();
+
     /// <summary>What can be asked for. Never throws: an offer that is not available says so.</summary>
     Task<MyCertificateOffer> GetOfferAsync();
 
@@ -60,6 +63,8 @@ public class MyCertificateRefusedException(string message, CertificateMechanics?
 /// <summary>For hosts that keep no certificates for a person, such as the desktop app.</summary>
 public class NullMyCertificateService : IMyCertificateService
 {
+    public Task<CertificateCards> GetCardsAsync() => Task.FromResult(new CertificateCards());
+
     public Task<MyCertificateOffer> GetOfferAsync() => Task.FromResult(new MyCertificateOffer());
 
     public Task<List<MyCertificate>> ListAsync() => Task.FromResult(new List<MyCertificate>());

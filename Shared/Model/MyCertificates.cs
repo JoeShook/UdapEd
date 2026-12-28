@@ -37,6 +37,22 @@ public class MyCertificateOffer
     public int MaxPerAccount { get; set; }
 }
 
+/// <summary>How the certificates page is laid out on this UdapEd. Nothing in it is about one person.</summary>
+public class CertificateCards
+{
+    /// <summary>True where each person gets a ready-made set of their own, shown among their certificates.</summary>
+    public bool ReadyMade { get; set; }
+
+    /// <summary>
+    /// Where people ask for access of their own to the certificate service, for their own tooling. Null where
+    /// that is not offered, and the card is not shown.
+    /// </summary>
+    public string? PortalAddress { get; set; }
+
+    /// <summary>Where the certificate service's API is described; null when there is nothing to link to.</summary>
+    public string? PortalDocsAddress { get; set; }
+}
+
 /// <summary>One kind of certificate the certificate service lets this UdapEd ask for.</summary>
 public class MyCertificateProfile
 {

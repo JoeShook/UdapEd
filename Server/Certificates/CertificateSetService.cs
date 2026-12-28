@@ -586,6 +586,7 @@ public sealed partial class CertificateSetService(
         TrustDomain = set.TrustDomain,
         Recipe = set.Recipe,
         RunId = set.RunId,
+        ReadyMade = IsReadyMade(set.TrustDomain, set.Recipe),
         Complete = set.Complete,
         CreatedAt = set.CreatedAt,
         Failed = [.. set.Failed],

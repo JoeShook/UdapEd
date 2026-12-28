@@ -56,6 +56,9 @@ public sealed partial class AccountCertificateService(
 
     private AccountCertificateOptions Options => options.Value;
 
+    /// <summary>How the certificates page is laid out on this UdapEd. Nothing is asked of anyone for it.</summary>
+    public CertificateCards Cards => Options.Cards;
+
     /// <summary>How long before its end a certificate is shown as worth renewing.</summary>
     internal TimeSpan RenewalNotice => TimeSpan.FromDays(Math.Max(0, Options.RenewalNoticeDays));
 

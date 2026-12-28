@@ -22,6 +22,7 @@ public partial class Certificates
     [Inject] IAccountService Accounts { get; set; } = null!;
     [Inject] NavigationManager Nav { get; set; } = null!;
     [Inject] ServerActivity Activity { get; set; } = null!;
+    [Inject] IMyCertificateService MyCertificates { get; set; } = null!;
 
     /// <summary>Null until the server has said who is signed in.</summary>
     private AccountInfo? _account;
@@ -32,9 +33,20 @@ public partial class Certificates
     /// </summary>
     private bool NeedsSignIn => _account is { SignInAvailable: true, SignedIn: false };
 
+    /// <summary>How the page is laid out for a signed-in person on this UdapEd.</summary>
+    private CertificateCards _layout = new();
+
     protected override async Task OnInitializedAsync()
     {
-        _account = await Accounts.GetAccountAsync();
+        var account = await Accounts.GetAccountAsync();
+
+        if (account.SignedIn)
+        {
+            _layout = await MyCertificates.GetCardsAsync();
+        }
+
+        // Last: the cards are drawn once it is known which of them there are.
+        _account = account;
     }
 
     // Full page loads: these addresses are the server's. Signing in comes back to the page that was asked for.
@@ -72,18 +84,38 @@ public partial class Certificates
     ];
 
     private const string MineKey = "mine";
+    private const string ReadyMadeKey = "ready-made";
+    private const string PortalKey = "own-access";
 
     /// <summary>A person's own certificates, kept for their account: a card of its own, for people who are signed in.</summary>
     private static readonly CertificateKind Mine = new(MineKey, "Your account", "My certificates",
-        "Client certificates of your own, issued for your account: one at a time, or a set with one that works and others made to fail in a known way.",
+        "Every client certificate issued for your account: your ready-made test certificates and any others. Use, download, renew, revoke or delete them here.",
         string.Empty, []);
 
-    private static readonly CertificateKind[] KindsWithMine = [Mine, .. Kinds];
+    /// <summary>Where to ask for access of one's own to the certificate service. Shown only where this UdapEd names that place.</summary>
+    private static readonly CertificateKind Portal = new(PortalKey, "Your own tooling", "Order through the Sigyll API",
+        "For your own client or test automation: ask for access to the certificate service UdapEd itself orders from, and order certificates under names of your own.",
+        string.Empty, []);
 
-    /// <summary>The cards this person sees: their own certificates first when they are signed in.</summary>
-    private CertificateKind[] Cards => _account is { SignedIn: true } ? KindsWithMine : Kinds;
+    private CertificateKind[]? _cards;
 
-    private CertificateKind? Selected => Cards.FirstOrDefault(k => string.Equals(k.Key, Kind, StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// The cards this person sees. Signed in, their own certificates come first; the ready-made card is left
+    /// out where the ready-made certificates are among their own; and the pointer to the certificate service
+    /// comes last where this UdapEd names it.
+    /// </summary>
+    private CertificateKind[] Cards => _cards ??= _account is not { SignedIn: true }
+        ? Kinds
+        :
+        [
+            Mine,
+            .. Kinds.Where(kind => !_layout.ReadyMade || kind.Key != ReadyMadeKey),
+            .. _layout.PortalAddress == null ? Array.Empty<CertificateKind>() : [Portal]
+        ];
+
+    /// <summary>The card that is open. An old link to the ready-made card opens the person's own certificates, where those now are.</summary>
+    private CertificateKind? Selected => Cards.FirstOrDefault(k => string.Equals(k.Key, Kind, StringComparison.OrdinalIgnoreCase))
+        ?? (_layout.ReadyMade && string.Equals(Kind, ReadyMadeKey, StringComparison.OrdinalIgnoreCase) ? Cards.FirstOrDefault(k => k == Mine) : null);
 
     private string subjectAltName = "";
     private List<string> SubjectAltNames { get; set; } = new List<string>();

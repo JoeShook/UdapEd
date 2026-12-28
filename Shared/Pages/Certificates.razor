@@ -79,10 +79,37 @@
             @switch (Selected.Key)
             {
                 case MineKey:
+                <MudText Typo="Typo.h5" Class="mb-2">My certificates</MudText>
                 <MyCertificatesPanel />
                     break;
 
-                case "ready-made":
+                case PortalKey:
+                <MudCard Class="mb-4" data-testid="certificates-own-access">
+                    <MudCardContent>
+                        <MudText Typo="Typo.body1" Color="Color.Primary">Order certificates from your own tooling</MudText>
+                        <MudText Typo="Typo.body2" Class="mt-2">
+                            UdapEd orders its certificates from Sigyll, the certificate service behind the FhirLabs test communities, through Sigyll's API.
+                            You can ask for access of your own: register an API client in the Sigyll portal with a public key, and once it is approved
+                            your client or test automation orders, renews and revokes certificates under names of its own.
+                        </MudText>
+                        <MudText Typo="Typo.body2" Class="mt-2">
+                            Access is by request: someone looks at each one before it is approved, and each client has limits on how many certificates it may order.
+                            The certificates are for testing only. You do not need this to use UdapEd: your certificates here are made for you.
+                        </MudText>
+                    </MudCardContent>
+                    <MudCardActions Class="pa-4 pt-0">
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="@_layout.PortalAddress" Target="_blank" Rel="noopener"
+                                   EndIcon="@Icons.Material.Filled.OpenInNew" data-testid="certificates-own-access-portal">Open the Sigyll portal</MudButton>
+                        @if (_layout.PortalDocsAddress != null)
+                        {
+                            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="ml-2" Href="@_layout.PortalDocsAddress" Target="_blank" Rel="noopener"
+                                       EndIcon="@Icons.Material.Filled.OpenInNew" data-testid="certificates-own-access-docs">Read the API reference</MudButton>
+                        }
+                    </MudCardActions>
+                </MudCard>
+                    break;
+
+                case ReadyMadeKey:
                 <ReadyMadePanel>
                 <Fixed>
                 <MudCard Class="mb-4">
@@ -268,4 +295,6 @@
     .udaped-cert-card:hover .udaped-cert-card-body { box-shadow: var(--mud-elevation-8); transform: translateY(-2px); }
     .udaped-cert-card:focus-visible { outline: 3px solid var(--mud-palette-primary); outline-offset: 3px; }
     .udaped-cert-detail { max-width: 760px; }
+    /* A section of a person's certificates: the bar down its side tells one section from the next at a glance. */
+    .udaped-cert-section { border-left: 4px solid var(--mud-palette-primary); }
 </style>

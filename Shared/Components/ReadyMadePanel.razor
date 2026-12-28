@@ -10,11 +10,14 @@
 }
 else if (_mine != null)
 {
-    <MudCard Class="mb-4" data-testid="ready-made-mine">
+    <MudCard Class="mb-6 udaped-cert-section" data-testid="ready-made-mine">
         <MudCardContent>
-            <MudText Typo="Typo.body1" Color="Color.Primary">Your test client certificates</MudText>
+            <div class="d-flex align-center mb-1">
+                <MudIcon Icon="@Icons.Material.Outlined.Inventory2" Color="Color.Primary" Class="mr-2" />
+                <MudText Typo="Typo.h6">Ready-made test certificates</MudText>
+            </div>
             <MudText Typo="Typo.body2" Class="mb-3">
-                A set of your own for success and failure cases: certificates that work, and others a server should refuse.
+                Made for you, for success and failure cases: certificates that work, and others a server should refuse.
                 Their names are yours alone, so nobody else can change what you register with them.
                 Choose one under "Use one of my certificates" on a page that needs a client certificate, or download them here under a password you choose.
             </MudText>
