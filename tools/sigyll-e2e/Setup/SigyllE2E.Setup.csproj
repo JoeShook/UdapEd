@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Sets up a throwaway Sigyll through Sigyll's own services (see ../sigyll-e2e.ps1, which builds and runs this).
+    It references a Sigyll checkout, so it is not part of UdapEd.sln: SigyllRepo has to name that checkout.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>SigyllE2E.Setup</RootNamespace>
+    <StartupObject>SigyllE2E.Setup.SetupCommands</StartupObject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(SigyllRepo)\Sigyll.Common\Sigyll.Common.csproj" />
+    <ProjectReference Include="$(SigyllRepo)\Sigyll.Portal\Sigyll.Portal.csproj" />
+  </ItemGroup>
+
+  <Target Name="RequireSigyllRepo" BeforeTargets="CollectPackageReferences;PrepareForBuild" Condition="'$(SigyllRepo)' == ''">
+    <Error Text="Name the Sigyll checkout to build against: -p:SigyllRepo=C:\path\to\Sigyll. tools/sigyll-e2e/sigyll-e2e.ps1 does." />
+  </Target>
+
+</Project>
