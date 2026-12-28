@@ -62,7 +62,7 @@ public sealed partial class AccountCertificateService
                 issuedSerial = issued.SerialNumber;
                 renewed = Recorded(
                     stored.Id, stored.Label, stored.TrustDomain, issued.Profile ?? stored.Profile, stored.SubjectAltName, stored.KeyAlgorithm,
-                    key, issued, reference, now) with { SubjectAltNames = stored.SubjectAltNames };
+                    key, issued, reference, now) with { SubjectAltNames = stored.SubjectAltNames, CreatedAt = stored.CreatedAt };
             }
             else
             {
@@ -77,6 +77,8 @@ public sealed partial class AccountCertificateService
                 // The person waited for Sigyll; their giving up now must not leave a certificate without its key.
                 reference = await vault.StoreAsync(opened.PrivateKeyPem, CancellationToken.None);
                 renewed = Renewed(stored, issued, opened, reference, now);
+                // Made from the recipe as it is now, which may be newer than the one last read.
+                recipes.Forget();
             }
 
             issuedSerial = renewed.SerialNumber;
@@ -89,19 +91,17 @@ public sealed partial class AccountCertificateService
         catch (Exception ex)
         {
             // Nothing points at the new key, and nobody can use the new certificate: neither is left usable.
-            if (reference != null)
-            {
-                await vault.DisableAsync(reference, CancellationToken.None);
-            }
-
-            if (issuedSerial != null)
-            {
-                await RevokeUnrecorded(issuedSerial);
-            }
+            await TakeBackAsync(vault, reference, issuedSerial);
 
             if (ex is SigyllException refused)
             {
                 throw new AccountCertificateException(RenewalRefused(refused));
+            }
+
+            if (NotKept(ex))
+            {
+                logger.LogError("Certificate {Serial} could not be renewed: {Kind}: {Reason}", stored.SerialNumber, ex.GetType().Name, ex.Message);
+                throw new AccountCertificateException($"{NotKeptText(issuedSerial, "renewed")} You still have the certificate you had.");
             }
 
             throw;
@@ -176,7 +176,6 @@ public sealed partial class AccountCertificateService
             ChainPem = opened.ChainPem,
             VaultReference = reference,
             State = revoked ? MyCertificate.Revoked : MyCertificate.Issued,
-            CreatedAt = now,
             RevokedAt = revoked ? issued.RevokedAt ?? entry?.RevokedAt ?? now : null,
             SubjectAltNames = names,
             // Without the entry, Sigyll said nothing new about what the certificate is meant to be.

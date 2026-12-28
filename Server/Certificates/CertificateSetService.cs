@@ -31,7 +31,7 @@ public sealed record DeletedCertificateSet(IReadOnlyList<Guid> Certificates);
 /// their password are kept.
 /// </summary>
 public sealed partial class CertificateSetService(
-    CertificateSetStore sets, AccountCertificateStore certificates, AccountCertificateService single, ISigyllRecipes sigyll,
+    CertificateSetStore sets, AccountCertificateStore certificates, AccountCertificateService single, ISigyllRecipes sigyll, CurrentRecipes current,
     PrivateKeyVaults vaults, CertificateExporter exporter, IOptions<AccountCertificateOptions> options,
     ILogger<CertificateSetService> logger, TimeProvider? clock = null)
 {
@@ -59,14 +59,9 @@ public sealed partial class CertificateSetService(
     private static readonly JsonSerializerOptions Readable = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     /// <summary>How long the recipes read for <see cref="MarkChangedAsync"/> are kept.</summary>
-    public static readonly TimeSpan RecipesKeptFor = TimeSpan.FromMinutes(2);
+    public static readonly TimeSpan RecipesKeptFor = CurrentRecipes.KeptFor;
 
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
-
-    // Replaced whole, so a reader sees one read or the next and never half of each.
-    private RecipesRead? _recipes;
-
-    private sealed record RecipesRead(DateTimeOffset At, IReadOnlyList<SigyllRecipe> Recipes);
 
     private AccountCertificateOptions Options => options.Value;
 
@@ -119,7 +114,7 @@ public sealed partial class CertificateSetService(
     {
         var sets = mine.Where(set => set.Certificates.Any(certificate => certificate is { EntryFingerprint: not null, Renewal: null })).ToList();
 
-        if (sets.Count == 0 || await CurrentRecipesAsync(token) is not { } recipes)
+        if (sets.Count == 0 || await current.GetAsync(token) is not { } recipes)
         {
             return;
         }
@@ -140,34 +135,6 @@ public sealed partial class CertificateSetService(
                     certificate.Renewal = MyCertificate.Renewals.Changed;
                 }
             }
-        }
-    }
-
-    /// <summary>
-    /// The recipes as Sigyll has them, read at most once in <see cref="RecipesKeptFor"/>: a list of
-    /// certificates is shown far more often than a recipe is edited. Null when Sigyll cannot be asked.
-    /// </summary>
-    private async Task<IReadOnlyList<SigyllRecipe>?> CurrentRecipesAsync(CancellationToken token)
-    {
-        var now = _clock.GetUtcNow();
-
-        if (_recipes is { } kept && now - kept.At < RecipesKeptFor)
-        {
-            return kept.Recipes;
-        }
-
-        try
-        {
-            var recipes = await sigyll.GetRecipesAsync(token);
-            _recipes = new RecipesRead(now, recipes);
-
-            return recipes;
-        }
-        catch (SigyllException ex)
-        {
-            logger.LogInformation("Whether a recipe changed was not checked, as Sigyll could not be asked: {Reason}", ex.Message);
-
-            return null;
         }
     }
 
@@ -458,6 +425,8 @@ public sealed partial class CertificateSetService(
 
             // The person waited for Sigyll; their giving up now must not leave keys and certificates behind.
             await sets.InsertAsync(owner.Issuer, owner.Subject, set, kept, CancellationToken.None);
+            // Made from the recipe as it is now, which may be newer than the one last read.
+            current.Forget();
             logger.LogInformation(
                 "Set {RunId} ({Recipe} in {TrustDomain}) was made for an account: {Kept} certificates kept, {Failed} not made, complete {Complete}",
                 set.RunId, set.Recipe, set.TrustDomain, kept.Count, set.Failed.Count, set.Complete);

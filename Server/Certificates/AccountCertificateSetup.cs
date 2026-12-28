@@ -83,6 +83,7 @@ public static class AccountCertificateSetup
         builder.Services.Configure<AccountCertificateOptions>(builder.Configuration.GetSection(AccountCertificateOptions.Section));
         builder.Services.AddSingleton<AccountCertificateStore>();
         builder.Services.AddSingleton<CertificateExporter>();
+        builder.Services.AddSingleton<CurrentRecipes>();
         builder.Services.AddSingleton<AccountCertificateService>();
         builder.Services.AddSingleton<CertificateSetStore>();
         builder.Services.AddSingleton<CertificateSetService>();

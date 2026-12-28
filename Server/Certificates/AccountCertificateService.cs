@@ -43,7 +43,7 @@ public sealed record CertificateWithKey(byte[] Pkcs12, string Password);
 /// that is not theirs is, to them, not there.
 /// </summary>
 public sealed partial class AccountCertificateService(
-    AccountCertificateStore store, SigyllClient sigyll, PrivateKeyVaults vaults, CertificateExporter exporter,
+    AccountCertificateStore store, SigyllClient sigyll, CurrentRecipes recipes, PrivateKeyVaults vaults, CertificateExporter exporter,
     IOptions<AccountCertificateOptions> options, ILogger<AccountCertificateService> logger, TimeProvider? clock = null)
 {
     /// <summary>The kind of key these are, to the key vault: a vault of their own, apart from UdapEd's client keys.</summary>
@@ -229,17 +229,14 @@ public sealed partial class AccountCertificateService(
         }
         catch (Exception ex)
         {
-            // Nothing points at the stored key; do not leave it usable.
-            await vault.DisableAsync(reference, CancellationToken.None);
+            await TakeBackAsync(vault, reference, issuedSerial);
 
-            if (issuedSerial != null)
+            throw ex switch
             {
-                await RevokeUnrecorded(issuedSerial);
-            }
-
-            throw ex is SigyllException refused
-                ? new AccountCertificateException(Explain(refused, "ordering the certificate"))
-                : ex;
+                SigyllException refused => new AccountCertificateException(Explain(refused, "ordering the certificate")),
+                _ when NotKept(ex) => new AccountCertificateException(NotKeptText(issuedSerial, "ordered")),
+                _ => ex
+            };
         }
     }
 
@@ -513,6 +510,39 @@ public sealed partial class AccountCertificateService(
     }
 
     /// <summary>A certificate was issued but could not be recorded: nobody can use it, so it should not stay trusted.</summary>
+    /// <summary>
+    /// Takes back a certificate that could not be kept: nothing points at its key, which is made unusable, and
+    /// what Sigyll issued is revoked. It never throws, for it runs when something already went wrong, and a
+    /// vault that will not disable the key must not leave the certificate trusted.
+    /// </summary>
+    private async Task TakeBackAsync(IPrivateKeyVault vault, string? reference, string? issuedSerial)
+    {
+        if (reference != null)
+        {
+            try
+            {
+                await vault.DisableAsync(reference, CancellationToken.None);
+            }
+            catch (Exception ex) when (NotKept(ex))
+            {
+                logger.LogError("The key of a certificate that was not kept could not be disabled in the key vault: {Reason}", ex.Message);
+            }
+        }
+
+        if (issuedSerial != null)
+        {
+            await RevokeUnrecorded(issuedSerial);
+        }
+    }
+
+    /// <summary>The key vault or the database failed, as opposed to a bug: the person is told in a sentence.</summary>
+    private static bool NotKept(Exception ex) => ex is InvalidOperationException or HttpRequestException or IOException or NpgsqlException;
+
+    /// <param name="done">"ordered" or "renewed".</param>
+    private static string NotKeptText(string? issuedSerial, string done) => issuedSerial == null
+        ? $"UdapEd could not store a key for the certificate, so nothing was {done}. Try again in a moment."
+        : $"Sigyll made the certificate, and UdapEd could not keep its key or record it, so nothing was {done}: the new certificate was taken back. Try again in a moment.";
+
     private async Task RevokeUnrecorded(string serialNumber)
     {
         try

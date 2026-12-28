@@ -421,7 +421,7 @@ public partial class AccountCertificateTests
         await ShouldHaveKeptOnly(person, old, reference);
     }
 
-    [Fact(Skip = "BUG: a vault that will not disable the new key answers 500 and leaves the new certificate trusted at Sigyll")]
+    [Fact]
     public async Task ARenewalWhoseNewKeyCannotBeDisabledIsStillRevoked()
     {
         var server = await ConnectedServer();
@@ -435,7 +435,7 @@ public partial class AccountCertificateTests
         _sigyll.RevokesAsked.ShouldBe([(_sigyll.MadeByRenewals.ShouldHaveSingleItem(), Unrecorded)]);
     }
 
-    [Fact(Skip = "BUG: a vault that will not take the new key answers 500 instead of a sentence")]
+    [Fact]
     public async Task ARenewalWhoseKeyTheVaultDoesNotTakeIsTakenBackAndSaidInASentence()
     {
         _sigyll.GrantRecipe(Domain, Recipe);
@@ -644,7 +644,7 @@ public partial class AccountCertificateTests
         (await AskForSet(person, "One too many")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
 
-    [Fact(Skip = "BUG: a renewed certificate moves to the top of the list, which is sorted by the created_at a renewal overwrites")]
+    [Fact]
     public async Task ARenewedCertificateKeepsItsPlaceInTheList()
     {
         var server = await ConnectedServer();

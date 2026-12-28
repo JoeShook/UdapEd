@@ -234,7 +234,7 @@ public partial class AccountCertificateTests
         _sigyll.RecipesRead.ShouldBe(before + 2);
     }
 
-    [Theory(Skip = "BUG: a certificate made after a recipe edit is marked changed until the recipes read before the edit are two minutes old")]
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ACertificateMadeFromTheRecipeAsItIsNowIsNotSaidToBeOutOfDate(bool byRenewal)
