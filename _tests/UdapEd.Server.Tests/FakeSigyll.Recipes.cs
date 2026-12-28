@@ -55,6 +55,11 @@ public sealed class FakeRecipe(string trustDomain, string name)
 
     public string Name { get; } = name;
 
+    /// <summary>One more for every edit (<see cref="FakeSigyll.EditRecipe"/>).</summary>
+    public int Version { get; set; } = 1;
+
+    public DateTimeOffset ChangedAt { get; set; } = DateTimeOffset.UtcNow;
+
     public string Description { get; set; } = "One certificate that works and one for each way a server should refuse a client.";
 
     public List<string> Types { get; } = ["uri", "dns", "email"];
@@ -102,6 +107,9 @@ public sealed partial class FakeSigyll
     /// <summary>The password of every run so far: what must never turn up anywhere.</summary>
     public List<string> RunPasswords { get; } = [];
 
+    /// <summary>How many times the recipes were asked for.</summary>
+    public int RecipesRead { get; private set; }
+
     /// <summary>How many runs made certificates.</summary>
     public int Runs { get; private set; }
 
@@ -130,10 +138,20 @@ public sealed partial class FakeSigyll
         return gone;
     }
 
-    private HttpResponseMessage RecipesGranted() => Reply(HttpStatusCode.OK, "application/json", new Dictionary<string, object?>
+    private HttpResponseMessage RecipesGranted()
     {
-        ["limits"] = Limits(),
-        ["recipes"] = Recipes.Where(_ => MakesKeys).Select(recipe => new Dictionary<string, object?>
+        RecipesRead++;
+
+        return Reply(HttpStatusCode.OK, "application/json", new Dictionary<string, object?>
+        {
+            ["limits"] = Limits(),
+            ["recipes"] = Recipes.Where(_ => MakesKeys).Select(Described).ToList()
+        });
+    }
+
+    private Dictionary<string, object?> Described(FakeRecipe recipe)
+    {
+        var described = new Dictionary<string, object?>
         {
             ["trustDomain"] = recipe.TrustDomain,
             ["recipe"] = recipe.Name,
@@ -150,9 +168,22 @@ public sealed partial class FakeSigyll
                 ["requester"] = new Dictionary<string, object?> { ["required"] = false, ["maxLength"] = 256 },
                 ["subject"] = new Dictionary<string, object?> { ["required"] = false }
             },
-            ["certificates"] = recipe.Entries.Select(Described).ToList()
-        }).ToList()
-    });
+            ["certificates"] = recipe.Entries.Select(entry => Described(recipe, entry)).ToList()
+        };
+        SaySince170(described, "version", recipe.Version);
+        SaySince170(described, "changedAt", recipe.ChangedAt.UtcDateTime);
+        SaySince170(described, "issuer", Authority.Intermediate.Subject);
+
+        return described;
+    }
+
+    private Dictionary<string, object?> Described(FakeRecipe recipe, FakeRecipeEntry entry)
+    {
+        var described = Described(entry);
+        SaySince170(described, "fingerprint", Fingerprint(recipe, entry));
+
+        return described;
+    }
 
     private static Dictionary<string, object?> Described(FakeRecipeEntry entry) => new()
     {
@@ -267,10 +298,9 @@ public sealed partial class FakeSigyll
 
         foreach (var entry in recipe.Entries)
         {
-            var described = Described(entry);
-
             if (FailingEntries.Contains(entry.Label))
             {
+                var described = Described(recipe, entry);
                 complete = false;
                 described["fileName"] = null;
                 described["status"] = "failed";
@@ -280,72 +310,14 @@ public sealed partial class FakeSigyll
             }
 
             var carried = entry.Fault == null ? names : [.. names.Select(name => (name.Type, Value: Renamed(entry.Label, name.Type, name.Value)))];
-            // An expired one ended a day before it was made; every other starts now.
-            var notAfter = entry.Fault == FakeRecipeEntry.Expired ? now.AddDays(-1) : now.AddDays(entry.ValidityDays);
-            var notBefore = entry.Fault == FakeRecipeEntry.Expired ? notAfter.AddDays(-entry.ValidityDays) : now.AddMinutes(-5);
+            var made = Make(recipe, entry, runId, carried, password, Text("requester"), now);
+            complete &= !made.Listed.ContainsKey("warning");
+            listed.Add(made.Listed);
+            serials.Add(made.SerialNumber);
 
-            var (certificate, issuer) = entry.Revocable
-                ? (Authority.IssueWithKey(carried[0].Value, carried, notBefore, notAfter, entry.KeyAlgorithm), Authority.Intermediate)
-                : TestCertificateAuthority.IssueUntrusted(carried[0].Value, carried, notBefore, notAfter, entry.KeyAlgorithm);
-            using var made = certificate;
-            var chain = entry.Revocable ? Authority.ChainPem : issuer.ExportCertificatePem();
-            var revoked = entry.Fault == FakeRecipeEntry.Revoked && !RevokingFails;
-
-            if (entry.Fault == FakeRecipeEntry.Revoked && RevokingFails)
+            if (made.File is { } file)
             {
-                complete = false;
-                described["warning"] = "It should have been revoked and could not be: it is still good.";
-            }
-
-            described["status"] = revoked ? "revoked" : "issued";
-            described["error"] = null;
-            described["subjectAltNames"] = carried.Select(name => new Dictionary<string, object?> { ["type"] = name.Type, ["value"] = name.Value }).ToList();
-            described["serialNumber"] = certificate.SerialNumber;
-            described["thumbprint"] = certificate.Thumbprint;
-            described["subject"] = certificate.Subject;
-            described["notBefore"] = notBefore.UtcDateTime;
-            described["notAfter"] = notAfter.UtcDateTime;
-            described["revokedAt"] = revoked ? now.UtcDateTime : null;
-            described["revocationReason"] = revoked ? "cessationOfOperation" : null;
-            described["certificate"] = certificate.ExportCertificatePem();
-            described["chain"] = chain;
-            listed.Add(described);
-            serials.Add(certificate.SerialNumber);
-
-            // What Sigyll remembers of it, and so what a later read or a revoke finds: never the key or the file.
-            _certificates[certificate.SerialNumber] = new Dictionary<string, object?>
-            {
-                ["id"] = (_certificates.Count + 1).ToString(),
-                ["serialNumber"] = certificate.SerialNumber,
-                ["thumbprint"] = certificate.Thumbprint,
-                ["trustDomain"] = recipe.TrustDomain,
-                ["profile"] = FakeRecipe.Profile,
-                ["subject"] = certificate.Subject,
-                ["subjectAltNames"] = described["subjectAltNames"],
-                ["keyAlgorithm"] = entry.KeyAlgorithm,
-                ["serverMadeKey"] = true,
-                ["notBefore"] = notBefore.UtcDateTime,
-                ["notAfter"] = notAfter.UtcDateTime,
-                ["status"] = described["status"],
-                ["requester"] = Text("requester"),
-                ["createdAt"] = now.UtcDateTime,
-                ["revokedAt"] = described["revokedAt"],
-                ["revocationReason"] = described["revocationReason"],
-                ["revocable"] = entry.Revocable,
-                ["certificate"] = described["certificate"],
-                ["chain"] = chain,
-                ["pkcs12"] = null,
-                ["pkcs12IncludesRoot"] = null,
-                ["recipe"] = new Dictionary<string, object?> { ["runId"] = runId, ["label"] = entry.Label, ["fault"] = entry.Fault }
-            };
-
-            // The root stays out of a file, except the throwaway one, which exists nowhere else.
-            var bundle = new X509Certificate2Collection { certificate, issuer };
-            var file = bundle.ExportPkcs12(Pkcs12ExportPbeParameters.Pbes2Aes256Sha256, password);
-
-            if ((ChangeFile == null ? file : ChangeFile(entry.Label, file)) is { } sent)
-            {
-                files.Add((entry.Label + ".p12", sent));
+                files.Add((entry.Label + ".p12", file));
             }
         }
 
@@ -383,6 +355,7 @@ public sealed partial class FakeSigyll
             ["p12IncludesRoot"] = false,
             ["certificates"] = listed
         };
+        SaySince170(manifest, "recipeVersion", recipe.Version);
 
         using var bytes = new MemoryStream();
 
@@ -402,5 +375,84 @@ public sealed partial class FakeSigyll
         answer.Headers.Add("Recipe-Complete", complete ? "true" : "false");
 
         return answer;
+    }
+
+    /// <summary>
+    /// Makes one certificate of a recipe with its key: what a manifest says of it, and its file (null when
+    /// <see cref="ChangeFile"/> left it out). A run makes all of them this way, and a renewal the one it renews.
+    /// </summary>
+    private (string SerialNumber, Dictionary<string, object?> Listed, byte[]? File) Make(
+        FakeRecipe recipe, FakeRecipeEntry entry, string runId, IReadOnlyList<(string Type, string Value)> carried, string password,
+        string? requester, DateTimeOffset now, string? replaces = null)
+    {
+        // An expired one ended a day before it was made; every other starts now.
+        var notAfter = entry.Fault == FakeRecipeEntry.Expired ? now.AddDays(-1) : now.AddDays(entry.ValidityDays);
+        var notBefore = entry.Fault == FakeRecipeEntry.Expired ? notAfter.AddDays(-entry.ValidityDays) : now.AddMinutes(-5);
+
+        var (certificate, issuer) = entry.Revocable
+            ? (Authority.IssueWithKey(carried[0].Value, carried, notBefore, notAfter, entry.KeyAlgorithm), Authority.Intermediate)
+            : TestCertificateAuthority.IssueUntrusted(carried[0].Value, carried, notBefore, notAfter, entry.KeyAlgorithm);
+        using var made = certificate;
+        using var madeBy = entry.Revocable ? null : issuer;
+        var described = Described(recipe, entry);
+        var chain = entry.Revocable ? Authority.ChainPem : issuer.ExportCertificatePem();
+        var revoked = entry.Fault == FakeRecipeEntry.Revoked && !RevokingFails;
+
+        if (entry.Fault == FakeRecipeEntry.Revoked && RevokingFails)
+        {
+            described["warning"] = "It should have been revoked and could not be: it is still good.";
+        }
+
+        described["status"] = revoked ? "revoked" : "issued";
+        described["error"] = null;
+        described["subjectAltNames"] = carried.Select(name => new Dictionary<string, object?> { ["type"] = name.Type, ["value"] = name.Value }).ToList();
+        described["serialNumber"] = certificate.SerialNumber;
+        described["thumbprint"] = certificate.Thumbprint;
+        described["subject"] = certificate.Subject;
+        described["notBefore"] = notBefore.UtcDateTime;
+        described["notAfter"] = notAfter.UtcDateTime;
+        described["revokedAt"] = revoked ? now.UtcDateTime : null;
+        described["revocationReason"] = revoked ? "cessationOfOperation" : null;
+        described["certificate"] = certificate.ExportCertificatePem();
+        described["chain"] = chain;
+
+        var place = new Dictionary<string, object?> { ["runId"] = runId, ["label"] = entry.Label, ["fault"] = entry.Fault };
+        SaySince170(place, "version", recipe.Version);
+        SaySince170(place, "fingerprint", Fingerprint(recipe, entry));
+        _madeFrom[certificate.SerialNumber] = (recipe, entry.Label, runId);
+
+        // What Sigyll remembers of it, and so what a later read or a revoke finds: never the key or the file.
+        _certificates[certificate.SerialNumber] = new Dictionary<string, object?>
+        {
+            ["id"] = (_certificates.Count + 1).ToString(),
+            ["serialNumber"] = certificate.SerialNumber,
+            ["thumbprint"] = certificate.Thumbprint,
+            ["trustDomain"] = recipe.TrustDomain,
+            ["profile"] = FakeRecipe.Profile,
+            ["subject"] = certificate.Subject,
+            ["subjectAltNames"] = described["subjectAltNames"],
+            ["keyAlgorithm"] = entry.KeyAlgorithm,
+            ["serverMadeKey"] = true,
+            ["notBefore"] = notBefore.UtcDateTime,
+            ["notAfter"] = notAfter.UtcDateTime,
+            ["status"] = described["status"],
+            ["requester"] = requester,
+            ["createdAt"] = now.UtcDateTime,
+            ["revokedAt"] = described["revokedAt"],
+            ["revocationReason"] = described["revocationReason"],
+            ["revocable"] = entry.Revocable,
+            ["replaces"] = replaces,
+            ["certificate"] = described["certificate"],
+            ["chain"] = chain,
+            ["pkcs12"] = null,
+            ["pkcs12IncludesRoot"] = null,
+            ["recipe"] = place
+        };
+
+        // The root stays out of a file, except the throwaway one, which exists nowhere else.
+        var bundle = new X509Certificate2Collection { certificate, issuer };
+        var file = bundle.ExportPkcs12(Pkcs12ExportPbeParameters.Pbes2Aes256Sha256, password);
+
+        return (certificate.SerialNumber, described, ChangeFile == null ? file : ChangeFile(entry.Label, file));
     }
 }

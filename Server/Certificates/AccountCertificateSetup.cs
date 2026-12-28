@@ -47,6 +47,9 @@ public class AccountCertificateOptions
     /// <summary>How long a certificate lasts, in days. Left out, and never longer than, the profile's own maximum.</summary>
     public int? ValidityDays { get; set; }
 
+    /// <summary>How many days before its end a certificate that is meant to work is shown as worth renewing.</summary>
+    public int RenewalNoticeDays { get; set; } = 7;
+
     /// <summary>
     /// The Secret Manager secret that holds the certificates' private keys, one version per key:
     /// <c>projects/{project}/secrets/{name}</c>, or the name alone when it is in the same project as the Sigyll
@@ -80,6 +83,7 @@ public static class AccountCertificateSetup
         builder.Services.Configure<AccountCertificateOptions>(builder.Configuration.GetSection(AccountCertificateOptions.Section));
         builder.Services.AddSingleton<AccountCertificateStore>();
         builder.Services.AddSingleton<CertificateExporter>();
+        builder.Services.AddSingleton<CurrentRecipes>();
         builder.Services.AddSingleton<AccountCertificateService>();
         builder.Services.AddSingleton<CertificateSetStore>();
         builder.Services.AddSingleton<CertificateSetService>();

@@ -73,6 +73,9 @@ public sealed partial class FakeSigyll : HttpMessageHandler
     /// <summary>Answers an API call that has passed every check, instead of the usual answer.</summary>
     public Func<HttpRequestMessage, HttpResponseMessage?>? Instead { get; set; }
 
+    /// <summary>Holds a request back before Sigyll starts on it. Several can wait here at once; Sigyll answers one at a time.</summary>
+    public Func<HttpRequestMessage, Task>? OnArrival { get; set; }
+
     /// <summary>Answers any request before anything is checked, as something in front of Sigyll might.</summary>
     public Func<HttpRequestMessage, HttpResponseMessage?>? InFront { get; set; }
 
@@ -131,6 +134,12 @@ public sealed partial class FakeSigyll : HttpMessageHandler
     /// <summary>The serial numbers revoked so far, in order.</summary>
     public List<string> Revoked { get; } = [];
 
+    /// <summary>Every revoke that was asked for with its reason, those refused and those that changed nothing included.</summary>
+    public List<(string SerialNumber, string Reason)> RevokesAsked { get; } = [];
+
+    /// <summary>What Sigyll remembers of a certificate, as a read of it answers.</summary>
+    public IReadOnlyDictionary<string, object?> Remembered(string serialNumber) => _certificates[serialNumber];
+
     /// <summary>The authority that signs what is ordered with a signing request.</summary>
     public TestCertificateAuthority Authority { get; } = new();
 
@@ -144,6 +153,11 @@ public sealed partial class FakeSigyll : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        if (OnArrival is { } arrival)
+        {
+            await arrival(request);
+        }
+
         // One request at a time: what this remembers is kept in plain collections.
         await _one.WaitAsync(cancellationToken);
 
@@ -432,6 +446,11 @@ public sealed partial class FakeSigyll : HttpMessageHandler
                 : Problem(404, "not-found", "The client has no certificate with this serial number.", null);
         }
 
+        if (parts is ["certificates", var renewed, "renew"] && request.Method == HttpMethod.Post && Age != SigyllAge.OldPortal)
+        {
+            return await Renew(request, Uri.UnescapeDataString(renewed), now);
+        }
+
         if (parts is ["certificates", var revoked, "revoke"] && request.Method == HttpMethod.Post)
         {
             if (!_certificates.TryGetValue(Uri.UnescapeDataString(revoked), out var certificate))
@@ -453,6 +472,8 @@ public sealed partial class FakeSigyll : HttpMessageHandler
             {
                 reason = JsonDocument.Parse(revokeBody).RootElement.GetProperty("reason").GetString() ?? reason;
             }
+
+            RevokesAsked.Add((Uri.UnescapeDataString(revoked), reason));
 
             if (certificate["revocable"] is false)
             {
@@ -581,10 +602,8 @@ public sealed partial class FakeSigyll : HttpMessageHandler
 
         LastIdempotencyKey = key;
 
-        if (key != null && _ordersByKey.TryGetValue(key, out var earlier))
+        if (Replayed(key) is { } again)
         {
-            var again = Reply(HttpStatusCode.OK, "application/json", _certificates[earlier]);
-            again.Headers.Add("Idempotency-Replayed", "true");
             return again;
         }
 
@@ -634,6 +653,7 @@ public sealed partial class FakeSigyll : HttpMessageHandler
             ["revokedAt"] = null,
             ["revocationReason"] = null,
             ["revocable"] = true,
+            ["replaces"] = null,
             ["recipe"] = null,
             ["certificate"] = signed?.ExportCertificatePem() ?? "-----BEGIN CERTIFICATE-----\nnot a real one\n-----END CERTIFICATE-----\n",
             ["chain"] = signed != null ? Authority.ChainPem : "-----BEGIN CERTIFICATE-----\nnor this\n-----END CERTIFICATE-----\n",
@@ -649,6 +669,25 @@ public sealed partial class FakeSigyll : HttpMessageHandler
             _ordersByKey[key] = serial;
         }
 
+        return Created(serial, certificate);
+    }
+
+    /// <summary>The first answer again, without its file, to a request that was answered before; null for a new one.</summary>
+    private HttpResponseMessage? Replayed(string? idempotencyKey)
+    {
+        if (idempotencyKey == null || !_ordersByKey.TryGetValue(idempotencyKey, out var earlier))
+        {
+            return null;
+        }
+
+        var again = Reply(HttpStatusCode.OK, "application/json", _certificates[earlier]);
+        again.Headers.Add("Idempotency-Replayed", "true");
+
+        return again;
+    }
+
+    private static HttpResponseMessage Created(string serial, Dictionary<string, object?> certificate)
+    {
         var created = Reply(HttpStatusCode.Created, "application/json", certificate);
         created.Headers.Location = new Uri($"/api/v1/certificates/{serial}", UriKind.Relative);
         created.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };

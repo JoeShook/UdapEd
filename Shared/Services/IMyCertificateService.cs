@@ -36,6 +36,12 @@ public interface IMyCertificateService
     Task<MyCertificate> RevokeAsync(Guid id);
 
     /// <summary>
+    /// Renews the certificate: a new certificate and key take its place under the same names, and the one it
+    /// replaces is revoked. A session that signs with it has to load it again (<see cref="UseAsync"/>).
+    /// </summary>
+    Task<MyCertificate> RenewAsync(Guid id);
+
+    /// <summary>
     /// The certificate with its private key and issuers as a PKCS #12 file under <paramref name="password"/>.
     /// The password goes to the server for this one call and is kept nowhere.
     /// </summary>
@@ -65,6 +71,8 @@ public class NullMyCertificateService : IMyCertificateService
     public Task<CertificateStatusViewModel> UseAsync(Guid id) => throw new NotSupportedException();
 
     public Task<MyCertificate> RevokeAsync(Guid id) => throw new NotSupportedException();
+
+    public Task<MyCertificate> RenewAsync(Guid id) => throw new NotSupportedException();
 
     public Task<DownloadedFile> DownloadAsync(Guid id, string password) => throw new NotSupportedException();
 

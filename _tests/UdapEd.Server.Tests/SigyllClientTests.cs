@@ -613,6 +613,110 @@ public class SigyllClientTests : IDisposable
     }
 
     [Fact]
+    public async Task ACertificateIsRenewedWithASigningRequestOrAPasswordAndNothingElse()
+    {
+        using var client = Client();
+        var recipe = _sigyll.GrantRecipe("udap://test-community", "set");
+        using var key = CertificateKeys.Create(CertificateKeys.EcdsaP384);
+        var csr = CertificateKeys.SigningRequestPem(key, "someone", "https://udaped.example/someone");
+        var ordered = await client.OrderCertificateAsync(new SigyllCertificateOrder
+        {
+            TrustDomain = "udap://test-community", Profile = "UDAP client", Csr = csr, SubjectAltNames = [new("uri", "https://udaped.example/someone")]
+        });
+        ordered.Replaces.ShouldBeNull();
+        ordered.Recipe.ShouldBeNull();
+
+        var renewed = await client.RenewCertificateAsync(ordered.SerialNumber, new SigyllRenewal { Csr = csr, Requester = "person-1" }, "renewal-1");
+
+        // The stand-in answers at /api/v1/certificates/{serial}/renew. What is not needed is left out, not sent as null.
+        var asked = _sigyll.RenewalsAsked.ShouldHaveSingleItem();
+        asked.SerialNumber.ShouldBe(ordered.SerialNumber);
+        asked.IdempotencyKey.ShouldBe("renewal-1");
+        asked.Body.EnumerateObject().Select(member => (member.Name, member.Value.GetString())).ShouldBe([("csr", csr), ("requester", "person-1")], ignoreOrder: true);
+        renewed.SerialNumber.ShouldNotBe(ordered.SerialNumber);
+        renewed.Replaces.ShouldBe(ordered.SerialNumber);
+        (renewed.RecipeEntry, renewed.Warning, renewed.Pkcs12).ShouldBe((null, null, null));
+        // Renewing leaves the old one as it is.
+        (await client.GetCertificateAsync(ordered.SerialNumber)).Status.ShouldBe("issued");
+
+        var run = await client.RunRecipeAsync(new SigyllRecipeRunRequest
+        {
+            TrustDomain = "udap://test-community", Recipe = "set", P12Password = "for-the-run", SubjectAltNames = [new("uri", "https://udaped.example/someone")]
+        });
+        var valid = run.Manifest.Certificates.Single(made => made.Label == "valid");
+        _sigyll.EditRecipe(recipe, "valid", entry => entry with { ValidityDays = 90 });
+
+        var remade = await client.RenewCertificateAsync(valid.SerialNumber!, new SigyllRenewal { P12Password = "for-the-renewal" });
+
+        asked = _sigyll.RenewalsAsked[^1];
+        asked.IdempotencyKey.ShouldBeNull();
+        asked.Body.EnumerateObject().Select(member => (member.Name, member.Value.GetString())).ShouldBe([("p12Password", "for-the-renewal")]);
+        Pkcs12Reading.Open(Convert.FromBase64String(remade.Pkcs12.ShouldNotBeNull()), "for-the-renewal").Count.ShouldBe(2);
+        // The same place in the same run, and made from the entry as it is now.
+        remade.Recipe.ShouldBe(new SigyllCertificateRecipe(run.Manifest.RunId, "valid", null, 2, _sigyll.Fingerprint(recipe, recipe.Entries[0])));
+        remade.RecipeEntry.ShouldNotBeNull().Fingerprint.ShouldBe(remade.Recipe!.Fingerprint);
+        valid.Fingerprint.ShouldNotBeNull().ShouldNotBe(remade.Recipe.Fingerprint);
+    }
+
+    [Fact]
+    public async Task ARenewalIsReadWithWhatItReplacesItsPlaceInTheRecipeAndItsWarning()
+    {
+        using var client = Client();
+        SigyllAnswers("""
+            {"id":"12","serialNumber":"0B","thumbprint":"AA","trustDomain":"udap://a","profile":"Client","subject":"CN=x",
+             "subjectAltNames":[{"type":"uri","value":"https://udaped.example/x/revoked"}],"keyAlgorithm":"ECDSA-P384","serverMadeKey":true,
+             "notBefore":"2027-01-01T00:00:00Z","notAfter":"2028-01-01T00:00:00Z","status":"issued","requester":null,"createdAt":"2027-01-01T00:00:00Z",
+             "revokedAt":null,"revocationReason":null,"revocable":true,"replaces":"0A",
+             "recipe":{"runId":"r1","label":"revoked","fault":"revoked","version":3,"fingerprint":"0123456789abcdef"},
+             "certificate":"PEM","chain":"CHAIN","pkcs12":"AAAA","pkcs12IncludesRoot":false,
+             "recipeEntry":{"label":"revoked","fileName":"revoked.p12","status":"issued","fault":{"code":"revoked","description":"It was revoked."},
+               "expectedToWork":false,"fingerprint":"0123456789abcdef","subjectAltNames":[{"type":"uri","value":"https://udaped.example/x/revoked"}]},
+             "warning":"It could not be revoked."}
+            """);
+
+        var renewed = await client.RenewCertificateAsync("0A", new SigyllRenewal { P12Password = "for-the-test-only" });
+
+        (renewed.SerialNumber, renewed.Replaces, renewed.Status, renewed.Pkcs12, renewed.Warning).ShouldBe(("0B", "0A", "issued", "AAAA", "It could not be revoked."));
+        renewed.Recipe.ShouldBe(new SigyllCertificateRecipe("r1", "revoked", "revoked", 3, "0123456789abcdef"));
+        var entry = renewed.RecipeEntry.ShouldNotBeNull();
+        (entry.Label, entry.Status, entry.ExpectedToWork, entry.Fingerprint).ShouldBe(("revoked", "issued", false, "0123456789abcdef"));
+        entry.Fault.ShouldBe(new SigyllRecipeFault("revoked", "It was revoked."));
+    }
+
+    [Fact]
+    public async Task ASigyllTooOldToRenewIsToldApartFromOneThatDoesNotHaveTheCertificate()
+    {
+        using var client = Client();
+        var renewal = new SigyllRenewal { P12Password = "for-the-test-only" };
+
+        var unknown = await Should.ThrowAsync<SigyllException>(() => client.RenewCertificateAsync("0A", renewal));
+        _sigyll.Age = SigyllAge.OldPortal;
+        var tooOld = await Should.ThrowAsync<SigyllException>(() => client.RenewCertificateAsync("0A", renewal));
+
+        (unknown.Status, unknown.Error).ShouldBe((404, "not-found"));
+        (tooOld.Status, tooOld.Error).ShouldBe((404, null));
+    }
+
+    [Theory]
+    [InlineData(SigyllAge.Current, true)]
+    [InlineData(SigyllAge.OldAuthority, false)]
+    [InlineData(SigyllAge.OldPortal, false)]
+    public async Task RecipesSayHowOldTheyAreAndWhatTheirCertificatesAreMadeFromOnlyWhereSigyllDoes(SigyllAge age, bool said)
+    {
+        using var client = Client();
+        var granted = _sigyll.GrantRecipe("udap://test-community", "set");
+        _sigyll.EditRecipe(granted, "valid", entry => entry with { ValidityDays = 90 });
+        _sigyll.Age = age;
+
+        var recipe = (await client.GetRecipesAsync()).ShouldHaveSingleItem();
+
+        recipe.Version.ShouldBe(said ? 2 : null);
+        recipe.ChangedAt.ShouldBe(said ? granted.ChangedAt : null);
+        recipe.Certificates.Select(entry => entry.Fingerprint)
+            .ShouldBe(granted.Entries.Select(entry => said ? _sigyll.Fingerprint(granted, entry) : null));
+    }
+
+    [Fact]
     public async Task TheTestSaysWhatWorkedOrWhichStepFailed()
     {
         using var client = Client();

@@ -103,6 +103,22 @@ public class MyCertificate
     /// <summary>The fault code of a certificate signed on purpose by an authority nobody trusts.</summary>
     public const string UntrustedFault = "untrusted";
 
+    /// <summary>Why a certificate is worth renewing (<see cref="Renewal"/>).</summary>
+    public static class Renewals
+    {
+        /// <summary>Meant to work, and close to its end.</summary>
+        public const string ExpiresSoon = "expires-soon";
+
+        /// <summary>Meant to work, and past its end.</summary>
+        public const string Expired = "expired";
+
+        /// <summary>Meant to work, and revoked.</summary>
+        public const string Revoked = "revoked";
+
+        /// <summary>The recipe it was made from has changed since, so a new one would come out different.</summary>
+        public const string Changed = "changed";
+    }
+
     public Guid Id { get; set; }
 
     public string Label { get; set; } = string.Empty;
@@ -156,6 +172,18 @@ public class MyCertificate
 
     /// <summary>What the certificate service said went wrong with a certificate it still handed over.</summary>
     public string? Warning { get; set; }
+
+    /// <summary>
+    /// What the certificate service says a certificate of a set was made from. It is compared with the
+    /// recipe as it is now; it says nothing by itself.
+    /// </summary>
+    public string? EntryFingerprint { get; set; }
+
+    /// <summary>One of <see cref="Renewals"/> when the certificate is worth renewing; null when it is not.</summary>
+    public string? Renewal { get; set; }
+
+    /// <summary>What a renewal could not finish, such as revoking the certificate it replaced. Only in the answer to that renewal.</summary>
+    public string? RenewalWarning { get; set; }
 
     /// <summary>
     /// True for a certificate a server should refuse: expired, revoked, or made wrong on purpose in some other
