@@ -73,7 +73,7 @@ public sealed class AccountCertificateService(
 
         try
         {
-            var granted = (await sigyll.GetProfilesAsync(token)).Where(TakesUriName).ToList();
+            var granted = (await sigyll.GetProfilesAsync(token)).Where(Orderable).ToList();
             offer.Profiles = [.. granted.Select(Offered)];
             offer.Connected = true;
 
@@ -179,7 +179,7 @@ public sealed class AccountCertificateService(
 
         var profile = await ProfileAsync(request, token);
         var id = Guid.NewGuid();
-        var algorithm = CertificateKeys.Choose(profile.KeyAlgorithms);
+        var algorithm = KeyFor(profile)!;
 
         using var key = CertificateKeys.Create(algorithm);
 
@@ -368,7 +368,7 @@ public sealed class AccountCertificateService(
             return false;
         }
 
-        if (stored.State != MyCertificate.Revoked && stored.NotAfter > _clock.GetUtcNow())
+        if (stored.TrustedAt(_clock.GetUtcNow()))
         {
             throw new AccountCertificateException("This certificate is still good. Revoke it first, then delete it.");
         }
@@ -422,13 +422,24 @@ public sealed class AccountCertificateService(
 
     private static bool TakesUriName(SigyllProfile profile) => profile.SanTypes.Contains(UriName, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>A profile UdapEd can order from: it names clients by URI and allows a key UdapEd makes.</summary>
+    private static bool Orderable(SigyllProfile profile) => TakesUriName(profile) && KeyFor(profile) != null;
+
+    /// <summary>
+    /// The key UdapEd makes for a profile; null when the profile allows none of them. UdapEd sends a signing
+    /// request, so what counts is every key the profile allows, not only those Sigyll would make itself. A
+    /// certificate service that does not say what it allows is asked as before.
+    /// </summary>
+    private static string? KeyFor(SigyllProfile profile) =>
+        profile.AllowedKeys is { } allowed ? CertificateKeys.Among(allowed) : CertificateKeys.Choose(profile.KeyAlgorithms);
+
     private MyCertificateProfile Offered(SigyllProfile profile) => new()
     {
         TrustDomain = profile.TrustDomain,
         Profile = profile.Profile,
         Description = profile.Description,
         ValidityDays = ValidityDays(profile) ?? profile.MaxValidityDays,
-        KeyAlgorithm = CertificateKeys.Choose(profile.KeyAlgorithms)
+        KeyAlgorithm = KeyFor(profile)!
     };
 
     /// <summary>The configured lifetime, never longer than the profile's; null leaves it to the profile.</summary>
@@ -457,7 +468,7 @@ public sealed class AccountCertificateService(
         }
 
         return granted.FirstOrDefault(profile =>
-                   profile.TrustDomain == request.TrustDomain && profile.Profile == request.Profile && TakesUriName(profile))
+                   profile.TrustDomain == request.TrustDomain && profile.Answers(request.Profile) && Orderable(profile))
                ?? throw new AccountCertificateException("That kind of certificate is not offered here. Choose one from the list.", invalid: true);
     }
 

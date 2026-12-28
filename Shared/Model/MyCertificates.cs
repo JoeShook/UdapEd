@@ -100,6 +100,9 @@ public class MyCertificate
     public const string Revoked = "revoked";
     public const string Expired = "expired";
 
+    /// <summary>The fault code of a certificate signed on purpose by an authority nobody trusts.</summary>
+    public const string UntrustedFault = "untrusted";
+
     public Guid Id { get; set; }
 
     public string Label { get; set; } = string.Empty;
@@ -161,9 +164,15 @@ public class MyCertificate
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Failing => State != Issued || !ExpectedToWork;
 
-    /// <summary>Only a certificate that is expired or revoked can be deleted: no one trusts it any more.</summary>
+    /// <summary>
+    /// False for a certificate from an authority nobody trusts: there is no one to revoke it, and no need to.
+    /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool Deletable => State != Issued;
+    public bool Revocable => FaultCode != UntrustedFault;
+
+    /// <summary>Only a certificate no one trusts can be deleted: expired, revoked, or never trusted at all.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Deletable => State != Issued || !Revocable;
 
     /// <summary>How it was issued. Only in the answer to the order that asked for it; it is not kept.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

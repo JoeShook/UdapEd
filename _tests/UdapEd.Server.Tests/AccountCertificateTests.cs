@@ -718,7 +718,7 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
         _sigyll.Grants.Add((Domain, "Server"));
         _sigyll.SanTypes[(Domain, "Server")] = ["dns"];
         _sigyll.Grants.Add((Domain, "RSA only"));
-        _sigyll.KeyAlgorithms[(Domain, "RSA only")] = ["RSA-2048"];
+        _sigyll.AllowedKeys[(Domain, "RSA only")] = ["RSA-2048"];
 
         var offer = (await person.GetFromJsonAsync<MyCertificateOffer>($"{Mine}/profiles"))!;
 
