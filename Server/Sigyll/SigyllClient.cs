@@ -201,6 +201,20 @@ public sealed partial class SigyllClient : IDisposable
             reason == null ? null : new { reason }, null, token)).Body;
 
     /// <summary>
+    /// Renews one of UdapEd's own certificates: a new certificate with the names the old one has, and for a
+    /// certificate of a recipe, made from its entry as that is now. The old one stays as it is. A Sigyll too
+    /// old to renew answers 404 without a problem code.
+    /// </summary>
+    public async Task<SigyllRenewed> RenewCertificateAsync(
+        string serialNumber, SigyllRenewal renewal, string? idempotencyKey = null, CancellationToken token = default)
+    {
+        var headers = idempotencyKey == null ? null : new Dictionary<string, string> { ["Idempotency-Key"] = idempotencyKey };
+
+        return (await SendAsync<SigyllRenewed>(
+            HttpMethod.Post, $"api/v1/certificates/{Uri.EscapeDataString(serialNumber)}/renew", renewal, headers, token)).Body;
+    }
+
+    /// <summary>
     /// Starts writing down what the caller sends to Sigyll from here on, and what comes back, until the
     /// recording is disposed. Open it with <c>using</c> in the method that makes the calls. A call made
     /// without one writes nothing down and pays nothing for this.

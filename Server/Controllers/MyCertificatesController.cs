@@ -174,6 +174,44 @@ public class MyCertificatesController(ILogger<MyCertificatesController> logger) 
         return revoked == null ? NotFound() : revoked;
     }
 
+    /// <summary>
+    /// Renews the certificate: a new certificate and key in its place, under the same names. The one it replaces
+    /// is revoked and its key destroyed.
+    /// </summary>
+    [HttpPost("{id:guid}/renew")]
+    public async Task<ActionResult<MyCertificate>> Renew(Guid id, CancellationToken token)
+    {
+        if (Who(out var certificates, out var owner) is { } refusal)
+        {
+            return refusal;
+        }
+
+        MyCertificate? renewed;
+
+        try
+        {
+            renewed = await certificates.RenewAsync(owner, id, token);
+        }
+        catch (AccountCertificateException ex)
+        {
+            return Refused(ex);
+        }
+
+        if (renewed == null)
+        {
+            return NotFound();
+        }
+
+        // The session holds a copy of the certificate that was replaced, whose key is gone: it must not go on
+        // signing with it. The page loads the new one.
+        if (HttpContext.Session.AccountClientCertificate() == id)
+        {
+            HttpContext.Session.ClearClientCertificate();
+        }
+
+        return renewed;
+    }
+
     /// <summary>Removes a revoked or expired certificate for good, with its key. One that is still good is refused.</summary>
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken token)

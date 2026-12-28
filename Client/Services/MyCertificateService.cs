@@ -75,6 +75,13 @@ public class MyCertificateService(HttpClient http) : IMyCertificateService
         return await Read<MyCertificate>(response);
     }
 
+    public async Task<MyCertificate> RenewAsync(Guid id)
+    {
+        using var response = await http.PostAsync($"{Certificates}/{id}/renew", null);
+
+        return await Read<MyCertificate>(response);
+    }
+
     public async Task<DownloadedFile> DownloadAsync(Guid id, string password)
     {
         using var response = await http.PostAsJsonAsync($"{Certificates}/{id}/download", new MyCertificateDownload { Password = password });

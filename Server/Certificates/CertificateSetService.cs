@@ -48,6 +48,9 @@ public sealed partial class CertificateSetService(
         public const string P12NotRetained = "p12-not-retained";
         public const string CaUnavailable = "ca-unavailable";
         public const string NotRevocable = "not-revocable";
+        public const string NotFound = "not-found";
+        public const string EntryGone = "entry-gone";
+        public const string KeyNotAllowed = "key-not-allowed";
     }
 
     private const string RevocationReason = "cessationOfOperation";
@@ -55,7 +58,15 @@ public sealed partial class CertificateSetService(
 
     private static readonly JsonSerializerOptions Readable = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
+    /// <summary>How long the recipes read for <see cref="MarkChangedAsync"/> are kept.</summary>
+    public static readonly TimeSpan RecipesKeptFor = TimeSpan.FromMinutes(2);
+
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
+    // Replaced whole, so a reader sees one read or the next and never half of each.
+    private RecipesRead? _recipes;
+
+    private sealed record RecipesRead(DateTimeOffset At, IReadOnlyList<SigyllRecipe> Recipes);
 
     private AccountCertificateOptions Options => options.Value;
 
@@ -96,6 +107,68 @@ public sealed partial class CertificateSetService(
             .ToLookup(certificate => certificate.Set!.SetId);
 
         return [.. (await sets.ListAsync(owner.Issuer, owner.Subject, token)).Select(set => Shown(set, members[set.Id], now))];
+    }
+
+    /// <summary>
+    /// Marks the certificates whose recipe has changed since they were made as worth renewing
+    /// (<see cref="MyCertificate.Renewals.Changed"/>): Sigyll gives every entry of a recipe a fingerprint, and a
+    /// certificate remembers the one it was made from. A certificate that is worth renewing for another reason
+    /// keeps that reason. When Sigyll cannot be asked, or does not say, nothing is marked.
+    /// </summary>
+    public async Task MarkChangedAsync(IEnumerable<MyCertificateSet> mine, CancellationToken token = default)
+    {
+        var sets = mine.Where(set => set.Certificates.Any(certificate => certificate is { EntryFingerprint: not null, Renewal: null })).ToList();
+
+        if (sets.Count == 0 || await CurrentRecipesAsync(token) is not { } recipes)
+        {
+            return;
+        }
+
+        foreach (var set in sets)
+        {
+            if (recipes.FirstOrDefault(recipe => recipe.TrustDomain == set.TrustDomain && recipe.Recipe == set.Recipe) is not { } recipe)
+            {
+                continue;
+            }
+
+            foreach (var certificate in set.Certificates.Where(certificate => certificate is { EntryFingerprint: not null, Renewal: null }))
+            {
+                var now = recipe.Certificates.FirstOrDefault(entry => entry.Label == certificate.Label)?.Fingerprint;
+
+                if (now != null && now != certificate.EntryFingerprint)
+                {
+                    certificate.Renewal = MyCertificate.Renewals.Changed;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The recipes as Sigyll has them, read at most once in <see cref="RecipesKeptFor"/>: a list of
+    /// certificates is shown far more often than a recipe is edited. Null when Sigyll cannot be asked.
+    /// </summary>
+    private async Task<IReadOnlyList<SigyllRecipe>?> CurrentRecipesAsync(CancellationToken token)
+    {
+        var now = _clock.GetUtcNow();
+
+        if (_recipes is { } kept && now - kept.At < RecipesKeptFor)
+        {
+            return kept.Recipes;
+        }
+
+        try
+        {
+            var recipes = await sigyll.GetRecipesAsync(token);
+            _recipes = new RecipesRead(now, recipes);
+
+            return recipes;
+        }
+        catch (SigyllException ex)
+        {
+            logger.LogInformation("Whether a recipe changed was not checked, as Sigyll could not be asked: {Reason}", ex.Message);
+
+            return null;
+        }
     }
 
     /// <summary>
@@ -511,72 +584,14 @@ public sealed partial class CertificateSetService(
         Error = made.Error ?? (made.Status == SigyllRecipeIssued.Failed ? "Sigyll gave no reason." : $"Sigyll called it \"{made.Status}\", which UdapEd does not know.")
     };
 
-    /// <summary>A certificate of a run, opened: its key as the vault keeps keys, and the certificate itself.</summary>
-    private sealed record Opened(string PrivateKeyPem, string CertificatePem, string ChainPem, string SerialNumber, string Thumbprint, DateTimeOffset NotBefore, DateTimeOffset NotAfter);
-
-    /// <summary>
-    /// Opens a certificate's file with the password of the run. A file that is missing, does not open, holds no
-    /// key, or holds another certificate than the manifest names is refused: recording it would leave a
-    /// certificate nobody can sign with.
-    /// </summary>
-    private static Opened Open(SigyllRecipeIssued made, IReadOnlyDictionary<string, byte[]> files, string password)
-    {
-        if (made.FileName is not { } fileName || !files.TryGetValue(fileName, out var pkcs12))
-        {
-            throw new AccountCertificateException($"Its answer names the certificate \"{made.Label}\" and holds no file for it.");
-        }
-
-        X509Certificate2Collection bundle;
-
-        try
-        {
-            // Opened in memory only, and so that the key can be moved to the vault.
-            bundle = X509CertificateLoader.LoadPkcs12Collection(pkcs12, password, X509KeyStorageFlags.EphemeralKeySet | X509KeyStorageFlags.Exportable);
-        }
-        catch (CryptographicException)
-        {
-            throw new AccountCertificateException($"The file of the certificate \"{made.Label}\" did not open.");
-        }
-
-        try
-        {
-            var leaf = bundle.FirstOrDefault(certificate => certificate.HasPrivateKey)
-                       ?? throw new AccountCertificateException($"The file of the certificate \"{made.Label}\" holds no private key.");
-
-            if (!string.IsNullOrWhiteSpace(made.Certificate))
-            {
-                using var named = X509Certificate2.CreateFromPem(made.Certificate);
-
-                if (!named.RawData.AsSpan().SequenceEqual(leaf.RawData))
-                {
-                    throw new AccountCertificateException($"The file of the certificate \"{made.Label}\" holds another certificate than its manifest names.");
-                }
-            }
-
-            var chain = string.IsNullOrWhiteSpace(made.Chain)
-                ? string.Join('\n', bundle.Where(certificate => !ReferenceEquals(certificate, leaf)).Select(certificate => certificate.ExportCertificatePem()))
-                : made.Chain;
-
-            return new Opened(
-                CertificateKeys.PrivateKeyPem(leaf), leaf.ExportCertificatePem(), chain,
-                string.IsNullOrWhiteSpace(made.SerialNumber) ? leaf.SerialNumber : made.SerialNumber, leaf.Thumbprint,
-                new DateTimeOffset(leaf.NotBefore.ToUniversalTime()), new DateTimeOffset(leaf.NotAfter.ToUniversalTime()));
-        }
-        catch (CryptographicException)
-        {
-            throw new AccountCertificateException($"The certificate \"{made.Label}\" or its key could not be read.");
-        }
-        finally
-        {
-            foreach (var certificate in bundle)
-            {
-                certificate.Dispose();
-            }
-        }
-    }
+    /// <summary>Opens a certificate's file with the password of the run. A certificate the manifest names without a file is refused.</summary>
+    private static OpenedCertificate Open(SigyllRecipeIssued made, IReadOnlyDictionary<string, byte[]> files, string password) =>
+        made.FileName is { } fileName && files.TryGetValue(fileName, out var pkcs12)
+            ? OpenedCertificate.Open(made.Label, pkcs12, password, made.Certificate, made.Chain, made.SerialNumber)
+            : throw new AccountCertificateException($"Its answer names the certificate \"{made.Label}\" and holds no file for it.");
 
     private static StoredAccountCertificate Recorded(
-        Guid setId, SigyllRecipeIssued made, SigyllRecipe recipe, Opened opened, string reference, DateTimeOffset now)
+        Guid setId, SigyllRecipeIssued made, SigyllRecipe recipe, OpenedCertificate opened, string reference, DateTimeOffset now)
     {
         var names = made.SubjectAltNames.Select(name => new CertificateName(name.Type, name.Value)).ToList();
         var revoked = made.Status == SigyllRecipeIssued.Revoked;
@@ -589,10 +604,13 @@ public sealed partial class CertificateSetService(
         {
             SubjectAltNames = names,
             Set = new SetMembership(setId, made.Label, made.ExpectedToWork, made.Fault?.Code, made.Fault?.Description, made.Warning)
+            {
+                Fingerprint = made.Fingerprint
+            }
         };
     }
 
-    private static MyCertificateSet Shown(StoredCertificateSet set, IEnumerable<StoredAccountCertificate> members, DateTimeOffset now) => new()
+    private MyCertificateSet Shown(StoredCertificateSet set, IEnumerable<StoredAccountCertificate> members, DateTimeOffset now) => new()
     {
         Id = set.Id,
         Name = set.Name,
@@ -604,7 +622,7 @@ public sealed partial class CertificateSetService(
         Failed = [.. set.Failed],
         Certificates =
         [
-            .. members.Select(member => AccountCertificateService.Shown(member, now))
+            .. members.Select(member => AccountCertificateService.Shown(member, now, single.RenewalNotice))
                 .OrderBy(certificate => certificate.ExpectedToWork ? 0 : 1)
                 .ThenBy(certificate => certificate.Label, StringComparer.OrdinalIgnoreCase)
         ]

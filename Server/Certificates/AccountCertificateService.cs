@@ -42,7 +42,7 @@ public sealed record CertificateWithKey(byte[] Pkcs12, string Password);
 /// first, and only its reference is written to the database. Every call names the person, and a certificate
 /// that is not theirs is, to them, not there.
 /// </summary>
-public sealed class AccountCertificateService(
+public sealed partial class AccountCertificateService(
     AccountCertificateStore store, SigyllClient sigyll, PrivateKeyVaults vaults, CertificateExporter exporter,
     IOptions<AccountCertificateOptions> options, ILogger<AccountCertificateService> logger, TimeProvider? clock = null)
 {
@@ -55,6 +55,11 @@ public sealed class AccountCertificateService(
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     private AccountCertificateOptions Options => options.Value;
+
+    /// <summary>How long before its end a certificate is shown as worth renewing.</summary>
+    internal TimeSpan RenewalNotice => TimeSpan.FromDays(Math.Max(0, Options.RenewalNoticeDays));
+
+    private MyCertificate Shown(StoredAccountCertificate stored, DateTimeOffset now) => Shown(stored, now, RenewalNotice);
 
     /// <summary>
     /// What the person can ask for: the profiles Sigyll granted this UdapEd that take a URI name. When Sigyll
@@ -189,7 +194,7 @@ public sealed class AccountCertificateService(
             Profile = profile.Profile,
             SubjectAltNames = [new SigyllSubjectAltName(UriName, subjectAltName)],
             ValidityDays = ValidityDays(profile),
-            Requester = owner.Requester.Length > 256 ? owner.Requester[..256] : owner.Requester,
+            Requester = Requester(owner),
             Csr = CertificateKeys.SigningRequestPem(key, label, subjectAltName)
         };
 
@@ -209,7 +214,7 @@ public sealed class AccountCertificateService(
             var issued = await sigyll.OrderCertificateAsync(order, IdempotencyKey(id), token);
             issuedSerial = issued.SerialNumber;
 
-            var stored = Recorded(id, label, profile, subjectAltName, algorithm, key, issued, reference, now);
+            var stored = Recorded(id, label, profile.TrustDomain, profile.Profile, subjectAltName, algorithm, key, issued, reference, now);
             issuedSerial = stored.SerialNumber;
             await store.InsertAsync(owner.Issuer, owner.Subject, stored, token);
 
@@ -477,7 +482,7 @@ public sealed class AccountCertificateService(
     /// just made is refused: recording it would leave a certificate nobody can sign with.
     /// </summary>
     private static StoredAccountCertificate Recorded(
-        Guid id, string label, SigyllProfile profile, string subjectAltName, string algorithm, AsymmetricAlgorithm key,
+        Guid id, string label, string trustDomain, string profile, string subjectAltName, string algorithm, AsymmetricAlgorithm key,
         SigyllCertificate issued, string reference, DateTimeOffset now)
     {
         X509Certificate2 certificate;
@@ -499,7 +504,7 @@ public sealed class AccountCertificateService(
             }
 
             return new StoredAccountCertificate(
-                id, label, profile.TrustDomain, profile.Profile, subjectAltName,
+                id, label, trustDomain, profile, subjectAltName,
                 string.IsNullOrWhiteSpace(issued.SerialNumber) ? certificate.SerialNumber : issued.SerialNumber,
                 certificate.Thumbprint, algorithm,
                 new DateTimeOffset(certificate.NotBefore.ToUniversalTime()), new DateTimeOffset(certificate.NotAfter.ToUniversalTime()),
@@ -514,13 +519,18 @@ public sealed class AccountCertificateService(
         {
             await sigyll.RevokeCertificateAsync(serialNumber, "cessationOfOperation", CancellationToken.None);
         }
+        catch (SigyllException ex) when (ex.Error == CertificateSetService.Problems.NotRevocable)
+        {
+            // From an authority nobody trusts: there is nothing to take back.
+        }
         catch (Exception ex) when (ex is SigyllException or NpgsqlException or HttpRequestException)
         {
             logger.LogError("Certificate {Serial} was issued but not recorded, and could not be revoked at Sigyll: {Reason}", serialNumber, ex.Message);
         }
     }
 
-    internal static MyCertificate Shown(StoredAccountCertificate stored, DateTimeOffset now) => new()
+    /// <param name="renewalNotice">How long before its end a certificate that is meant to work is worth renewing.</param>
+    internal static MyCertificate Shown(StoredAccountCertificate stored, DateTimeOffset now, TimeSpan renewalNotice) => new()
     {
         Id = stored.Id,
         Label = stored.Label,
@@ -543,7 +553,22 @@ public sealed class AccountCertificateService(
         ExpectedToWork = stored.Set?.ExpectedToWork ?? true,
         FaultCode = stored.Set?.FaultCode,
         FaultDescription = stored.Set?.FaultDescription,
-        Warning = stored.Set?.Warning
+        Warning = stored.Set?.Warning,
+        EntryFingerprint = stored.Set?.Fingerprint,
+        Renewal = RenewalDue(stored, now, renewalNotice)
+    };
+
+    /// <summary>
+    /// Why a certificate that is meant to work no longer does, or soon will not. One made wrong on purpose is
+    /// as it should be whatever its dates say.
+    /// </summary>
+    private static string? RenewalDue(StoredAccountCertificate stored, DateTimeOffset now, TimeSpan notice) => stored switch
+    {
+        { Set.ExpectedToWork: false } => null,
+        { State: MyCertificate.Revoked } => MyCertificate.Renewals.Revoked,
+        _ when stored.NotAfter <= now => MyCertificate.Renewals.Expired,
+        _ when stored.NotAfter - now <= notice => MyCertificate.Renewals.ExpiresSoon,
+        _ => null
     };
 
     /// <summary>

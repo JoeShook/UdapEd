@@ -45,6 +45,7 @@ public class MyCertificateSetsController : ControllerBase
         }
 
         var mine = await sets.ListAsync(owner, token);
+        await sets.MarkChangedAsync(mine, token);
         MarkActive(mine);
 
         return mine;
@@ -60,6 +61,7 @@ public class MyCertificateSetsController : ControllerBase
         }
 
         var mine = await sets.ReadyMadeAsync(owner, token);
+        await sets.MarkChangedAsync(mine.Set is { } set ? [set] : [], token);
         MarkActive(mine.Set);
 
         return mine;

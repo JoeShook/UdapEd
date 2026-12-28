@@ -162,9 +162,42 @@ public class SigyllCertificate
 
     public bool? Pkcs12IncludesRoot { get; set; }
 
+    /// <summary>The serial number of the certificate this one renews; null when it renews none.</summary>
+    public string? Replaces { get; set; }
+
+    /// <summary>Which certificate of which recipe run it is, and what it was made from; null for one ordered on its own.</summary>
+    public SigyllCertificateRecipe? Recipe { get; set; }
+
     /// <summary>True when this answers a repeated request (same Idempotency-Key) with the first answer.</summary>
     [JsonIgnore]
     public bool Replayed { get; set; }
+}
+
+/// <summary>A certificate's place in a recipe run. Version and fingerprint are null from a Sigyll that does not say.</summary>
+public record SigyllCertificateRecipe(string? RunId, string? Label, string? Fault, int? Version, string? Fingerprint);
+
+/// <summary>
+/// A request to renew one certificate (<c>POST /api/v1/certificates/{serial}/renew</c>). Sigyll reuses the names
+/// it has on record, and remakes a certificate of a recipe from its entry as that is now. Send
+/// <see cref="P12Password"/> when Sigyll made the old key, <see cref="Csr"/> when the old one came from a CSR.
+/// </summary>
+public class SigyllRenewal
+{
+    public string? P12Password { get; set; }
+
+    /// <summary>A PKCS#10 request, PEM.</summary>
+    public string? Csr { get; set; }
+
+    public string? Requester { get; set; }
+}
+
+/// <summary>The certificate a renewal made, with what Sigyll says about it as a certificate of its recipe.</summary>
+public class SigyllRenewed : SigyllCertificate
+{
+    /// <summary>For a certificate of a recipe: its entry as a run's manifest has it. Null otherwise.</summary>
+    public SigyllRecipeIssued? RecipeEntry { get; set; }
+
+    public string? Warning { get; set; }
 }
 
 public class SigyllCertificatePage

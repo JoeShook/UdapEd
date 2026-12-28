@@ -49,6 +49,11 @@ public class SigyllRecipe
     public SigyllRecipeInputs Inputs { get; set; } = new();
 
     public List<SigyllRecipeCertificate> Certificates { get; set; } = [];
+
+    /// <summary>Goes up by one each time the recipe is edited. Null from a Sigyll that does not say.</summary>
+    public int? Version { get; set; }
+
+    public DateTimeOffset? ChangedAt { get; set; }
 }
 
 public class SigyllRecipeInputs
@@ -96,6 +101,12 @@ public class SigyllRecipeCertificate
 
     /// <summary>How each name is made for a certificate with a fault; null when it carries the names as sent.</summary>
     public SigyllRecipeNamePatterns? NamePatterns { get; set; }
+
+    /// <summary>
+    /// Changes whenever a certificate made from this entry would come out different: the entry was edited, or
+    /// its profile was. In a manifest it is what the certificate was made from. Null from a Sigyll that does not say.
+    /// </summary>
+    public string? Fingerprint { get; set; }
 }
 
 /// <param name="Code">Does not change: <c>expired</c>, <c>revoked</c>, <c>wrongName</c>.</param>
