@@ -299,6 +299,10 @@ else if (_offer != null && Whole)
                     <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download"
                                Disabled="_busy" aria-expanded="@(_downloading == certificate.Id ? "true" : "false")"
                                OnClick="@(() => ToggleDownload(certificate))" data-testid="@($"my-certificate-download-{certificate.Id:N}")">Download</MudButton>
+                    @* Any certificate can be renewed; one that is worth renewing says so below and its button stands out. *@
+                    <MudButton Size="Size.Small" Variant="@(certificate.Renewal == null ? Variant.Outlined : Variant.Filled)" Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Autorenew" Disabled="_busy"
+                               OnClick="@(() => Renew(certificate))" data-testid="@($"my-certificate-renew-{certificate.Id:N}")">Renew</MudButton>
                     @if (certificate.Revocable)
                     {
                         <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_busy || certificate.State == MyCertificate.Revoked)"
@@ -327,11 +331,7 @@ else if (_offer != null && Whole)
             {
                 <MudAlert Severity="@(certificate.Renewal == MyCertificate.Renewals.Changed ? Severity.Info : Severity.Warning)" Variant="Variant.Outlined" Dense="true"
                           Class="mt-2" data-testid="@($"my-certificate-renewal-{certificate.Id:N}")" data-renewal="@certificate.Renewal">
-                    <div class="d-flex align-center flex-wrap gap-3">
-                        <span style="flex: 1 1 260px;">@RenewalText(certificate)</span>
-                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Autorenew" Disabled="_busy"
-                                   OnClick="@(() => Renew(certificate))" data-testid="@($"my-certificate-renew-{certificate.Id:N}")">Renew</MudButton>
-                    </div>
+                    @RenewalText(certificate)
                 </MudAlert>
             }
 
@@ -680,7 +680,7 @@ else if (_offer != null && Whole)
             _ => "The certificate service has changed how this certificate is made since yours was, so a new one would come out different."
         };
 
-        return $"{why} Renew it for a new certificate and key under the same name.";
+        return $"{why} Renew gives you a new certificate and key under the same name.";
     }
 
     private async Task Renew(MyCertificate certificate)
