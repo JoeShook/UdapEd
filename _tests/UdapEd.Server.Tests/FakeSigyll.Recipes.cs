@@ -16,17 +16,22 @@ using System.Text.Json;
 namespace UdapEd.Server.Tests;
 
 /// <summary>One certificate of a fake recipe: its label, and the fault it is made with (null for one meant to work).</summary>
-public sealed record FakeRecipeEntry(string Label, string? Fault = null, int ValidityDays = 365)
+public sealed record FakeRecipeEntry(string Label, string? Fault = null, int ValidityDays = 365, string KeyAlgorithm = "ECDSA-P384")
 {
     public const string Expired = "expired";
     public const string Revoked = "revoked";
     public const string WrongName = "wrongName";
+    public const string Untrusted = "untrusted";
+
+    /// <summary>False for the one kind of certificate no authority holds, so none can revoke.</summary>
+    public bool Revocable => Fault != Untrusted;
 
     public string Description => Fault switch
     {
         null => "For a client a server should accept.",
         Expired => "For showing a server refusing a client whose certificate has run out.",
         Revoked => "For showing a server that checks revocation refusing a client.",
+        Untrusted => "For showing a server refusing a client whose issuer it does not trust.",
         _ => "For showing a server refusing a client that signs under another name than it registered."
     };
 
@@ -35,6 +40,7 @@ public sealed record FakeRecipeEntry(string Label, string? Fault = null, int Val
         null => null,
         Expired => "Its validity ended a day before it was made.",
         Revoked => "It was revoked straight after it was issued.",
+        Untrusted => "The certificate is signed by a CA made for this one certificate and thrown away, so no one trusts it.",
         _ => "It is good in every way but its names."
     };
 }
@@ -42,6 +48,9 @@ public sealed record FakeRecipeEntry(string Label, string? Fault = null, int Val
 /// <summary>A recipe staff granted the client.</summary>
 public sealed class FakeRecipe(string trustDomain, string name)
 {
+    /// <summary>The profile every certificate of a recipe is made from.</summary>
+    public const string Profile = "client";
+
     public string TrustDomain { get; } = trustDomain;
 
     public string Name { get; } = name;
@@ -65,8 +74,8 @@ public sealed class FakeRecipe(string trustDomain, string name)
 /// <summary>
 /// The recipes part of the fake Sigyll (<c>GET /api/v1/recipes</c>, <c>POST /api/v1/recipes/run</c>). A run makes
 /// real certificates with real keys: the expired one has expired, the revoked one is reported revoked from then
-/// on, and one with a fault carries names changed the way the recipe says. Nothing is granted until a test
-/// grants it.
+/// on, the untrusted one is signed by an authority made for it alone, and one with a fault carries names changed
+/// the way the recipe says. Nothing is granted until a test grants it.
 /// </summary>
 public sealed partial class FakeSigyll
 {
@@ -123,7 +132,8 @@ public sealed partial class FakeSigyll
 
     private HttpResponseMessage RecipesGranted() => Reply(HttpStatusCode.OK, "application/json", new Dictionary<string, object?>
     {
-        ["recipes"] = Recipes.Select(recipe => new Dictionary<string, object?>
+        ["limits"] = Limits(),
+        ["recipes"] = Recipes.Where(_ => MakesKeys).Select(recipe => new Dictionary<string, object?>
         {
             ["trustDomain"] = recipe.TrustDomain,
             ["recipe"] = recipe.Name,
@@ -149,13 +159,14 @@ public sealed partial class FakeSigyll
         ["label"] = entry.Label,
         ["fileName"] = entry.Label + ".p12",
         ["description"] = entry.Description,
-        ["profile"] = "client",
+        ["profile"] = FakeRecipe.Profile,
         ["certificateType"] = "EndEntityClient",
-        ["keyAlgorithm"] = "ECDSA-P384",
+        ["keyAlgorithm"] = entry.KeyAlgorithm,
         ["validityDays"] = entry.ValidityDays,
         ["sanTypes"] = new[] { "uri", "dns", "email" },
         ["expectedToWork"] = entry.Fault == null,
         ["fault"] = entry.Fault == null ? null : new Dictionary<string, object?> { ["code"] = entry.Fault, ["description"] = entry.FaultDescription },
+        ["revocable"] = entry.Revocable,
         ["namePatterns"] = entry.Fault == null
             ? null
             : new Dictionary<string, object?>
@@ -173,7 +184,7 @@ public sealed partial class FakeSigyll
         {
             "dns" => $"{label}.{value}",
             "email" when at > 0 => $"{value[..at]}+{label}@{value[(at + 1)..]}",
-            _ => $"{value}/{label}"
+            _ => $"{value.TrimEnd('/')}/{label}"
         };
     }
 
@@ -191,6 +202,11 @@ public sealed partial class FakeSigyll
         if (Recipes.FirstOrDefault(r => r.TrustDomain == Text("trustDomain") && r.Name == Text("recipe")) is not { } recipe)
         {
             return Problem(403, "not-granted", "The client may not run this recipe.", "GET /api/v1/recipes lists what the client may run.");
+        }
+
+        if (!MakesKeys)
+        {
+            return Problem(403, "server-made-key-not-allowed", "This trust domain does not make keys for API clients.", "A recipe makes every key, so it cannot be run here.");
         }
 
         var password = Text("p12Password");
@@ -230,6 +246,18 @@ public sealed partial class FakeSigyll
             return NotRetained(earlier);
         }
 
+        if (OverLimit(now) is { } over)
+        {
+            return over;
+        }
+
+        // Every key is held to the profile before the first certificate is made, so nothing is left half done.
+        if (recipe.Entries.FirstOrDefault(entry => KeyRefusal((recipe.TrustDomain, FakeRecipe.Profile), entry.KeyAlgorithm) != null) is { } misfit)
+        {
+            return Problem(400, "recipe-failed", "The CA did not run the recipe. Nothing was issued.",
+                $"Recipe '{recipe.Name}' can't be run: '{misfit.Label}' asks for a key its profile no longer allows. {KeyRefusal((recipe.TrustDomain, FakeRecipe.Profile), misfit.KeyAlgorithm)}");
+        }
+
         Runs++;
         var runId = Guid.NewGuid().ToString("N");
         var listed = new List<Dictionary<string, object?>>();
@@ -256,7 +284,11 @@ public sealed partial class FakeSigyll
             var notAfter = entry.Fault == FakeRecipeEntry.Expired ? now.AddDays(-1) : now.AddDays(entry.ValidityDays);
             var notBefore = entry.Fault == FakeRecipeEntry.Expired ? notAfter.AddDays(-entry.ValidityDays) : now.AddMinutes(-5);
 
-            using var certificate = Authority.IssueWithKey(carried[0].Value, carried, notBefore, notAfter);
+            var (certificate, issuer) = entry.Revocable
+                ? (Authority.IssueWithKey(carried[0].Value, carried, notBefore, notAfter, entry.KeyAlgorithm), Authority.Intermediate)
+                : TestCertificateAuthority.IssueUntrusted(carried[0].Value, carried, notBefore, notAfter, entry.KeyAlgorithm);
+            using var made = certificate;
+            var chain = entry.Revocable ? Authority.ChainPem : issuer.ExportCertificatePem();
             var revoked = entry.Fault == FakeRecipeEntry.Revoked && !RevokingFails;
 
             if (entry.Fault == FakeRecipeEntry.Revoked && RevokingFails)
@@ -276,7 +308,7 @@ public sealed partial class FakeSigyll
             described["revokedAt"] = revoked ? now.UtcDateTime : null;
             described["revocationReason"] = revoked ? "cessationOfOperation" : null;
             described["certificate"] = certificate.ExportCertificatePem();
-            described["chain"] = Authority.ChainPem;
+            described["chain"] = chain;
             listed.Add(described);
             serials.Add(certificate.SerialNumber);
 
@@ -287,10 +319,10 @@ public sealed partial class FakeSigyll
                 ["serialNumber"] = certificate.SerialNumber,
                 ["thumbprint"] = certificate.Thumbprint,
                 ["trustDomain"] = recipe.TrustDomain,
-                ["profile"] = "client",
+                ["profile"] = FakeRecipe.Profile,
                 ["subject"] = certificate.Subject,
                 ["subjectAltNames"] = described["subjectAltNames"],
-                ["keyAlgorithm"] = "ECDSA-P384",
+                ["keyAlgorithm"] = entry.KeyAlgorithm,
                 ["serverMadeKey"] = true,
                 ["notBefore"] = notBefore.UtcDateTime,
                 ["notAfter"] = notAfter.UtcDateTime,
@@ -299,14 +331,16 @@ public sealed partial class FakeSigyll
                 ["createdAt"] = now.UtcDateTime,
                 ["revokedAt"] = described["revokedAt"],
                 ["revocationReason"] = described["revocationReason"],
+                ["revocable"] = entry.Revocable,
                 ["certificate"] = described["certificate"],
-                ["chain"] = Authority.ChainPem,
+                ["chain"] = chain,
                 ["pkcs12"] = null,
                 ["pkcs12IncludesRoot"] = null,
                 ["recipe"] = new Dictionary<string, object?> { ["runId"] = runId, ["label"] = entry.Label, ["fault"] = entry.Fault }
             };
 
-            var bundle = new X509Certificate2Collection { certificate, Authority.Intermediate };
+            // The root stays out of a file, except the throwaway one, which exists nowhere else.
+            var bundle = new X509Certificate2Collection { certificate, issuer };
             var file = bundle.ExportPkcs12(Pkcs12ExportPbeParameters.Pbes2Aes256Sha256, password);
 
             if ((ChangeFile == null ? file : ChangeFile(entry.Label, file)) is { } sent)
@@ -316,6 +350,11 @@ public sealed partial class FakeSigyll
         }
 
         MadeByRuns.AddRange(serials);
+
+        if (serials.Count > 0)
+        {
+            _counted.Add(now);
+        }
 
         if (key != null)
         {

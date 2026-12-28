@@ -14,6 +14,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Shouldly;
+using UdapEd.Server.Certificates;
 using UdapEd.Server.Sigyll;
 
 namespace UdapEd.Server.Tests;
@@ -321,6 +322,91 @@ public class SigyllClientTests : IDisposable
         failure.Message.ShouldBe("The client may not use this trust domain and profile. GET /api/v1/profiles lists what the client may ask for.");
         // A refusal that is not a 401 is not tried again.
         _sigyll.ApiCalls.ShouldBe(1);
+    }
+
+    /// <summary>Answers every call with this JSON, letter for letter.</summary>
+    private void SigyllAnswers(string json) =>
+        _sigyll.Instead = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+    [Fact]
+    public async Task ProfilesAreReadWithTheirLimitsKeysAndFormerNamesBesideWhatUdapEdUses()
+    {
+        using var client = Client();
+        // The second is from an authority too old to say which keys its profiles allow.
+        SigyllAnswers("""
+            {"profiles":[
+              {"trustDomain":"udap://a","profile":"Client","description":null,"certificateType":"EndEntityClient","sanTypes":["uri"],"maxValidityDays":365,
+               "serverMadeKey":true,"p12IncludesRoot":false,"keyAlgorithms":["RSA-2048","ECDSA-P256"],"allowedKeys":["ECDSA-P256","RSA-2048","ECDSA-P521"],
+               "defaultKey":"ECDSA-P256","formerNames":["Client (RSA 2048)"],"uriPrefixes":["https://udaped.example/client/"]},
+              {"trustDomain":"udap://b","profile":"Old","description":"Old","certificateType":"EndEntityClient","sanTypes":["uri"],"maxValidityDays":90,
+               "serverMadeKey":false,"p12IncludesRoot":false,"keyAlgorithms":[],"allowedKeys":null,"defaultKey":null,"formerNames":[],"uriPrefixes":[]}],
+             "limits":{"certificatesPerHour":3,"certificatesPerDay":null,"requestsPerMinute":120}}
+            """);
+
+        var profiles = await client.GetProfilesAsync();
+
+        profiles.Select(profile => (profile.TrustDomain, profile.Profile, profile.MaxValidityDays, profile.ServerMadeKey))
+            .ShouldBe([("udap://a", "Client", 365, true), ("udap://b", "Old", 90, false)]);
+        profiles[0].KeyAlgorithms.ShouldBe(["RSA-2048", "ECDSA-P256"]);
+        profiles[0].UriPrefixes.ShouldBe(["https://udaped.example/client/"]);
+        CertificateKeys.Choose(profiles[0].KeyAlgorithms).ShouldBe("ECDSA-P256");
+    }
+
+    [Fact]
+    public async Task RecipesAreReadWithTheirLimitsAndACertificateNobodyCanRevoke()
+    {
+        using var client = Client();
+        SigyllAnswers("""
+            {"recipes":[{"trustDomain":"udap://a","recipe":"set","description":null,"p12IncludesRoot":false,"uriPrefixes":[],
+              "inputs":{"subjectAltNames":{"min":1,"max":50,"types":["uri"],"requiredTypes":["uri"]},"p12Password":{"required":true,"maxLength":256},
+                "requester":{"required":false,"maxLength":256},"subject":{"required":false}},
+              "certificates":[
+                {"label":"rsa","fileName":"rsa.p12","description":null,"profile":"Client","certificateType":"EndEntityClient","keyAlgorithm":"RSA-2048",
+                 "validityDays":365,"sanTypes":["uri"],"expectedToWork":true,"fault":null,"revocable":true,"namePatterns":null},
+                {"label":"untrusted","fileName":"untrusted.p12","description":null,"profile":"Client","certificateType":"EndEntityClient","keyAlgorithm":"ECDSA-P384",
+                 "validityDays":365,"sanTypes":["uri"],"expectedToWork":false,"fault":{"code":"untrusted","description":"No one trusts it."},"revocable":false,
+                 "namePatterns":{"uri":"{name}/untrusted","dns":"untrusted.{name}","email":"{local}+untrusted@{domain}"}}]}],
+             "limits":{"certificatesPerHour":null,"certificatesPerDay":null,"requestsPerMinute":null}}
+            """);
+
+        var recipe = (await client.GetRecipesAsync()).ShouldHaveSingleItem();
+
+        recipe.Certificates.Select(certificate => (certificate.Label, certificate.KeyAlgorithm, certificate.ExpectedToWork, certificate.Fault?.Code))
+            .ShouldBe([("rsa", "RSA-2048", true, null), ("untrusted", "ECDSA-P384", false, "untrusted")]);
+        recipe.Certificates[1].NamePatterns.ShouldNotBeNull().Uri.ShouldBe("{name}/untrusted");
+    }
+
+    private static SigyllCertificateOrder OrderForAKey(string profile, string keyAlgorithm) => new()
+    {
+        TrustDomain = "udap://test-community",
+        Profile = profile,
+        SubjectAltNames = [new("uri", "https://udaped.example/someone")],
+        KeyAlgorithm = keyAlgorithm,
+        P12Password = "for-the-test-only"
+    };
+
+    [Fact]
+    public async Task AKeyTheProfileDoesNotAllowIsRefusedWithTheKeysItDoes()
+    {
+        using var client = Client();
+
+        var failure = await Should.ThrowAsync<SigyllException>(() => client.OrderCertificateAsync(OrderForAKey("UDAP client", "ECDSA-P256")));
+
+        failure.Status.ShouldBe(400);
+        failure.Error.ShouldBe("key-not-allowed");
+        failure.Message.ShouldBe("The profile does not allow that key. Profile 'UDAP client' allows: ECDSA-P384, RSA-2048. " +
+                                 "GET /api/v1/profiles lists each profile's keyAlgorithms.");
+    }
+
+    [Fact]
+    public async Task AnOrderMayNameAProfileByItsFormerNameOrTheOneItWasMergedInto()
+    {
+        using var client = Client();
+        _sigyll.FormerNames[("udap://test-community", "Client (all keys)")] = ["UDAP client"];
+
+        (await client.GetProfilesAsync()).ShouldHaveSingleItem().Profile.ShouldBe("Client (all keys)");
+        (await client.OrderCertificateAsync(OrderForAKey("UDAP client", "ECDSA-P384"))).Status.ShouldBe("issued");
+        (await client.OrderCertificateAsync(OrderForAKey("Client (all keys)", "ECDSA-P384"))).Status.ShouldBe("issued");
     }
 
     [Fact]

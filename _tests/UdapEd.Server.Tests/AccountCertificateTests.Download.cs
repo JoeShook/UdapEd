@@ -73,7 +73,7 @@ public partial class AccountCertificateTests
         var server = await ConnectedServer();
         using var person = server.SignedIn(Person());
         _sigyll.Grants.Add((Domain, "RSA only"));
-        _sigyll.KeyAlgorithms[(Domain, "RSA only")] = ["RSA-2048"];
+        _sigyll.AllowedKeys[(Domain, "RSA only")] = ["RSA-2048"];
         var rsa = (await (await Ask(person, "RSA", "RSA only")).Content.ReadFromJsonAsync<MyCertificate>())!;
 
         var response = await Download(person, rsa.Id);
