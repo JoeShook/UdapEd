@@ -82,7 +82,7 @@ public static class CertificateKeys
     /// A PKCS#10 signing request, PEM, for one URI name. The common name is there for a person reading the
     /// certificate; the name that counts is the URI.
     /// </summary>
-    public static string SigningRequestPem(AsymmetricAlgorithm key, string commonName, string subjectAltName)
+    public static string SigningRequestPem(AsymmetricAlgorithm key, string commonName, params IReadOnlyList<string> subjectAltNames)
     {
         var subject = new X500DistinguishedNameBuilder();
         subject.AddCommonName(commonName);
@@ -94,23 +94,27 @@ public static class CertificateKeys
             _ => throw new ArgumentException("UdapEd does not make signing requests for this kind of key.", nameof(key))
         };
 
-        request.CertificateExtensions.Add(UriName(subjectAltName));
+        request.CertificateExtensions.Add(UriNames(subjectAltNames));
 
         return request.CreateSigningRequestPem();
     }
 
     /// <summary>
-    /// The subject alternative name extension with one URI, written as given. .NET's own builder rewrites a
-    /// URI without a path to end in a slash, and a UDAP client's name must match its <c>iss</c> to the letter.
+    /// The subject alternative name extension with these URIs, written as given and in this order. .NET's own
+    /// builder rewrites a URI without a path to end in a slash, and a UDAP client's name must match its
+    /// <c>iss</c> to the letter.
     /// </summary>
-    private static X509Extension UriName(string uri)
+    private static X509Extension UriNames(IReadOnlyList<string> uris)
     {
         var writer = new AsnWriter(AsnEncodingRules.DER);
 
         using (writer.PushSequence())
         {
-            // GeneralName, choice 6: uniformResourceIdentifier.
-            writer.WriteCharacterString(UniversalTagNumber.IA5String, uri, new Asn1Tag(TagClass.ContextSpecific, 6));
+            foreach (var uri in uris)
+            {
+                // GeneralName, choice 6: uniformResourceIdentifier.
+                writer.WriteCharacterString(UniversalTagNumber.IA5String, uri, new Asn1Tag(TagClass.ContextSpecific, 6));
+            }
         }
 
         return new X509Extension("2.5.29.17", writer.Encode(), critical: false);

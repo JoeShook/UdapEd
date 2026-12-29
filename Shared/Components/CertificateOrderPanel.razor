@@ -42,7 +42,7 @@
             {
                 <MudText Typo="Typo.subtitle2" Class="mb-1">One certificate</MudText>
                 <MudText Typo="Typo.body2" Class="mb-2">
-                    Choose the kind of certificate, give it a name you will recognise, and say which URI it names: its subject alternative name, written into the certificate exactly as you type it. UdapEd makes the key; you may hold @offer.MaxPerAccount at a time.
+                    Choose the kind of certificate, give it a name you will recognise, and say which URIs it names: its subject alternative names, up to @SubjectAltNameRules.MaxNames, written into the certificate exactly as you type them. UdapEd makes the key; you may hold @offer.MaxPerAccount at a time.
                     @if (offer.RequiredPrefixes.Count > 0)
                     {
                         <span data-testid="my-certificates-required-prefixes">Sigyll issues this UdapEd only names that start with @string.Join(" or ", offer.RequiredPrefixes).</span>
@@ -73,11 +73,26 @@
                                       Error="@(NameProblem != null)" ErrorText="@NameProblem" HelperText="@NameHelp" Disabled="_busy"
                                       data-testid="my-certificates-san" />
                     </div>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="mt-1" StartIcon="@Icons.Material.Filled.Add" OnClick="AddName"
+                               Disabled="@(_busy || !CanAddName)" data-testid="my-certificates-san-add">
+                        Add another name
+                    </MudButton>
                     <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-1" OnClick="Order"
-                               Disabled="@(_busy || _profile == null || string.IsNullOrWhiteSpace(_label) || SubjectAltNameRules.Problem(_subjectAltName) != null)" data-testid="my-certificates-order">
+                               Disabled="@(_busy || _profile == null || string.IsNullOrWhiteSpace(_label) || SubjectAltNameRules.Problem(NamesAsked) != null)" data-testid="my-certificates-order">
                         Ask for a certificate
                     </MudButton>
                 </div>
+
+                @if (_subjectAltNames.Count > 0)
+                {
+                    <MudText Typo="Typo.caption" Class="d-block mt-2">The certificate will name, in this order:</MudText>
+                    <MudChipSet T="string" AllClosable="true" OnClose="RemoveName" Disabled="_busy" data-testid="my-certificates-san-list">
+                        @foreach (var name in _subjectAltNames)
+                        {
+                            <MudChip T="string" Value="name" Text="@name" Variant="Variant.Outlined" Style="height: auto; overflow-wrap: anywhere; white-space: normal;" />
+                        }
+                    </MudChipSet>
+                }
 
                 @if (_issued is { } issued)
                 {
@@ -160,6 +175,9 @@
     private MyCertificateProfile? _profile;
     private string _label = string.Empty;
     private string _subjectAltName = string.Empty;
+
+    // The names already added, in the order the certificate will carry them. What is in the field comes last.
+    private readonly List<string> _subjectAltNames = [];
     private bool _busy;
 
     // How the last order and the last request for a set made in this visit went. The server does not keep
@@ -196,14 +214,30 @@
 
     private CertificateSetOffer? _setsOffered;
 
-    /// <summary>The name shown as the hint: the suggested prefix and the certificate's name, as <see cref="SubjectAltNameRules.Suggest"/> makes it.</summary>
-    private string? SuggestedName => SubjectAltNameRules.Suggest(_offer?.NamePrefix, _label);
+    /// <summary>The name shown as the hint for the first name: the suggested prefix and the certificate's name, as <see cref="SubjectAltNameRules.Suggest"/> makes it.</summary>
+    private string? SuggestedName => _subjectAltNames.Count > 0 ? null : SubjectAltNameRules.Suggest(_offer?.NamePrefix, _label);
+
+    /// <summary>Every name the order would carry: those added, then the one in the field.</summary>
+    private List<string> NamesAsked => _subjectAltName.Length == 0 ? _subjectAltNames : [.. _subjectAltNames, _subjectAltName];
 
     /// <summary>What is wrong with the name typed so far; nothing while the field is still empty.</summary>
-    private string? NameProblem => _subjectAltName.Length == 0 ? null : SubjectAltNameRules.Problem(_subjectAltName);
+    private string? NameProblem => _subjectAltName.Length == 0 ? null : SubjectAltNameRules.Problem(NamesAsked);
+
+    /// <summary>The name in the field can join the list, and there is room for one more after it.</summary>
+    private bool CanAddName => _subjectAltName.Length > 0 && NamesAsked.Count < SubjectAltNameRules.MaxNames && NameProblem == null;
+
+    private void AddName()
+    {
+        _subjectAltNames.Add(_subjectAltName);
+        _subjectAltName = string.Empty;
+    }
+
+    private void RemoveName(MudChip<string> chip) => _subjectAltNames.Remove(chip.Value!);
 
     private string NameHelp => _subjectAltName.Length > 0
         ? "Any URI. A UDAP client is registered under exactly this name."
+        : _subjectAltNames.Count > 0
+            ? "Type another URI, or leave this empty."
         : SuggestedName != null
             ? "Press Tab to use the name shown, or type any URI."
             : "Any URI. Give the certificate a name first to get a suggestion.";
@@ -231,10 +265,11 @@
             _issued = await MyCertificates.OrderAsync(new MyCertificateRequest
             {
                 TrustDomainId = _profile!.TrustDomainId, ProfileId = _profile.ProfileId, Label = _label.Trim(),
-                SubjectAltName = _subjectAltName, ShowMechanics = true
+                SubjectAltNames = NamesAsked, ShowMechanics = true
             });
             _label = string.Empty;
             _subjectAltName = string.Empty;
+            _subjectAltNames.Clear();
 
             return $"The certificate \"{_issued.Label}\" was issued.";
         }

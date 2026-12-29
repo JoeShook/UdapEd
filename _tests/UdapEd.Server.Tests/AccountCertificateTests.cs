@@ -138,7 +138,7 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
         person.PostAsJsonAsync(Mine, new MyCertificateRequest
         {
             TrustDomainId = FakeSigyll.TrustDomainId(Domain), ProfileId = FakeSigyll.ProfileId(profile), Label = label,
-            SubjectAltName = name, ShowMechanics = showMechanics
+            SubjectAltNames = [name], ShowMechanics = showMechanics
         });
 
     /// <summary>
