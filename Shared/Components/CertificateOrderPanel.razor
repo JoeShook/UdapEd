@@ -1,0 +1,280 @@
+@inject IMyCertificateService MyCertificates
+@inject IMyCertificateSetService MyCertificateSets
+@inject ISnackbar Snackbar
+
+@* Asking the certificate service for a certificate, or a whole set, of one community: the card of that
+   community says which of the service's trust domains are its own (TrustDomains). What is made is kept for the
+   person's account and listed under My certificates; here it is only asked for, and how the asking went is
+   shown. Where the server keeps no certificates for people this shows nothing. *@
+@if (_offer is { Available: true } offer)
+{
+    <MudCard Class="mb-4 udaped-cert-section" data-testid="certificate-order">
+        <MudCardContent>
+            <div class="d-flex align-center gap-2 mb-1">
+                <MudIcon Icon="@Icons.Material.Outlined.Badge" Color="Color.Primary" />
+                <MudText Typo="Typo.h6">Ask for a certificate kept for your account</MudText>
+            </div>
+            <MudText Typo="Typo.body2" Class="mb-3">
+                UdapEd orders it from the certificate service and keeps its private key on this server. Afterwards it is listed under
+                <MudLink Href="tools/certificates/mine" Typo="Typo.body2" data-testid="certificate-order-mine">My certificates</MudLink>,
+                where you use, download, renew or revoke it.
+            </MudText>
+
+            @if (!offer.Connected)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" data-testid="my-certificates-not-connected">
+                    Certificates cannot be asked for right now. @offer.Problem
+                </MudAlert>
+            }
+            else if (Profiles.Count == 0 && Kinds.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" data-testid="my-certificates-no-profiles">
+                    The certificate service has not granted this UdapEd certificates of this community yet.
+                </MudAlert>
+            }
+
+            @if (offer.Connected && Profiles.Count > 0)
+            {
+                <MudText Typo="Typo.subtitle2" Class="mb-1">One certificate</MudText>
+                <MudText Typo="Typo.body2" Class="mb-2">
+                    Choose the kind of certificate, give it a name you will recognise, and say which URI it names: its subject alternative name, written into the certificate exactly as you type it. UdapEd makes the key; you may hold @offer.MaxPerAccount at a time.
+                    @if (offer.RequiredPrefixes.Count > 0)
+                    {
+                        <span data-testid="my-certificates-required-prefixes">Sigyll issues this UdapEd only names that start with @string.Join(" or ", offer.RequiredPrefixes).</span>
+                    }
+                </MudText>
+                <div class="d-flex align-start flex-wrap gap-4">
+                    <div style="width: 420px; max-width: 100%;">
+                        <MudSelect T="MyCertificateProfile" @bind-Value="_profile" Label="Kind of certificate" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   ToStringFunc="@(profile => profile == null ? string.Empty : $"{profile.Profile} in {profile.TrustDomain}")"
+                                   HelperText="@ProfileHelp" Disabled="_busy" data-testid="my-certificates-profile">
+                            @for (var index = 0; index < Profiles.Count; index++)
+                            {
+                                var profile = Profiles[index];
+                                <MudSelectItem T="MyCertificateProfile" Value="profile" data-testid="@($"my-certificates-profile-{index}")">
+                                    @profile.Profile in <code>@profile.TrustDomain</code>
+                                </MudSelectItem>
+                            }
+                        </MudSelect>
+                    </div>
+                    <div style="flex: 1 1 260px; max-width: 480px; min-width: 0;">
+                        <MudTextField T="string" @bind-Value="_label" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                                      MaxLength="@MyCertificateRequest.MaxLabelLength" HelperText="For example: My laptop" Disabled="_busy"
+                                      data-testid="my-certificates-label" />
+                    </div>
+                    <div style="flex: 1 1 420px; max-width: 640px; min-width: 0;">
+                        <MudTextField T="string" @bind-Value="_subjectAltName" Label="Subject alternative name" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                                      MaxLength="@SubjectAltNameRules.MaxLength" Placeholder="@SuggestedName" OnKeyDown="FillSuggestedName"
+                                      Error="@(NameProblem != null)" ErrorText="@NameProblem" HelperText="@NameHelp" Disabled="_busy"
+                                      data-testid="my-certificates-san" />
+                    </div>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-1" OnClick="Order"
+                               Disabled="@(_busy || _profile == null || string.IsNullOrWhiteSpace(_label) || SubjectAltNameRules.Problem(_subjectAltName) != null)" data-testid="my-certificates-order">
+                        Ask for a certificate
+                    </MudButton>
+                </div>
+
+                @if (_issued is { } issued)
+                {
+                    <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Dense="true" Class="mt-3" data-testid="certificate-order-issued"
+                              data-certificate-id="@issued.Id.ToString("N")">
+                        "@issued.Label" was issued and is under
+                        <MudLink Href="tools/certificates/mine" Typo="Typo.body2">My certificates</MudLink>.
+                    </MudAlert>
+
+                    @if (issued.Mechanics != null)
+                    {
+                        <CertificateMechanicsView Mechanics="issued.Mechanics" />
+                    }
+                }
+
+                @if (_refused != null)
+                {
+                    <CertificateMechanicsView Mechanics="_refused" Title="How far the refused order got" />
+                }
+            }
+
+            @if (_setOffer is { Available: true, Connected: true } setOffer && Kinds.Count > 0)
+            {
+                @if (Profiles.Count > 0)
+                {
+                    <MudDivider Class="my-3" />
+                }
+
+                <MudText Typo="Typo.subtitle2" Class="mb-1">A set of certificates</MudText>
+                <MudText Typo="Typo.body2" Class="mb-2">
+                    Certificates for success and failure cases under names you choose. The certificate service makes the keys and the certificates, and UdapEd keeps each key like that of a certificate you ask for on its own. You may hold @setOffer.MaxSetsPerAccount sets at a time.
+                </MudText>
+                <CertificateSetRequestForm @ref="_setForm" Offer="@SetsOffered(setOffer)" Busy="_busy" OnAsk="AskForSet" />
+
+                @if (_setMade is { } made)
+                {
+                    <MudAlert Severity="@(made.Complete ? Severity.Success : Severity.Warning)" Variant="Variant.Outlined" Dense="true" Class="mt-3"
+                              data-testid="certificate-order-set-made" data-set-id="@made.Id.ToString("N")">
+                        The set "@made.Name" was made@(made.Complete ? $": {made.Certificates.Count} certificates" : ", but not all of it"). It is under
+                        <MudLink Href="tools/certificates/mine" Typo="Typo.body2">My certificates</MudLink>.
+                    </MudAlert>
+
+                    @if (made.Mechanics != null)
+                    {
+                        <CertificateMechanicsView Mechanics="made.Mechanics" ForSet="true" Kept="true" Title="How this set was made" />
+                    }
+                }
+
+                @if (_setProblem != null)
+                {
+                    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mt-3" data-testid="certificate-set-refused">@_setProblem</MudAlert>
+                }
+
+                @if (_setRefused != null)
+                {
+                    <CertificateMechanicsView Mechanics="_setRefused" ForSet="true" Title="How far the refused request got" />
+                }
+            }
+        </MudCardContent>
+    </MudCard>
+}
+
+@code {
+    /// <summary>The certificate service's trust domains this card orders from. What it offers from any other is left out.</summary>
+    [Parameter, EditorRequired] public IReadOnlyCollection<string> TrustDomains { get; set; } = [];
+
+    private MyCertificateOffer? _offer;
+    private CertificateSetOffer? _setOffer;
+
+    // What is offered here, of all the certificate service lets this UdapEd ask for.
+    private List<MyCertificateProfile> Profiles { get; set; } = [];
+    private List<CertificateSetKind> Kinds { get; set; } = [];
+
+    private MyCertificateProfile? _profile;
+    private string _label = string.Empty;
+    private string _subjectAltName = string.Empty;
+    private bool _busy;
+
+    // How the last order and the last request for a set made in this visit went. The server does not keep
+    // this, so it is gone on a reload.
+    private MyCertificate? _issued;
+    private CertificateMechanics? _refused;
+    private CertificateSetRequestForm? _setForm;
+    private MyCertificateSet? _setMade;
+    private CertificateMechanics? _setRefused;
+    private string? _setProblem;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var offer = await MyCertificates.GetOfferAsync();
+
+        if (offer.Available)
+        {
+            Profiles = offer.Profiles.Where(profile => Here(profile.TrustDomain)).ToList();
+            _profile = Profiles.FirstOrDefault();
+            _setOffer = await MyCertificateSets.GetOfferAsync();
+            Kinds = _setOffer.Kinds.Where(kind => Here(kind.TrustDomain)).ToList();
+        }
+
+        _offer = offer;
+    }
+
+    private bool Here(string trustDomain) => TrustDomains.Contains(trustDomain, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The offer of sets as this card shows it: only its own kinds.</summary>
+    private CertificateSetOffer SetsOffered(CertificateSetOffer all) => _setsOffered ??= new CertificateSetOffer
+    {
+        Available = all.Available, Connected = all.Connected, Problem = all.Problem, MaxSetsPerAccount = all.MaxSetsPerAccount, Kinds = Kinds
+    };
+
+    private CertificateSetOffer? _setsOffered;
+
+    /// <summary>The name shown as the hint: the suggested prefix and the certificate's name, as <see cref="SubjectAltNameRules.Suggest"/> makes it.</summary>
+    private string? SuggestedName => SubjectAltNameRules.Suggest(_offer?.NamePrefix, _label);
+
+    /// <summary>What is wrong with the name typed so far; nothing while the field is still empty.</summary>
+    private string? NameProblem => _subjectAltName.Length == 0 ? null : SubjectAltNameRules.Problem(_subjectAltName);
+
+    private string NameHelp => _subjectAltName.Length > 0
+        ? "Any URI. A UDAP client is registered under exactly this name."
+        : SuggestedName != null
+            ? "Press Tab to use the name shown, or type any URI."
+            : "Any URI. Give the certificate a name first to get a suggestion.";
+
+    private string ProfileHelp => _profile == null
+        ? string.Empty
+        : $"{(string.IsNullOrWhiteSpace(_profile.Description) ? string.Empty : _profile.Description.TrimEnd('.') + ". ")}Valid for {_profile.ValidityDays} days, {_profile.KeyAlgorithm} key.";
+
+    /// <summary>Tab in the empty field takes the name shown as its hint.</summary>
+    private void FillSuggestedName(KeyboardEventArgs key)
+    {
+        if (key is { Key: "Tab", ShiftKey: false } && _subjectAltName.Length == 0 && SuggestedName is { } suggested)
+        {
+            _subjectAltName = suggested;
+        }
+    }
+
+    private Task Order() => Do(async () =>
+    {
+        _issued = null;
+        _refused = null;
+
+        try
+        {
+            _issued = await MyCertificates.OrderAsync(new MyCertificateRequest
+            {
+                TrustDomain = _profile!.TrustDomain, Profile = _profile.Profile, Label = _label.Trim(),
+                SubjectAltName = _subjectAltName, ShowMechanics = true
+            });
+            _label = string.Empty;
+            _subjectAltName = string.Empty;
+
+            return $"The certificate \"{_issued.Label}\" was issued.";
+        }
+        catch (MyCertificateRefusedException refused)
+        {
+            _refused = refused.Mechanics;
+            throw;
+        }
+    });
+
+    private Task AskForSet(CertificateSetRequest request) => Do(async () =>
+    {
+        _setMade = null;
+        _setRefused = null;
+        _setProblem = null;
+        request.ShowMechanics = true;
+
+        try
+        {
+            _setMade = await MyCertificateSets.AskAsync(request);
+            _setForm?.Clear();
+
+            return _setMade.Complete
+                ? $"The set \"{_setMade.Name}\" was made: {_setMade.Certificates.Count} certificates."
+                : $"The set \"{_setMade.Name}\" was made, but not all of it. My certificates says what is missing.";
+        }
+        catch (MyCertificateRefusedException refused)
+        {
+            // It stays on the page: what went wrong with a set can be more than a passing message holds.
+            _setProblem = refused.Message;
+            _setRefused = refused.Mechanics;
+            throw;
+        }
+    });
+
+    /// <summary>Asks once and says how it went.</summary>
+    private async Task Do(Func<Task<string>> ask)
+    {
+        _busy = true;
+
+        try
+        {
+            Snackbar.Add(await ask(), Severity.Success);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
