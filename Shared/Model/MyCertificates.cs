@@ -79,11 +79,14 @@ public class MyCertificateProfile
 
     public string? Description { get; set; }
 
-    /// <summary>How long a certificate of this kind lasts here, in days.</summary>
+    /// <summary>The longest a certificate of this kind lasts here, in days, and how long it lasts when no length is asked for.</summary>
     public int ValidityDays { get; set; }
 
-    /// <summary>The key UdapEd makes for a certificate of this kind, for example ECDSA-P384.</summary>
+    /// <summary>The key UdapEd makes for a certificate of this kind when none is asked for, for example ECDSA-P384.</summary>
     public string KeyAlgorithm { get; set; } = string.Empty;
+
+    /// <summary>Every key that can be asked for, <see cref="KeyAlgorithm"/> first.</summary>
+    public List<string> KeyAlgorithms { get; set; } = [];
 }
 
 /// <summary>
@@ -107,6 +110,15 @@ public class MyCertificateRequest
     /// most <see cref="SubjectAltNameRules.MaxNames"/>. See <see cref="SubjectAltNameRules"/>.
     /// </summary>
     public List<string> SubjectAltNames { get; set; } = [];
+
+    /// <summary>
+    /// How many days the certificate is to last: at least one, never more than the kind's
+    /// <see cref="MyCertificateProfile.ValidityDays"/>. Null for that longest.
+    /// </summary>
+    public int? ValidityDays { get; set; }
+
+    /// <summary>One of the kind's <see cref="MyCertificateProfile.KeyAlgorithms"/>. Null for its first.</summary>
+    public string? KeyAlgorithm { get; set; }
 
     /// <summary>
     /// True to get back, with the answer, how the certificate was issued: the key, the signing request, what
