@@ -74,7 +74,8 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
     /// <summary>A server that calls the stand-in for Sigyll, with an administrator's key already registered there.</summary>
     /// <param name="readyMade">The recipe a person's ready-made certificates are made from; null for a server that is not set up for them.</param>
     private async Task<WebApplicationFactory<Program>> ConnectedServer(
-        int? maxPerAccount = null, bool connect = true, int? maxSets = null, string? readyMade = null, int? renewalNoticeDays = null)
+        int? maxPerAccount = null, bool connect = true, int? maxSets = null, string? readyMade = null, int? renewalNoticeDays = null,
+        int? validityDays = null)
     {
         var factory = ServerFactory.Create(fixture.RuntimeConnectionString, accounts: true).WithWebHostBuilder(builder =>
         {
@@ -94,6 +95,11 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
             if (renewalNoticeDays is { } days)
             {
                 builder.UseSetting("AccountCertificates:RenewalNoticeDays", days.ToString());
+            }
+
+            if (validityDays is { } lifetime)
+            {
+                builder.UseSetting("AccountCertificates:ValidityDays", lifetime.ToString());
             }
 
             // Always set, to nothing when there is no ready-made set: the server under test also reads the
@@ -134,11 +140,11 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
 
     private static Task<HttpResponseMessage> Ask(
         HttpClient person, string label = "My laptop", string profile = Profile, bool showMechanics = false,
-        IReadOnlyList<string>? names = null) =>
+        IReadOnlyList<string>? names = null, int? validityDays = null, string? keyAlgorithm = null) =>
         person.PostAsJsonAsync(Mine, new MyCertificateRequest
         {
             TrustDomainId = FakeSigyll.TrustDomainId(Domain), ProfileId = FakeSigyll.ProfileId(profile), Label = label,
-            SubjectAltNames = [.. names ?? [Name]], ShowMechanics = showMechanics
+            SubjectAltNames = [.. names ?? [Name]], ValidityDays = validityDays, KeyAlgorithm = keyAlgorithm, ShowMechanics = showMechanics
         });
 
     /// <summary>
@@ -161,9 +167,10 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
         }
     }
 
-    private static async Task<MyCertificate> Order(HttpClient person, string label = "My laptop")
+    private static async Task<MyCertificate> Order(
+        HttpClient person, string label = "My laptop", int? validityDays = null, string? keyAlgorithm = null)
     {
-        var response = await Ask(person, label);
+        var response = await Ask(person, label, validityDays: validityDays, keyAlgorithm: keyAlgorithm);
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
 
