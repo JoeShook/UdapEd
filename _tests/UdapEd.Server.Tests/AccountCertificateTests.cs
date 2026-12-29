@@ -96,11 +96,10 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
                 builder.UseSetting("AccountCertificates:RenewalNoticeDays", days.ToString());
             }
 
-            if (readyMade != null)
-            {
-                builder.UseSetting("AccountCertificates:ReadyMade:TrustDomainId", FakeSigyll.TrustDomainId(Domain));
-                builder.UseSetting("AccountCertificates:ReadyMade:RecipeId", FakeSigyll.RecipeId(readyMade));
-            }
+            // Always set, to nothing when there is no ready-made set: the server under test also reads the
+            // developer's own user secrets, and what is set there must not decide a test.
+            builder.UseSetting("AccountCertificates:ReadyMade:TrustDomainId", readyMade == null ? string.Empty : FakeSigyll.TrustDomainId(Domain));
+            builder.UseSetting("AccountCertificates:ReadyMade:RecipeId", readyMade == null ? string.Empty : FakeSigyll.RecipeId(readyMade));
 
             builder.ConfigureTestServices(services =>
             {
