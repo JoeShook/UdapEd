@@ -20,6 +20,9 @@ public static class SubjectAltNameRules
 {
     public const int MaxLength = 256;
 
+    /// <summary>The most names one certificate asked for here carries.</summary>
+    public const int MaxNames = 10;
+
     /// <summary>
     /// The name the page suggests: the prefix followed by the certificate's name in lower case, with a hyphen
     /// for each run of anything else that is not a letter or a digit; an apostrophe is dropped. "My laptop" gives ".../my-laptop". Nothing is
@@ -58,6 +61,37 @@ public static class SubjectAltNameRules
         return Uri.TryCreate(name, UriKind.Absolute, out _)
             ? null
             : "A subject alternative name is a URI, for example https://client.example/my-app or urn:oid:2.999.1.";
+    }
+
+    /// <summary>Why UdapEd does not take these names for one certificate, in one sentence; null when it does.</summary>
+    public static string? Problem(IReadOnlyList<string>? names)
+    {
+        if (names == null || names.Count == 0)
+        {
+            return Problem((string?)null);
+        }
+
+        if (names.Count > MaxNames)
+        {
+            return $"A certificate here carries at most {MaxNames} subject alternative names.";
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var name in names)
+        {
+            if (Problem(name) is { } unusable)
+            {
+                return unusable;
+            }
+
+            if (!seen.Add(name))
+            {
+                return $"\"{name}\" is given twice.";
+            }
+        }
+
+        return null;
     }
 
     private static string Slug(string? label)

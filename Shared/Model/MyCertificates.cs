@@ -87,7 +87,7 @@ public class MyCertificateProfile
 }
 
 /// <summary>
-/// A request for a certificate. The person chooses the kind, what to call it and the URI it names; UdapEd
+/// A request for a certificate. The person chooses the kind, what to call it and the URIs it names; UdapEd
 /// makes the key.
 /// </summary>
 public class MyCertificateRequest
@@ -102,8 +102,11 @@ public class MyCertificateRequest
     /// <summary>What the person calls the certificate. It is also the common name in the certificate's subject.</summary>
     public string Label { get; set; } = string.Empty;
 
-    /// <summary>The URI the certificate names, written into it exactly as given. See <see cref="SubjectAltNameRules"/>.</summary>
-    public string SubjectAltName { get; set; } = string.Empty;
+    /// <summary>
+    /// The URIs the certificate names, written into it exactly as given and in this order: at least one, at
+    /// most <see cref="SubjectAltNameRules.MaxNames"/>. See <see cref="SubjectAltNameRules"/>.
+    /// </summary>
+    public List<string> SubjectAltNames { get; set; } = [];
 
     /// <summary>
     /// True to get back, with the answer, how the certificate was issued: the key, the signing request, what

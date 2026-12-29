@@ -161,11 +161,11 @@ public sealed partial class AccountCertificateService(
                 $"Give the certificate a name of at most {MyCertificateRequest.MaxLabelLength} characters.", invalid: true);
         }
 
-        // The name is the person's to choose and goes into the certificate as typed. Whether this UdapEd may
-        // ask for it is the certificate service's rule, and its refusal is passed on in its own words.
-        var subjectAltName = request.SubjectAltName ?? string.Empty;
+        // The names are the person's to choose and go into the certificate as typed. Whether this UdapEd may
+        // ask for them is the certificate service's rule, and its refusal is passed on in its own words.
+        IReadOnlyList<string> subjectAltNames = request.SubjectAltNames ?? [];
 
-        if (SubjectAltNameRules.Problem(subjectAltName) is { } unusable)
+        if (SubjectAltNameRules.Problem(subjectAltNames) is { } unusable)
         {
             throw new AccountCertificateException(unusable, invalid: true);
         }
@@ -195,10 +195,10 @@ public sealed partial class AccountCertificateService(
         {
             TrustDomainId = profile.TrustDomainId,
             ProfileId = profile.ProfileId,
-            SubjectAltNames = [new SigyllSubjectAltName(UriName, subjectAltName)],
+            SubjectAltNames = [.. subjectAltNames.Select(name => new SigyllSubjectAltName(UriName, name))],
             ValidityDays = ValidityDays(profile),
             Requester = Requester(owner),
-            Csr = CertificateKeys.SigningRequestPem(key, label, subjectAltName)
+            Csr = CertificateKeys.SigningRequestPem(key, label, subjectAltNames)
         };
 
         var reference = await vault.StoreAsync(key.ExportPkcs8PrivateKeyPem(), token);
@@ -217,7 +217,8 @@ public sealed partial class AccountCertificateService(
             var issued = await sigyll.OrderCertificateAsync(order, IdempotencyKey(id), token);
             issuedSerial = issued.SerialNumber;
 
-            var stored = Recorded(id, label, profile.TrustDomain, profile.Profile, subjectAltName, algorithm, key, issued, reference, now);
+            var stored = Recorded(id, label, profile.TrustDomain, profile.Profile, subjectAltNames[0], algorithm, key, issued, reference, now)
+                with { SubjectAltNames = [.. subjectAltNames.Select(name => new CertificateName(UriName, name))] };
             issuedSerial = stored.SerialNumber;
             await store.InsertAsync(owner.Issuer, owner.Subject, stored, token);
 

@@ -55,7 +55,7 @@ public sealed partial class AccountCertificateService
             {
                 // Asked for on its own: the key is made here, as it was the first time, and is in the vault before Sigyll is asked.
                 using var key = CertificateKeys.Create(stored.KeyAlgorithm);
-                renewal.Csr = CertificateKeys.SigningRequestPem(key, stored.Label, stored.SubjectAltName);
+                renewal.Csr = CertificateKeys.SigningRequestPem(key, stored.Label, UriNamesOf(stored));
                 reference = await vault.StoreAsync(key.ExportPkcs8PrivateKeyPem(), token);
 
                 var issued = await sigyll.RenewCertificateAsync(stored.SerialNumber, renewal, idempotencyKey, token);
@@ -154,6 +154,14 @@ public sealed partial class AccountCertificateService
     }
 
     /// <summary>The record of a renewed certificate of a set: the old one's place, and everything else as Sigyll made it now.</summary>
+    /// <summary>The URIs a certificate asked for on its own carries, as they were asked for the first time.</summary>
+    private static IReadOnlyList<string> UriNamesOf(StoredAccountCertificate stored)
+    {
+        string[] names = [.. stored.SubjectAltNames.Where(name => name.Type == UriName).Select(name => name.Value)];
+
+        return names.Length > 0 ? names : [stored.SubjectAltName];
+    }
+
     private static StoredAccountCertificate Renewed(
         StoredAccountCertificate stored, SigyllRenewed issued, OpenedCertificate opened, string reference, DateTimeOffset now)
     {
