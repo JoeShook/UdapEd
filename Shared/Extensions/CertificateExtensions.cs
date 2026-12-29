@@ -14,6 +14,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Unicode;
+using Udap.Model;
 
 namespace UdapEd.Shared.Extensions;
 
@@ -35,6 +36,34 @@ public static class CertificateExtensions
         }
 
         return "";
+    }
+
+    /// <summary>
+    /// The JWS algorithm that fits the certificate's key, for a page to start with: RS256 for an RSA key, and
+    /// for an elliptic curve key the one of its curve (ES256 for P-256, ES384 for P-384), since a curve signs
+    /// with one algorithm only. Null for a key this tool has no algorithm for.
+    /// </summary>
+    public static string? GetDefaultSigningAlgorithm(this X509Certificate2 certificate)
+    {
+        switch (certificate.GetPublicKeyAlgorithm())
+        {
+            case "RS":
+                return UdapConstants.SupportedAlgorithm.RS256;
+
+            case "ES":
+                using (var key = certificate.GetECDsaPublicKey())
+                {
+                    return key?.KeySize switch
+                    {
+                        256 => UdapConstants.SupportedAlgorithm.ES256,
+                        384 => UdapConstants.SupportedAlgorithm.ES384,
+                        _ => null
+                    };
+                }
+
+            default:
+                return null;
+        }
     }
 
     public static string ToPemFormat(this byte[]? rawData, bool lineBreaks = false)

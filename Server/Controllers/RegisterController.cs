@@ -158,6 +158,7 @@ public class RegisterController : Controller
                     .ToList();
 
                 result.PublicKeyAlgorithm = certificate.GetPublicKeyAlgorithm();
+                result.SigningAlgorithm = certificate.GetDefaultSigningAlgorithm();
                 result.Issuer = certificate.IssuerName.EnumerateRelativeDistinguishedNames().FirstOrDefault()?.GetSingleElementValue() ?? string.Empty;
             }
 

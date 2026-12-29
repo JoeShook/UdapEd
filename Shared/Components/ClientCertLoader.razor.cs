@@ -237,6 +237,7 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
         a.DistinguishedName == b.DistinguishedName &&
         a.UserSuppliedCertificate == b.UserSuppliedCertificate &&
         a.PublicKeyAlgorithm == b.PublicKeyAlgorithm &&
+        a.SigningAlgorithm == b.SigningAlgorithm &&
         a.Issuer == b.Issuer &&
         a.SubjectAltNames.SequenceEqual(b.SubjectAltNames);
 
@@ -260,8 +261,9 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
                 AppState.SetProperty(this, nameof(AppState.CertificateLoaded), false, commit, commit);
                 break;
             case CertLoadedEnum.Expired:
+                // Shown as wrong, and still loaded: registering with it is how a server is seen to refuse it.
                 certColor = Color.Error;
-                AppState.SetProperty(this, nameof(AppState.CertificateLoaded), false, commit, commit);
+                AppState.SetProperty(this, nameof(AppState.CertificateLoaded), true, commit, commit);
                 break;
             default:
                 certColor = Color.Error;
