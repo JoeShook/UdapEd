@@ -96,11 +96,10 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
                 builder.UseSetting("AccountCertificates:RenewalNoticeDays", days.ToString());
             }
 
-            if (readyMade != null)
-            {
-                builder.UseSetting("AccountCertificates:ReadyMade:TrustDomainId", FakeSigyll.TrustDomainId(Domain));
-                builder.UseSetting("AccountCertificates:ReadyMade:RecipeId", FakeSigyll.RecipeId(readyMade));
-            }
+            // Always set, to nothing when there is no ready-made set: the server under test also reads the
+            // developer's own user secrets, and what is set there must not decide a test.
+            builder.UseSetting("AccountCertificates:ReadyMade:TrustDomainId", readyMade == null ? string.Empty : FakeSigyll.TrustDomainId(Domain));
+            builder.UseSetting("AccountCertificates:ReadyMade:RecipeId", readyMade == null ? string.Empty : FakeSigyll.RecipeId(readyMade));
 
             builder.ConfigureTestServices(services =>
             {
@@ -134,11 +133,12 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
     private const string Name = "https://udaped.fhirlabs.net/client/my-laptop";
 
     private static Task<HttpResponseMessage> Ask(
-        HttpClient person, string label = "My laptop", string profile = Profile, bool showMechanics = false, string name = Name) =>
+        HttpClient person, string label = "My laptop", string profile = Profile, bool showMechanics = false,
+        IReadOnlyList<string>? names = null) =>
         person.PostAsJsonAsync(Mine, new MyCertificateRequest
         {
             TrustDomainId = FakeSigyll.TrustDomainId(Domain), ProfileId = FakeSigyll.ProfileId(profile), Label = label,
-            SubjectAltNames = [name], ShowMechanics = showMechanics
+            SubjectAltNames = [.. names ?? [Name]], ShowMechanics = showMechanics
         });
 
     /// <summary>
@@ -616,7 +616,7 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
         // A trailing slash, upper case, another host: none of it is tidied, so a person can make any case they want to test.
         foreach (var name in new[] { "https://Client.Example/Apps/One/", "urn:oid:2.999.1#T-TREAT", Name })
         {
-            var response = await Ask(person, name: name);
+            var response = await Ask(person, names: [name]);
             var body = await response.Content.ReadAsStringAsync();
             response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
 
@@ -636,7 +636,7 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
         var server = await ConnectedServer();
         using var person = server.SignedIn(Person());
 
-        var response = await Ask(person, name: name);
+        var response = await Ask(person, names: [name]);
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await response.Content.ReadAsStringAsync()).ShouldContain(SubjectAltNameRules.Problem(name)!);

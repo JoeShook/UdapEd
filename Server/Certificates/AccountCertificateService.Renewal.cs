@@ -153,7 +153,6 @@ public sealed partial class AccountCertificateService
         return warning;
     }
 
-    /// <summary>The record of a renewed certificate of a set: the old one's place, and everything else as Sigyll made it now.</summary>
     /// <summary>The URIs a certificate asked for on its own carries, as they were asked for the first time.</summary>
     private static IReadOnlyList<string> UriNamesOf(StoredAccountCertificate stored)
     {
@@ -162,6 +161,7 @@ public sealed partial class AccountCertificateService
         return names.Length > 0 ? names : [stored.SubjectAltName];
     }
 
+    /// <summary>The record of a renewed certificate of a set: the old one's place, and everything else as Sigyll made it now.</summary>
     private static StoredAccountCertificate Renewed(
         StoredAccountCertificate stored, SigyllRenewed issued, OpenedCertificate opened, string reference, DateTimeOffset now)
     {
