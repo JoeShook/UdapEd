@@ -100,4 +100,11 @@
     {
         <MudAlert Severity="Severity.Error">Certificate Expired</MudAlert>
     }
+
+    @if (AppState.IsRevokedOwnCertificate(AppState.UdapClientCertificateInfo.Thumbprint, out var revokedAt))
+    {
+        <MudAlert Severity="Severity.Error" data-testid="cert-revoked">
+            Certificate revoked@(revokedAt is { } when ? $" {when.UtcDateTime:yyyy-MM-dd HH:mm} UTC" : null). A server that checks revocation refuses it.
+        </MudAlert>
+    }
 }

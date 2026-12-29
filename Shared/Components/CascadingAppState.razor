@@ -303,6 +303,22 @@
     public bool CertificateLoaded { get; set; }
 
     /// <summary>
+    /// The signed-in person's own certificates that are revoked, by SHA-1 thumbprint, with when. UdapEd knows
+    /// these without asking anyone, so a page can say a certificate is revoked before its revocation list is
+    /// fetched. Read anew with the person's certificates and never saved.
+    /// </summary>
+    public IReadOnlyDictionary<string, DateTimeOffset?> RevokedOwnCertificates { get; set; } =
+        new Dictionary<string, DateTimeOffset?>();
+
+    /// <summary>When the person's own certificate with this thumbprint was revoked; false when it is not one of theirs or not revoked.</summary>
+    public bool IsRevokedOwnCertificate(string? thumbprint, out DateTimeOffset? revokedAt)
+    {
+        revokedAt = null;
+
+        return !string.IsNullOrEmpty(thumbprint) && RevokedOwnCertificates.TryGetValue(thumbprint, out revokedAt);
+    }
+
+    /// <summary>
     /// Is the certification cert loaded with private key?
     /// </summary>
     public bool CertificationCertLoaded { get; set; }
