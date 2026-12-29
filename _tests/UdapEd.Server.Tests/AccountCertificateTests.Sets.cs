@@ -41,7 +41,7 @@ public partial class AccountCertificateTests
         HttpClient person, string name = "My test set", bool showMechanics = false, string recipe = Recipe, params CertificateName[] names) =>
         person.PostAsJsonAsync(Sets, new CertificateSetRequest
         {
-            TrustDomain = Domain, Recipe = recipe, Name = name, ShowMechanics = showMechanics,
+            TrustDomainId = FakeSigyll.TrustDomainId(Domain), RecipeId = FakeSigyll.RecipeId(recipe), Name = name, ShowMechanics = showMechanics,
             SubjectAltNames = names.Length > 0 ? [.. names] : [new CertificateName("uri", MyName)]
         });
 
@@ -105,8 +105,8 @@ public partial class AccountCertificateTests
 
         var kind = (await person.GetFromJsonAsync<CertificateSetOffer>($"{Sets}/kinds", Web))!.Kinds.ShouldHaveSingleItem();
 
-        kind.TrustDomain.ShouldBe(Domain);
-        kind.Recipe.ShouldBe(Recipe);
+        (kind.TrustDomainId, kind.TrustDomain).ShouldBe((FakeSigyll.TrustDomainId(Domain), Domain));
+        (kind.RecipeId, kind.Recipe).ShouldBe((FakeSigyll.RecipeId(Recipe), Recipe));
         kind.Description.ShouldNotBeNullOrWhiteSpace();
         kind.UriPrefixes.ShouldBe(["https://client.example/"]);
         (kind.MinNames, kind.MaxNames).ShouldBe((1, 50));
@@ -174,8 +174,8 @@ public partial class AccountCertificateTests
 
         // What Sigyll was asked: the recipe, the names, who asks, a password of the server's own, a key for a retry.
         var run = _sigyll.LastRun.ShouldNotBeNull();
-        run.GetProperty("trustDomain").GetString().ShouldBe(Domain);
-        run.GetProperty("recipe").GetString().ShouldBe(Recipe);
+        run.GetProperty("trustDomainId").GetString().ShouldBe(FakeSigyll.TrustDomainId(Domain));
+        run.GetProperty("recipeId").GetString().ShouldBe(FakeSigyll.RecipeId(Recipe));
         run.GetProperty("requester").GetString().ShouldBe($"{subject}@example.org");
         run.GetProperty("subjectAltNames").EnumerateArray().Select(name => (name.GetProperty("type").GetString(), name.GetProperty("value").GetString()))
             .ShouldBe([("uri", MyName), ("dns", "client.example")]);

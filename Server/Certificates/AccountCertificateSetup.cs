@@ -93,15 +93,16 @@ public class AccountCertificateOptions
 /// <summary>Which of the certificate service's recipes makes a person's ready-made test certificates, section <c>AccountCertificates:ReadyMade</c>.</summary>
 public class ReadyMadeOptions
 {
-    public string? TrustDomain { get; set; }
+    /// <summary>The trust domain's id at the certificate service (<c>td_…</c>).</summary>
+    public string? TrustDomainId { get; set; }
 
-    /// <summary>The recipe's name at the certificate service.</summary>
-    public string? Recipe { get; set; }
+    /// <summary>The recipe's id at the certificate service (<c>rcp_…</c>). Ids stay the same when either is renamed there.</summary>
+    public string? RecipeId { get; set; }
 
     /// <summary>What the person's set is called in their list.</summary>
     public string Name { get; set; } = "Ready-made test certificates";
 
-    public bool Configured => !string.IsNullOrWhiteSpace(TrustDomain) && !string.IsNullOrWhiteSpace(Recipe);
+    public bool Configured => !string.IsNullOrWhiteSpace(TrustDomainId) && !string.IsNullOrWhiteSpace(RecipeId);
 }
 
 public static class AccountCertificateSetup

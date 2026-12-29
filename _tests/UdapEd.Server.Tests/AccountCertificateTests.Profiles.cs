@@ -18,7 +18,7 @@ using UdapEd.Shared.Model;
 namespace UdapEd.Server.Tests;
 
 /// <summary>
-/// What changes at Sigyll under a person's feet: the keys a profile allows, the profile's name when it is merged
+/// What changes at Sigyll under a person's feet: the keys a profile allows, the profile itself when it is merged
 /// into another, and how much UdapEd may ask for.
 /// </summary>
 public partial class AccountCertificateTests
@@ -144,7 +144,7 @@ public partial class AccountCertificateTests
     }
 
     [Fact]
-    public async Task WhatWasIssuedUnderAProfilesFormerNameGoesOnWorkingAfterTheProfileIsMerged()
+    public async Task WhatWasIssuedFromAProfileGoesOnWorkingAfterTheProfileIsMerged()
     {
         _sigyll.GrantRecipe(Domain, Recipe);
         var server = await ConnectedServer();
@@ -152,9 +152,9 @@ public partial class AccountCertificateTests
         var single = await Order(person);
         var set = await MakeSet(person);
 
-        _sigyll.FormerNames[(Domain, MergedProfile)] = [Profile, FakeRecipe.Profile];
+        _sigyll.Merged[(Domain, MergedProfile)] = [Profile, FakeRecipe.Profile];
 
-        // The grant was made under the old name; the one name shown now is the one that stayed.
+        // The grant was of the profile that went away; the one shown now is the one that stayed.
         (await Offered(person)).Profiles.ShouldHaveSingleItem().Profile.ShouldBe(MergedProfile);
         var next = JsonSerializer.Deserialize<MyCertificate>(
             await (await Ask(person, "After", MergedProfile)).Content.ReadAsStringAsync(), Web)!;
@@ -178,13 +178,20 @@ public partial class AccountCertificateTests
     }
 
     [Fact]
-    public async Task AnOrderFromAPageThatStillShowsAProfilesFormerNameGoesThrough()
+    public async Task AnOrderFromAPageThatStillShowsAMergedProfileIsToldToChooseAgain()
     {
         var server = await ConnectedServer();
         using var person = server.SignedIn(Person());
-        _sigyll.FormerNames[(Domain, MergedProfile)] = [Profile];
+        _sigyll.Merged[(Domain, MergedProfile)] = [Profile];
 
-        (await Order(person)).State.ShouldBe(MyCertificate.Issued);
+        // Sigyll lists only the profile that stayed and does not say which went into it, so the old id is not one that is offered.
+        var refused = await Ask(person);
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).ShouldContain("Choose one from the list.");
+        _sigyll.LastOrder.ShouldBeNull();
+        _certificateKeys.Stored.ShouldBeEmpty();
+        (await Ask(person, profile: MergedProfile)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     [Fact]

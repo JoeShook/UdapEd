@@ -136,7 +136,7 @@
 }
 
 @code {
-    /// <summary>The certificate service's trust domains this card orders from. What it offers from any other is left out.</summary>
+    /// <summary>The ids of the certificate service's trust domains this card orders from. What it offers from any other is left out.</summary>
     [Parameter, EditorRequired] public IReadOnlyCollection<string> TrustDomains { get; set; } = [];
 
     private MyCertificateOffer? _offer;
@@ -166,16 +166,16 @@
 
         if (offer.Available)
         {
-            Profiles = offer.Profiles.Where(profile => Here(profile.TrustDomain)).ToList();
+            Profiles = offer.Profiles.Where(profile => Here(profile.TrustDomainId)).ToList();
             _profile = Profiles.FirstOrDefault();
             _setOffer = await MyCertificateSets.GetOfferAsync();
-            Kinds = _setOffer.Kinds.Where(kind => Here(kind.TrustDomain)).ToList();
+            Kinds = _setOffer.Kinds.Where(kind => Here(kind.TrustDomainId)).ToList();
         }
 
         _offer = offer;
     }
 
-    private bool Here(string trustDomain) => TrustDomains.Contains(trustDomain, StringComparer.OrdinalIgnoreCase);
+    private bool Here(string trustDomainId) => TrustDomains.Contains(trustDomainId, StringComparer.Ordinal);
 
     /// <summary>The offer of sets as this card shows it: only its own kinds.</summary>
     private CertificateSetOffer SetsOffered(CertificateSetOffer all) => _setsOffered ??= new CertificateSetOffer
@@ -219,7 +219,7 @@
         {
             _issued = await MyCertificates.OrderAsync(new MyCertificateRequest
             {
-                TrustDomain = _profile!.TrustDomain, Profile = _profile.Profile, Label = _label.Trim(),
+                TrustDomainId = _profile!.TrustDomainId, ProfileId = _profile.ProfileId, Label = _label.Trim(),
                 SubjectAltName = _subjectAltName, ShowMechanics = true
             });
             _label = string.Empty;

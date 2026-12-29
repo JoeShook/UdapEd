@@ -16,10 +16,22 @@ using UdapEd.Shared.Model;
 namespace UdapEd.Server.Certificates;
 
 /// <summary>A set of certificates as it is kept. Its certificates are rows of their own (<see cref="StoredAccountCertificate.Set"/>).</summary>
+/// <param name="TrustDomain">What the trust domain was called when the set was made, for people to read.</param>
+/// <param name="Recipe">What the recipe was called when the set was made, for people to read.</param>
 /// <param name="Failed">The certificates the recipe names that were not made.</param>
 public sealed record StoredCertificateSet(
     Guid Id, string Name, string TrustDomain, string Recipe, string RunId, bool Complete,
-    IReadOnlyList<CertificateSetFailure> Failed, DateTimeOffset CreatedAt);
+    IReadOnlyList<CertificateSetFailure> Failed, DateTimeOffset CreatedAt)
+{
+    /// <summary>
+    /// The recipe the set was made from, by the certificate service's ids: what a set is matched to its recipe
+    /// by. Null for a set from before the certificate service gave ids whose recipe is not granted any more.
+    /// </summary>
+    public RecipeKey? Made { get; init; }
+}
+
+/// <summary>A recipe by the certificate service's ids, which stay the same when it or its trust domain is renamed.</summary>
+public readonly record struct RecipeKey(string TrustDomainId, string RecipeId);
 
 /// <summary>
 /// The sets of certificates people asked for, keyed like their certificates: by who issued the sign-in and the
@@ -27,7 +39,7 @@ public sealed record StoredCertificateSet(
 /// </summary>
 public sealed class CertificateSetStore(UdapEdDataSource database)
 {
-    private const string Columns = "id, name, trust_domain, recipe, run_id, complete, failed, created_at";
+    private const string Columns = "id, name, trust_domain, recipe, run_id, complete, failed, created_at, trust_domain_id, recipe_id";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -69,19 +81,20 @@ public sealed class CertificateSetStore(UdapEdDataSource database)
     /// Sets of the recipe <paramref name="except"/> are left out; an empty one leaves none out.
     /// </summary>
     public async Task<int> CountLiveAsync(
-        string issuer, string subject, DateTimeOffset now, (string TrustDomain, string Recipe) except = default, CancellationToken token = default)
+        string issuer, string subject, DateTimeOffset now, RecipeKey? except = null, CancellationToken token = default)
     {
         await using var command = database.Source.CreateCommand(
             """
             SELECT count(*) FROM udaped.account_certificate_set s
-            WHERE s.issuer = $1 AND s.subject = $2 AND NOT (s.trust_domain = $4 AND s.recipe = $5) AND EXISTS (
+            WHERE s.issuer = $1 AND s.subject = $2
+              AND (s.trust_domain_id IS DISTINCT FROM $4 OR s.recipe_id IS DISTINCT FROM $5) AND EXISTS (
                 SELECT 1 FROM udaped.account_certificate c WHERE c.set_id = s.id AND c.state = 'issued' AND c.not_after > $3)
             """);
         command.Parameters.AddWithValue(issuer);
         command.Parameters.AddWithValue(subject);
         command.Parameters.Add(AccountCertificateStore.Time(now));
-        command.Parameters.AddWithValue(except.TrustDomain ?? string.Empty);
-        command.Parameters.AddWithValue(except.Recipe ?? string.Empty);
+        command.Parameters.AddWithValue(except?.TrustDomainId ?? string.Empty);
+        command.Parameters.AddWithValue(except?.RecipeId ?? string.Empty);
 
         return Convert.ToInt32(await command.ExecuteScalarAsync(token));
     }
@@ -95,8 +108,9 @@ public sealed class CertificateSetStore(UdapEdDataSource database)
 
         var insert = new NpgsqlBatchCommand(
             """
-            INSERT INTO udaped.account_certificate_set (id, issuer, subject, name, trust_domain, recipe, run_id, complete, failed, created_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            INSERT INTO udaped.account_certificate_set
+                (id, issuer, subject, name, trust_domain, recipe, run_id, complete, failed, created_at, trust_domain_id, recipe_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
             """);
         insert.Parameters.AddWithValue(set.Id);
         insert.Parameters.AddWithValue(issuer);
@@ -108,6 +122,8 @@ public sealed class CertificateSetStore(UdapEdDataSource database)
         insert.Parameters.AddWithValue(set.Complete);
         insert.Parameters.Add(new NpgsqlParameter { Value = JsonSerializer.Serialize(set.Failed, Json), NpgsqlDbType = NpgsqlDbType.Jsonb });
         insert.Parameters.Add(AccountCertificateStore.Time(set.CreatedAt));
+        insert.Parameters.AddWithValue((object?)set.Made?.TrustDomainId ?? DBNull.Value);
+        insert.Parameters.AddWithValue((object?)set.Made?.RecipeId ?? DBNull.Value);
         batch.BatchCommands.Add(insert);
 
         foreach (var certificate in certificates)
@@ -116,6 +132,27 @@ public sealed class CertificateSetStore(UdapEdDataSource database)
         }
 
         await batch.ExecuteNonQueryAsync(token);
+    }
+
+    /// <summary>
+    /// Gives the sets made before the certificate service had ids the ids of their recipes, found by the names
+    /// the sets were kept under. Everyone's sets, as the recipes are the same for all. A set that has ids keeps them.
+    /// </summary>
+    public async Task AdoptIdsAsync(IReadOnlyCollection<(string TrustDomain, string Recipe, RecipeKey Key)> recipes, CancellationToken token = default)
+    {
+        await using var command = database.Source.CreateCommand(
+            """
+            UPDATE udaped.account_certificate_set s
+            SET trust_domain_id = r.trust_domain_id, recipe_id = r.recipe_id
+            FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS r(trust_domain, recipe, trust_domain_id, recipe_id)
+            WHERE s.recipe_id IS NULL AND s.trust_domain = r.trust_domain AND s.recipe = r.recipe
+            """);
+        command.Parameters.AddWithValue(recipes.Select(recipe => recipe.TrustDomain).ToArray());
+        command.Parameters.AddWithValue(recipes.Select(recipe => recipe.Recipe).ToArray());
+        command.Parameters.AddWithValue(recipes.Select(recipe => recipe.Key.TrustDomainId).ToArray());
+        command.Parameters.AddWithValue(recipes.Select(recipe => recipe.Key.RecipeId).ToArray());
+
+        await command.ExecuteNonQueryAsync(token);
     }
 
     /// <summary>
@@ -135,5 +172,10 @@ public sealed class CertificateSetStore(UdapEdDataSource database)
 
     private static StoredCertificateSet Read(NpgsqlDataReader reader) => new(
         reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetBoolean(5),
-        JsonSerializer.Deserialize<List<CertificateSetFailure>>(reader.GetString(6), Json) ?? [], reader.GetFieldValue<DateTimeOffset>(7));
+        JsonSerializer.Deserialize<List<CertificateSetFailure>>(reader.GetString(6), Json) ?? [], reader.GetFieldValue<DateTimeOffset>(7))
+    {
+        Made = AccountCertificateStore.Text(reader, 8) is { } trustDomainId && AccountCertificateStore.Text(reader, 9) is { } recipeId
+            ? new RecipeKey(trustDomainId, recipeId)
+            : null
+    };
 }

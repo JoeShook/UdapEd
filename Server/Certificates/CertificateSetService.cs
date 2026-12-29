@@ -82,7 +82,7 @@ public sealed partial class CertificateSetService(
         try
         {
             // The ready-made recipe is not one to ask for: everyone has that set made for them.
-            offer.Kinds = [.. (await sigyll.GetRecipesAsync(token)).Where(recipe => !IsReadyMade(recipe.TrustDomain, recipe.Recipe)).Select(Kind)];
+            offer.Kinds = [.. (await sigyll.GetRecipesAsync(token)).Where(recipe => !IsReadyMade(KeyOf(recipe))).Select(Kind)];
             offer.Connected = true;
         }
         catch (SigyllException ex)
@@ -100,8 +100,15 @@ public sealed partial class CertificateSetService(
         var members = (await certificates.ListAsync(owner.Issuer, owner.Subject, token))
             .Where(certificate => certificate.Set != null)
             .ToLookup(certificate => certificate.Set!.SetId);
+        var mine = await sets.ListAsync(owner.Issuer, owner.Subject, token);
 
-        return [.. (await sets.ListAsync(owner.Issuer, owner.Subject, token)).Select(set => Shown(set, members[set.Id], now))];
+        // Only a set without ids is a reason to ask Sigyll here.
+        if (mine.Any(set => set.Made == null) && await AdoptIdsAsync(token))
+        {
+            mine = await sets.ListAsync(owner.Issuer, owner.Subject, token);
+        }
+
+        return [.. mine.Select(set => Shown(set, members[set.Id], now))];
     }
 
     /// <summary>
@@ -121,7 +128,7 @@ public sealed partial class CertificateSetService(
 
         foreach (var set in sets)
         {
-            if (recipes.FirstOrDefault(recipe => recipe.TrustDomain == set.TrustDomain && recipe.Recipe == set.Recipe) is not { } recipe)
+            if (recipes.FirstOrDefault(recipe => recipe.TrustDomainId == set.TrustDomainId && recipe.RecipeId == set.RecipeId) is not { } recipe)
             {
                 continue;
             }
@@ -198,7 +205,7 @@ public sealed partial class CertificateSetService(
                 $"You already have {Options.MaxSetsPerAccount} sets with certificates that are issued and not expired, which is the most one account may have. Delete a set you no longer use, then ask again.");
         }
 
-        if (recipe == null && IsReadyMade(request.TrustDomain, request.Recipe))
+        if (recipe == null && IsReadyMade(KeyOf(request)))
         {
             throw new AccountCertificateException(NotOffered, invalid: true);
         }
@@ -220,8 +227,8 @@ public sealed partial class CertificateSetService(
 
         var run = new SigyllRecipeRunRequest
         {
-            TrustDomain = recipe.TrustDomain,
-            Recipe = recipe.Recipe,
+            TrustDomainId = recipe.TrustDomainId,
+            RecipeId = recipe.RecipeId,
             SubjectAltNames = [.. names.Select(given => new SigyllSubjectAltName(given.Type, given.Value))],
             P12Password = password,
             Requester = owner.Requester.Length > 256 ? owner.Requester[..256] : owner.Requester
@@ -388,7 +395,7 @@ public sealed partial class CertificateSetService(
             throw new AccountCertificateException(AccountCertificateService.Explain(ex, "reading which sets UdapEd may ask for"));
         }
 
-        return granted.FirstOrDefault(recipe => recipe.TrustDomain == request.TrustDomain && recipe.Recipe == request.Recipe)
+        return granted.FirstOrDefault(recipe => KeyOf(recipe) == KeyOf(request))
                ?? throw new AccountCertificateException(NotOffered, invalid: true);
     }
 
@@ -421,7 +428,10 @@ public sealed partial class CertificateSetService(
 
             var set = new StoredCertificateSet(
                 id, name, manifest.TrustDomain ?? recipe.TrustDomain, manifest.Recipe ?? recipe.Recipe, manifest.RunId, manifest.Complete,
-                [.. manifest.Certificates.Where(made => !WasMade(made)).Select(NotMade)], now);
+                [.. manifest.Certificates.Where(made => !WasMade(made)).Select(NotMade)], now)
+            {
+                Made = KeyOf(recipe)
+            };
 
             // The person waited for Sigyll; their giving up now must not leave keys and certificates behind.
             await sets.InsertAsync(owner.Issuer, owner.Subject, set, kept, CancellationToken.None);
@@ -586,7 +596,9 @@ public sealed partial class CertificateSetService(
         TrustDomain = set.TrustDomain,
         Recipe = set.Recipe,
         RunId = set.RunId,
-        ReadyMade = IsReadyMade(set.TrustDomain, set.Recipe),
+        TrustDomainId = set.Made?.TrustDomainId,
+        RecipeId = set.Made?.RecipeId,
+        ReadyMade = IsReadyMade(set.Made),
         Complete = set.Complete,
         CreatedAt = set.CreatedAt,
         Failed = [.. set.Failed],
@@ -598,9 +610,43 @@ public sealed partial class CertificateSetService(
         ]
     };
 
+    /// <summary>
+    /// Sets made before the certificate service gave ids are matched to their recipes by the names they were
+    /// kept under, once: from then on a set is found by ids alone.
+    /// </summary>
+    /// <returns>True when it was done now.</returns>
+    private async Task<bool> AdoptIdsAsync(CancellationToken token)
+    {
+        if (_idsAdopted || await current.GetAsync(token) is not { } granted)
+        {
+            return false;
+        }
+
+        // A Sigyll from before ids lists its recipes without them; the sets wait for one that has them.
+        var recipes = granted.Where(recipe => recipe is { TrustDomainId.Length: > 0, RecipeId.Length: > 0 }).ToList();
+
+        if (recipes.Count == 0)
+        {
+            return false;
+        }
+
+        await sets.AdoptIdsAsync([.. recipes.Select(recipe => (recipe.TrustDomain, recipe.Recipe, KeyOf(recipe)))], token);
+        _idsAdopted = true;
+
+        return true;
+    }
+
+    private volatile bool _idsAdopted;
+
+    private static RecipeKey KeyOf(SigyllRecipe recipe) => new(recipe.TrustDomainId, recipe.RecipeId);
+
+    private static RecipeKey KeyOf(CertificateSetRequest request) => new(request.TrustDomainId, request.RecipeId);
+
     private static CertificateSetKind Kind(SigyllRecipe recipe) => new()
     {
+        TrustDomainId = recipe.TrustDomainId,
         TrustDomain = recipe.TrustDomain,
+        RecipeId = recipe.RecipeId,
         Recipe = recipe.Recipe,
         Description = recipe.Description,
         UriPrefixes = [.. recipe.UriPrefixes],

@@ -107,8 +107,8 @@ public class SigyllClientTests : IDisposable
         var profiles = await client.GetProfilesAsync();
 
         var profile = profiles.ShouldHaveSingleItem();
-        profile.TrustDomain.ShouldBe("udap://test-community");
-        profile.Profile.ShouldBe("UDAP client");
+        (profile.TrustDomainId, profile.TrustDomain).ShouldBe((FakeSigyll.TrustDomainId("udap://test-community"), "udap://test-community"));
+        (profile.ProfileId, profile.Profile).ShouldBe((FakeSigyll.ProfileId("UDAP client"), "UDAP client"));
         profile.SanTypes.ShouldBe(["uri", "dns"]);
         profile.MaxValidityDays.ShouldBe(365);
         profile.ServerMadeKey.ShouldBeTrue();
@@ -309,8 +309,8 @@ public class SigyllClientTests : IDisposable
 
         var failure = await Should.ThrowAsync<SigyllException>(() => client.OrderCertificateAsync(new SigyllCertificateOrder
         {
-            TrustDomain = "udap://another-community",
-            Profile = "UDAP client",
+            TrustDomainId = FakeSigyll.TrustDomainId("udap://another-community"),
+            ProfileId = FakeSigyll.ProfileId("UDAP client"),
             SubjectAltNames = [new("uri", "https://udaped.example/someone")],
             KeyAlgorithm = "ECDSA-P384",
             P12Password = "for-the-test-only"
@@ -319,9 +319,50 @@ public class SigyllClientTests : IDisposable
         failure.Step.ShouldBe(SigyllSteps.Api);
         failure.Status.ShouldBe(403);
         failure.Error.ShouldBe("not-granted");
-        failure.Message.ShouldBe("The client may not use this trust domain and profile. GET /api/v1/profiles lists what the client may ask for.");
+        failure.Message.ShouldBe("The client may not use this trust domain and profile. " +
+                                 "GET /api/v1/profiles lists what the client may ask for, with the trustDomainId and profileId to send.");
         // A refusal that is not a 401 is not tried again.
         _sigyll.ApiCalls.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AnOrderAndARunReferToWhatTheyAskForByIdAndSendNoName()
+    {
+        using var client = Client();
+        _sigyll.GrantRecipe("udap://test-community", "set");
+        var run = new SigyllRecipeRunRequest { P12Password = "for-the-run", SubjectAltNames = [new("uri", "https://udaped.example/someone")] };
+
+        // Without the ids Sigyll takes neither.
+        foreach (var asked in new Func<Task>[]
+                 {
+                     () => client.OrderCertificateAsync(new SigyllCertificateOrder { SubjectAltNames = [new("uri", "https://udaped.example/someone")] }),
+                     () => client.RunRecipeAsync(run)
+                 })
+        {
+            var incomplete = await Should.ThrowAsync<SigyllException>(asked);
+            (incomplete.Status, incomplete.Error).ShouldBe((400, "invalid-request"));
+        }
+
+        run.TrustDomainId = FakeSigyll.TrustDomainId("udap://test-community");
+        run.RecipeId = FakeSigyll.RecipeId("another set");
+        var unknown = await Should.ThrowAsync<SigyllException>(() => client.RunRecipeAsync(run));
+        (unknown.Status, unknown.Error).ShouldBe((403, "not-granted"));
+
+        run.RecipeId = FakeSigyll.RecipeId("set");
+        var made = await client.RunRecipeAsync(run);
+        await client.OrderCertificateAsync(OrderForAKey("UDAP client", "ECDSA-P384"));
+
+        var ran = _sigyll.LastRun!.Value;
+        ran.EnumerateObject().Select(member => member.Name).ShouldBe(["trustDomainId", "recipeId", "subjectAltNames", "p12Password"], ignoreOrder: true);
+        (ran.GetProperty("trustDomainId").GetString(), ran.GetProperty("recipeId").GetString()).ShouldBe((run.TrustDomainId, run.RecipeId));
+        (made.Manifest.TrustDomainId, made.Manifest.TrustDomain).ShouldBe((run.TrustDomainId, "udap://test-community"));
+        (made.Manifest.RecipeId, made.Manifest.Recipe).ShouldBe((run.RecipeId, "set"));
+
+        var ordered = _sigyll.LastOrder!.Value;
+        ordered.EnumerateObject().Select(member => member.Name)
+            .ShouldBe(["trustDomainId", "profileId", "subjectAltNames", "keyAlgorithm", "p12Password"], ignoreOrder: true);
+        (ordered.GetProperty("trustDomainId").GetString(), ordered.GetProperty("profileId").GetString())
+            .ShouldBe((run.TrustDomainId, FakeSigyll.ProfileId("UDAP client")));
     }
 
     /// <summary>Answers every call with this JSON, letter for letter.</summary>
@@ -329,17 +370,18 @@ public class SigyllClientTests : IDisposable
         _sigyll.Instead = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
     [Fact]
-    public async Task ProfilesAreReadWithTheirLimitsKeysAndFormerNamesBesideWhatUdapEdUses()
+    public async Task ProfilesAreReadWithTheirIdsLimitsAndKeysBesideWhatUdapEdUses()
     {
         using var client = Client();
         // The second is from an authority too old to say which keys its profiles allow.
         SigyllAnswers("""
             {"profiles":[
-              {"trustDomain":"udap://a","profile":"Client","description":null,"certificateType":"EndEntityClient","sanTypes":["uri"],"maxValidityDays":365,
+              {"trustDomainId":"td_a","trustDomain":"udap://a","profileId":"prof_client","profile":"Client",
+               "description":null,"certificateType":"EndEntityClient","sanTypes":["uri"],"maxValidityDays":365,
                "serverMadeKey":true,"p12IncludesRoot":false,"keyAlgorithms":["RSA-2048","ECDSA-P256"],"allowedKeys":["ECDSA-P256","RSA-2048","ECDSA-P521"],
-               "defaultKey":"ECDSA-P256","formerNames":["Client (RSA 2048)"],"uriPrefixes":["https://udaped.example/client/"]},
-              {"trustDomain":"udap://b","profile":"Old","description":"Old","certificateType":"EndEntityClient","sanTypes":["uri"],"maxValidityDays":90,
-               "serverMadeKey":false,"p12IncludesRoot":false,"keyAlgorithms":[],"allowedKeys":null,"defaultKey":null,"formerNames":[],"uriPrefixes":[]}],
+               "defaultKey":"ECDSA-P256","uriPrefixes":["https://udaped.example/client/"]},
+              {"trustDomainId":"td_b","trustDomain":"udap://b","profileId":"prof_old","profile":"Old","description":"Old","certificateType":"EndEntityClient","sanTypes":["uri"],"maxValidityDays":90,
+               "serverMadeKey":false,"p12IncludesRoot":false,"keyAlgorithms":[],"allowedKeys":null,"defaultKey":null,"uriPrefixes":[]}],
              "limits":{"certificatesPerHour":3,"certificatesPerDay":null,"requestsPerMinute":120}}
             """);
 
@@ -347,6 +389,7 @@ public class SigyllClientTests : IDisposable
 
         profiles.Select(profile => (profile.TrustDomain, profile.Profile, profile.MaxValidityDays, profile.ServerMadeKey))
             .ShouldBe([("udap://a", "Client", 365, true), ("udap://b", "Old", 90, false)]);
+        profiles.Select(profile => (profile.TrustDomainId, profile.ProfileId)).ShouldBe([("td_a", "prof_client"), ("td_b", "prof_old")]);
         profiles[0].KeyAlgorithms.ShouldBe(["RSA-2048", "ECDSA-P256"]);
         profiles[0].UriPrefixes.ShouldBe(["https://udaped.example/client/"]);
         CertificateKeys.Choose(profiles[0].KeyAlgorithms).ShouldBe("ECDSA-P256");
@@ -357,7 +400,7 @@ public class SigyllClientTests : IDisposable
     {
         using var client = Client();
         SigyllAnswers("""
-            {"recipes":[{"trustDomain":"udap://a","recipe":"set","description":null,"p12IncludesRoot":false,"uriPrefixes":[],
+            {"recipes":[{"trustDomainId":"td_a","trustDomain":"udap://a","recipeId":"rcp_set","recipe":"set","description":null,"p12IncludesRoot":false,"uriPrefixes":[],
               "inputs":{"subjectAltNames":{"min":1,"max":50,"types":["uri"],"requiredTypes":["uri"]},"p12Password":{"required":true,"maxLength":256},
                 "requester":{"required":false,"maxLength":256},"subject":{"required":false}},
               "certificates":[
@@ -371,6 +414,7 @@ public class SigyllClientTests : IDisposable
 
         var recipe = (await client.GetRecipesAsync()).ShouldHaveSingleItem();
 
+        (recipe.TrustDomainId, recipe.TrustDomain, recipe.RecipeId, recipe.Recipe).ShouldBe(("td_a", "udap://a", "rcp_set", "set"));
         recipe.Certificates.Select(certificate => (certificate.Label, certificate.KeyAlgorithm, certificate.ExpectedToWork, certificate.Fault?.Code))
             .ShouldBe([("rsa", "RSA-2048", true, null), ("untrusted", "ECDSA-P384", false, "untrusted")]);
         recipe.Certificates[1].NamePatterns.ShouldNotBeNull().Uri.ShouldBe("{name}/untrusted");
@@ -378,8 +422,8 @@ public class SigyllClientTests : IDisposable
 
     private static SigyllCertificateOrder OrderForAKey(string profile, string keyAlgorithm) => new()
     {
-        TrustDomain = "udap://test-community",
-        Profile = profile,
+        TrustDomainId = FakeSigyll.TrustDomainId("udap://test-community"),
+        ProfileId = FakeSigyll.ProfileId(profile),
         SubjectAltNames = [new("uri", "https://udaped.example/someone")],
         KeyAlgorithm = keyAlgorithm,
         P12Password = "for-the-test-only"
@@ -399,10 +443,10 @@ public class SigyllClientTests : IDisposable
     }
 
     [Fact]
-    public async Task AnOrderMayNameAProfileByItsFormerNameOrTheOneItWasMergedInto()
+    public async Task AnOrderMayGiveTheIdOfAMergedProfileOrOfTheOneItWasMergedInto()
     {
         using var client = Client();
-        _sigyll.FormerNames[("udap://test-community", "Client (all keys)")] = ["UDAP client"];
+        _sigyll.Merged[("udap://test-community", "Client (all keys)")] = ["UDAP client"];
 
         (await client.GetProfilesAsync()).ShouldHaveSingleItem().Profile.ShouldBe("Client (all keys)");
         (await client.OrderCertificateAsync(OrderForAKey("UDAP client", "ECDSA-P384"))).Status.ShouldBe("issued");
@@ -417,8 +461,8 @@ public class SigyllClientTests : IDisposable
 
         SigyllCertificateOrder Order(params SigyllSubjectAltName[] names) => new SigyllCertificateOrder
         {
-            TrustDomain = "udap://test-community",
-            Profile = "UDAP client",
+            TrustDomainId = FakeSigyll.TrustDomainId("udap://test-community"),
+            ProfileId = FakeSigyll.ProfileId("UDAP client"),
             SubjectAltNames = [.. names],
             KeyAlgorithm = "ECDSA-P384",
             P12Password = "for-the-test-only"
@@ -559,8 +603,8 @@ public class SigyllClientTests : IDisposable
         using var client = Client();
         var order = new SigyllCertificateOrder
         {
-            TrustDomain = "udap://test-community",
-            Profile = "UDAP client",
+            TrustDomainId = FakeSigyll.TrustDomainId("udap://test-community"),
+            ProfileId = FakeSigyll.ProfileId("UDAP client"),
             SubjectAltNames = [new("uri", "https://udaped.example/people/1"), new("dns", "udaped.example")],
             ValidityDays = 30,
             Requester = "person-1",
@@ -583,7 +627,7 @@ public class SigyllClientTests : IDisposable
         // The body is what Sigyll's CertificateOrder reads: camelCase, nothing sent for what was left out.
         var sent = _sigyll.LastOrder!.Value;
         sent.EnumerateObject().Select(p => p.Name).ShouldBe(
-            ["trustDomain", "profile", "subjectAltNames", "validityDays", "requester", "subject", "keyAlgorithm", "p12Password"], ignoreOrder: true);
+            ["trustDomainId", "profileId", "subjectAltNames", "validityDays", "requester", "subject", "keyAlgorithm", "p12Password"], ignoreOrder: true);
         sent.GetProperty("subject").EnumerateObject().Select(p => p.Name).ShouldBe(["commonName", "country"], ignoreOrder: true);
         sent.GetProperty("subjectAltNames")[0].GetProperty("type").GetString().ShouldBe("uri");
 
@@ -621,7 +665,7 @@ public class SigyllClientTests : IDisposable
         var csr = CertificateKeys.SigningRequestPem(key, "someone", "https://udaped.example/someone");
         var ordered = await client.OrderCertificateAsync(new SigyllCertificateOrder
         {
-            TrustDomain = "udap://test-community", Profile = "UDAP client", Csr = csr, SubjectAltNames = [new("uri", "https://udaped.example/someone")]
+            TrustDomainId = FakeSigyll.TrustDomainId("udap://test-community"), ProfileId = FakeSigyll.ProfileId("UDAP client"), Csr = csr, SubjectAltNames = [new("uri", "https://udaped.example/someone")]
         });
         ordered.Replaces.ShouldBeNull();
         ordered.Recipe.ShouldBeNull();
@@ -641,7 +685,8 @@ public class SigyllClientTests : IDisposable
 
         var run = await client.RunRecipeAsync(new SigyllRecipeRunRequest
         {
-            TrustDomain = "udap://test-community", Recipe = "set", P12Password = "for-the-run", SubjectAltNames = [new("uri", "https://udaped.example/someone")]
+            TrustDomainId = FakeSigyll.TrustDomainId("udap://test-community"), RecipeId = FakeSigyll.RecipeId("set"), P12Password = "for-the-run",
+            SubjectAltNames = [new("uri", "https://udaped.example/someone")]
         });
         var valid = run.Manifest.Certificates.Single(made => made.Label == "valid");
         _sigyll.EditRecipe(recipe, "valid", entry => entry with { ValidityDays = 90 });
@@ -811,8 +856,8 @@ public class SigyllClientTests : IDisposable
 
             var issued = await client.OrderCertificateAsync(new SigyllCertificateOrder
             {
-                TrustDomain = "udap://test-community",
-                Profile = "UDAP client",
+                TrustDomainId = FakeSigyll.TrustDomainId("udap://test-community"),
+                ProfileId = FakeSigyll.ProfileId("UDAP client"),
                 SubjectAltNames = [new("uri", "https://udaped.example/people/1")],
                 KeyAlgorithm = "ECDSA-P384",
                 P12Password = "for-the-test-only"

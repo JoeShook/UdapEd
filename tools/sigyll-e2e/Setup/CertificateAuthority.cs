@@ -76,7 +76,8 @@ internal static class CertificateAuthority
         await Get<CertificateRecipeService>().SetOfferedAsync(trustDomain.Id, [recipe.Id]);
 
         return new LabDescription(
-            lab.PortalUrl, TrustDomain, Profile, Recipe, await PemAsync(root), await PemAsync(issuing), typeof(CertificateAuthority).Assembly.Location);
+            lab.PortalUrl, trustDomain.PublicId, TrustDomain, client.PublicId, Profile, recipe.PublicId, Recipe,
+            await PemAsync(root), await PemAsync(issuing), typeof(CertificateAuthority).Assembly.Location);
 
         CertificateRecipeEntry Entry(string label, string key, RecipeFault? fault = null) =>
             new() { Label = label, CertificateProfileId = client.Id, KeyAlgorithm = key, Fault = fault?.Name };
