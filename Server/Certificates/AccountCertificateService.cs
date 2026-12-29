@@ -186,8 +186,9 @@ public sealed partial class AccountCertificateService(
         }
 
         var profile = await ProfileAsync(request, token);
+        var validityDays = ValidityDays(profile, request.ValidityDays);
         var id = Guid.NewGuid();
-        var algorithm = KeyFor(profile)!;
+        var algorithm = KeyFor(profile, request.KeyAlgorithm);
 
         using var key = CertificateKeys.Create(algorithm);
 
@@ -196,7 +197,7 @@ public sealed partial class AccountCertificateService(
             TrustDomainId = profile.TrustDomainId,
             ProfileId = profile.ProfileId,
             SubjectAltNames = [.. subjectAltNames.Select(name => new SigyllSubjectAltName(UriName, name))],
-            ValidityDays = ValidityDays(profile),
+            ValidityDays = validityDays,
             Requester = Requester(owner),
             Csr = CertificateKeys.SigningRequestPem(key, label, subjectAltNames)
         };
@@ -436,8 +437,44 @@ public sealed partial class AccountCertificateService(
     /// request, so what counts is every key the profile allows, not only those Sigyll would make itself. A
     /// certificate service that does not say what it allows is asked as before.
     /// </summary>
-    private static string? KeyFor(SigyllProfile profile) =>
-        profile.AllowedKeys is { } allowed ? CertificateKeys.Among(allowed) : CertificateKeys.Choose(profile.KeyAlgorithms);
+    private static string? KeyFor(SigyllProfile profile) => KeysFor(profile).FirstOrDefault();
+
+    /// <summary>Every key UdapEd could make for a certificate from this profile, the one it makes unasked first.</summary>
+    private static IReadOnlyList<string> KeysFor(SigyllProfile profile) =>
+        profile.AllowedKeys is { } allowed ? CertificateKeys.AllAmong(allowed) : [CertificateKeys.Choose(profile.KeyAlgorithms)];
+
+    /// <summary>The key to make: the one the person asked for, when the profile offers it, or the profile's first when they asked for none.</summary>
+    private static string KeyFor(SigyllProfile profile, string? asked)
+    {
+        var offered = KeysFor(profile);
+
+        if (string.IsNullOrEmpty(asked))
+        {
+            return offered[0];
+        }
+
+        return offered.Contains(asked, StringComparer.Ordinal)
+            ? asked
+            : throw new AccountCertificateException($"A certificate of this kind takes a key that is {string.Join(" or ", offered)}.", invalid: true);
+    }
+
+    /// <summary>
+    /// The lifetime to ask the certificate service for: what the person chose, when the kind lasts that long
+    /// here, or the kind's own when they chose none.
+    /// </summary>
+    private int? ValidityDays(SigyllProfile profile, int? asked)
+    {
+        var longest = ValidityDays(profile) ?? profile.MaxValidityDays;
+
+        return asked switch
+        {
+            null => ValidityDays(profile),
+            < 1 => throw new AccountCertificateException("A certificate lasts at least one day.", invalid: true),
+            var days when longest > 0 && days > longest => throw new AccountCertificateException(
+                $"A certificate of this kind lasts at most {longest} days here.", invalid: true),
+            _ => asked
+        };
+    }
 
     private MyCertificateProfile Offered(SigyllProfile profile) => new()
     {
@@ -447,7 +484,8 @@ public sealed partial class AccountCertificateService(
         Profile = profile.Profile,
         Description = profile.Description,
         ValidityDays = ValidityDays(profile) ?? profile.MaxValidityDays,
-        KeyAlgorithm = KeyFor(profile)!
+        KeyAlgorithm = KeyFor(profile)!,
+        KeyAlgorithms = [.. KeysFor(profile)]
     };
 
     /// <summary>The configured lifetime, never longer than the profile's; null leaves it to the profile.</summary>

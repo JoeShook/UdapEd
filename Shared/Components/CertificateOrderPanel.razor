@@ -1,3 +1,4 @@
+@using UdapEd.Shared.Services.x509
 @inject IMyCertificateService MyCertificates
 @inject IMyCertificateSetService MyCertificateSets
 @inject ISnackbar Snackbar
@@ -89,6 +90,27 @@
                         }
                     </MudChipSet>
                 }
+
+                @if (KeyChoices.Count > 1)
+                {
+                    <MudText Typo="Typo.body2" Class="mt-3">Key</MudText>
+                    <MudRadioGroup T="string" @bind-Value="KeyAlgorithm" Disabled="_busy" data-testid="my-certificates-key">
+                        @foreach (var algorithm in KeyChoices)
+                        {
+                            <MudRadio T="string" Value="@algorithm" Color="Color.Primary" Dense="true" data-testid="@($"my-certificates-key-{algorithm}")">@algorithm</MudRadio>
+                        }
+                    </MudRadioGroup>
+                    <MudText Typo="Typo.caption">The key decides how the client signs: an RSA key with RS256, an ECDSA P-256 key with ES256, a P-384 key with ES384.</MudText>
+                }
+
+                <MudText Typo="Typo.body2" Class="mt-3">Valid for</MudText>
+                <MudRadioGroup T="int" @bind-Value="ValidityDays" Disabled="_busy" data-testid="my-certificates-validity">
+                    @foreach (var days in ValidityChoices)
+                    {
+                        <MudRadio T="int" Value="@days" Color="Color.Primary" Dense="true" data-testid="@($"my-certificates-validity-{days}")">@CertificateValidity.Label(days)</MudRadio>
+                    }
+                </MudRadioGroup>
+                <MudText Typo="Typo.caption">A short-lived test certificate stops working on its own if its key leaks. Renew it or ask for a new one when it expires.</MudText>
 
                 @* On a row of its own, after the names, and saying how many it will carry: a certificate's names
                    cannot be changed once it is issued. *@
@@ -184,6 +206,12 @@
     private string _label = string.Empty;
     private string _subjectAltName = string.Empty;
 
+    // The key the person chose; what is asked for is one the chosen kind offers (KeyAlgorithm).
+    private string? _keyAlgorithm;
+
+    // The length the person chose; what is asked for is the nearest the chosen kind offers (ValidityDays).
+    private int _validityDays = CertificateValidity.DefaultDays;
+
     // The names already added, in the order the certificate will carry them. What is in the field comes last.
     private readonly List<string> _subjectAltNames = [];
     private bool _busy;
@@ -234,6 +262,36 @@
     /// <summary>The name in the field can join the list, and there is room for one more after it.</summary>
     private bool CanAddName => _subjectAltName.Length > 0 && NamesAsked.Count < SubjectAltNameRules.MaxNames && NameProblem == null;
 
+    /// <summary>
+    /// The lengths offered for the chosen kind: the short ones for test certificates that it lasts long enough
+    /// for, then its own longest.
+    /// </summary>
+    private IReadOnlyList<int> ValidityChoices => _profile is not { ValidityDays: > 0 and var longest }
+        ? CertificateValidity.AllowedDays
+        : [.. CertificateValidity.AllowedDays.Where(days => days < longest), longest];
+
+    /// <summary>The length asked for: the one chosen, or the longest offered that is not longer.</summary>
+    private int ValidityDays
+    {
+        get => ValidityChoices.Contains(_validityDays) ? _validityDays : ValidityChoices.Where(days => days <= _validityDays).DefaultIfEmpty(ValidityChoices[0]).Max();
+        set => _validityDays = value;
+    }
+
+    /// <summary>The keys the chosen kind can be asked for, the one UdapEd makes unasked first.</summary>
+    private IReadOnlyList<string> KeyChoices => _profile switch
+    {
+        null => [],
+        { KeyAlgorithms.Count: > 0 } profile => profile.KeyAlgorithms,
+        var profile => [profile.KeyAlgorithm]
+    };
+
+    /// <summary>The key asked for: the one chosen when the kind offers it, or the kind's first.</summary>
+    private string? KeyAlgorithm
+    {
+        get => _keyAlgorithm != null && KeyChoices.Contains(_keyAlgorithm) ? _keyAlgorithm : KeyChoices.FirstOrDefault();
+        set => _keyAlgorithm = value;
+    }
+
     /// <summary>What the button says: how many names the certificate it asks for will carry.</summary>
     private string AskText => NamesAsked.Count switch
     {
@@ -260,7 +318,7 @@
 
     private string ProfileHelp => _profile == null
         ? string.Empty
-        : $"{(string.IsNullOrWhiteSpace(_profile.Description) ? string.Empty : _profile.Description.TrimEnd('.') + ". ")}Valid for {_profile.ValidityDays} days, {_profile.KeyAlgorithm} key.";
+        : $"{(string.IsNullOrWhiteSpace(_profile.Description) ? string.Empty : _profile.Description.TrimEnd('.') + ". ")}Valid for up to {_profile.ValidityDays} days.";
 
     /// <summary>Tab in the empty field takes the name shown as its hint.</summary>
     private void FillSuggestedName(KeyboardEventArgs key)
@@ -281,7 +339,7 @@
             _issued = await MyCertificates.OrderAsync(new MyCertificateRequest
             {
                 TrustDomainId = _profile!.TrustDomainId, ProfileId = _profile.ProfileId, Label = _label.Trim(),
-                SubjectAltNames = NamesAsked, ShowMechanics = true
+                SubjectAltNames = NamesAsked, ValidityDays = ValidityDays, KeyAlgorithm = KeyAlgorithm, ShowMechanics = true
             });
             _label = string.Empty;
             _subjectAltName = string.Empty;

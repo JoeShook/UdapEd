@@ -34,11 +34,14 @@ public static class CertificateKeys
     public static string Choose(IEnumerable<string>? profileAlgorithms) => Among(profileAlgorithms ?? []) ?? Preferred[0];
 
     /// <summary>The first of <see cref="Preferred"/> among the keys a profile allows; null when it allows none of them.</summary>
-    public static string? Among(IEnumerable<string> allowed)
+    public static string? Among(IEnumerable<string> allowed) => AllAmong(allowed).FirstOrDefault();
+
+    /// <summary>Every one of <see cref="Preferred"/> among the keys a profile allows, the one UdapEd would rather make first.</summary>
+    public static IReadOnlyList<string> AllAmong(IEnumerable<string> allowed)
     {
         var named = allowed.Select(Canonical).ToHashSet(StringComparer.Ordinal);
 
-        return Preferred.FirstOrDefault(algorithm => named.Contains(Canonical(algorithm)));
+        return [.. Preferred.Where(algorithm => named.Contains(Canonical(algorithm)))];
     }
 
     /// <summary>A new key pair of the kind <see cref="Choose"/> named. The caller disposes it.</summary>
