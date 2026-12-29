@@ -473,6 +473,7 @@ internal class RegisterService : IRegisterService
                 .ToList();
 
             result.PublicKeyAlgorithm = certificate.GetPublicKeyAlgorithm();
+            result.SigningAlgorithm = certificate.GetDefaultSigningAlgorithm();
             result.Issuer = certificate.IssuerName.EnumerateRelativeDistinguishedNames().FirstOrDefault()?.GetSingleElementValue() ?? string.Empty;
 
         }
@@ -532,6 +533,7 @@ internal class RegisterService : IRegisterService
                     .ToList();
 
                 result.PublicKeyAlgorithm = certificate.GetPublicKeyAlgorithm();
+                result.SigningAlgorithm = certificate.GetDefaultSigningAlgorithm();
                 result.Issuer = certificate.IssuerName.EnumerateRelativeDistinguishedNames().FirstOrDefault()?.GetSingleElementValue() ?? string.Empty;
 
             }
@@ -598,6 +600,7 @@ internal class RegisterService : IRegisterService
                 .ToList();
 
             result.PublicKeyAlgorithm = certificate.GetPublicKeyAlgorithm();
+            result.SigningAlgorithm = certificate.GetDefaultSigningAlgorithm();
             result.Issuer = certificate.IssuerName.EnumerateRelativeDistinguishedNames().FirstOrDefault()?.GetSingleElementValue() ?? string.Empty;
         }
         catch (Exception ex)

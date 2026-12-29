@@ -136,14 +136,8 @@ public partial class UdapRegistration : IAsyncDisposable
     {
         get
         {
-            if (_signingAlgorithm == null && AppState.UdapClientCertificateInfo?.PublicKeyAlgorithm == "RS")
-            {
-                 _signingAlgorithm = UdapConstants.SupportedAlgorithm.RS256;
-            }
-            if (_signingAlgorithm == null && AppState.UdapClientCertificateInfo?.PublicKeyAlgorithm == "ES")
-            {
-                _signingAlgorithm = UdapConstants.SupportedAlgorithm.ES256;
-            }
+            // Starts as the algorithm that fits the chosen certificate's key; the person may pick another.
+            _signingAlgorithm ??= AppState.UdapClientCertificateInfo?.SigningAlgorithm;
 
             return _signingAlgorithm ?? "Unknown";
         }

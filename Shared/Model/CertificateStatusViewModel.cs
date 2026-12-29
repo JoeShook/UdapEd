@@ -19,6 +19,12 @@ public class CertificateStatusViewModel
     public string Thumbprint { get; set; } = string.Empty;
     public string? PublicKeyAlgorithm { get; set; }
 
+    /// <summary>
+    /// The signing algorithm that fits the certificate's key (RS256, ES256, ES384): what a page selects when
+    /// the certificate is chosen. Null when it is not known.
+    /// </summary>
+    public string? SigningAlgorithm { get; set; }
+
     public string Issuer { get; set; } = string.Empty;
 
     public bool UserSuppliedCertificate { get; set; } = false;

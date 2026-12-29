@@ -501,7 +501,7 @@ else if (_offer != null && Whole)
 
         // The same three things the certificate loader records, saved and rendered once.
         await AppState.SetPropertyAsync(this, nameof(AppState.UdapClientCertificateInfo), status, false, false);
-        await AppState.SetPropertyAsync(this, nameof(AppState.CertificateLoaded), status.CertLoaded == CertLoadedEnum.Positive, false, false);
+        await AppState.SetPropertyAsync(this, nameof(AppState.CertificateLoaded), status.CertLoaded is CertLoadedEnum.Positive or CertLoadedEnum.Expired, false, false);
         await AppState.SetPropertyAsync(this, nameof(AppState.ClientMode), ClientSecureMode.UDAP);
     }
 
