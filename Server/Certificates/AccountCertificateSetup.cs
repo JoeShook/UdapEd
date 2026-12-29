@@ -57,10 +57,20 @@ public class AccountCertificateOptions
     /// <summary>Where the certificate service's API is described. Only shown together with <see cref="PortalAddress"/>.</summary>
     public string? PortalDocsAddress { get; set; }
 
+    /// <summary>
+    /// The certificate service's trust domains the card of each community orders from, by the card's key:
+    /// <c>"ssraa": ["Fhirlabs UDAP SSRAA"]</c>. A card left out orders nothing from the certificate service.
+    /// </summary>
+    public Dictionary<string, List<string>> CardTrustDomains { get; set; } = [];
+
     /// <summary>How the certificates page is laid out here.</summary>
     public CertificateCards Cards => new()
     {
         ReadyMade = ReadyMade.Configured,
+        TrustDomains = CardTrustDomains
+            .Select(card => (card.Key, Names: card.Value.Where(name => !string.IsNullOrWhiteSpace(name)).Select(name => name.Trim()).ToList()))
+            .Where(card => card.Names.Count > 0)
+            .ToDictionary(card => card.Key, card => card.Names, StringComparer.OrdinalIgnoreCase),
         PortalAddress = Address(PortalAddress),
         PortalDocsAddress = Address(PortalAddress) == null ? null : Address(PortalDocsAddress)
     };

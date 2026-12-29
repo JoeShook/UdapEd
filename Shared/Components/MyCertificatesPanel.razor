@@ -4,14 +4,14 @@
 @inject IClipboardService Clipboard
 @inject IFileSaveService FileSaveService
 
-@* The signed-in person's own client certificates: ask for one or for a whole set, use one in this browser
-   session, revoke one.
+@* The signed-in person's own client certificates: use one in this browser session, download, renew, revoke
+   or delete one. Nothing is asked for here: that is done on the card of each community.
    The server orders them from the certificate service and keeps their private keys; a key comes here only
    inside a password-protected file the person asked to download.
    Where the server keeps no certificates for people (a server without a database) this says so.
-   With OnlySet it is one set and what can be done with it, for a page that has its own words and its own way
-   of asking: nothing else of the person's is listed and nothing can be asked for. *@
-@if (_offer is { Available: true } offer)
+   With OnlySet it is one set and what can be done with it, for a page that has its own words: nothing else of
+   the person's is listed. *@
+@if (_offer is { Available: true })
 {
     @if (Whole)
     {
@@ -33,7 +33,10 @@
 
             @if (Whole && _askedOpen && !AskedAny)
             {
-                <MudText Typo="Typo.body2" Class="mb-3" data-testid="my-certificates-empty">You have not asked for any certificates yet.</MudText>
+                <MudText Typo="Typo.body2" Class="mb-3" data-testid="my-certificates-empty">
+                    You have not asked for any certificates yet. Ask for one on the card of its community, for example
+                    <MudLink Href="tools/certificates/ssraa" Typo="Typo.body2" data-testid="my-certificates-ask-ssraa">FhirLabs community</MudLink>.
+                </MudText>
             }
             else if (!Whole || _askedOpen)
             {
@@ -113,116 +116,11 @@
                             {
                                 @CertificateBlock(certificate)
                             }
-
-                            @if (_setMade is { } made && made.Id == set.Id)
-                            {
-                                <CertificateMechanicsView Mechanics="made.Mechanics" ForSet="true" Kept="true" Title="How this set was made" />
-                            }
                         </MudPaper>
                     }
                 </div>
             }
 
-            @if (Whole && _askedOpen)
-            {
-            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Class="mb-2"
-                       StartIcon="@(AskOpen ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.Add)"
-                       aria-expanded="@(AskOpen ? "true" : "false")" OnClick="@(() => _askOpen = !AskOpen)"
-                       data-testid="my-certificates-ask-toggle">Ask for a certificate</MudButton>
-            }
-
-            @if (Whole && _askedOpen && AskOpen)
-            {
-            <MudDivider Class="mb-3" />
-            <MudText Typo="Typo.subtitle2" Class="mb-1">Ask for a certificate</MudText>
-
-            @if (!offer.Connected)
-            {
-                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" data-testid="my-certificates-not-connected">
-                    Certificates cannot be asked for right now. @offer.Problem
-                </MudAlert>
-            }
-            else if (offer.Profiles.Count == 0)
-            {
-                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" data-testid="my-certificates-no-profiles">
-                    The certificate service has not granted this UdapEd a kind of client certificate to ask for yet.
-                </MudAlert>
-            }
-            else
-            {
-                <MudText Typo="Typo.body2" Class="mb-2">
-                    Choose the kind of certificate, give it a name you will recognise, and say which URI it names: its subject alternative name, written into the certificate exactly as you type it. UdapEd makes the key; you may hold @offer.MaxPerAccount at a time.
-                    @if (offer.RequiredPrefixes.Count > 0)
-                    {
-                        <span data-testid="my-certificates-required-prefixes">Sigyll issues this UdapEd only names that start with @string.Join(" or ", offer.RequiredPrefixes).</span>
-                    }
-                </MudText>
-                <div class="d-flex align-start flex-wrap gap-4">
-                    <div style="width: 420px; max-width: 100%;">
-                        <MudSelect T="MyCertificateProfile" @bind-Value="_profile" Label="Kind of certificate" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                   ToStringFunc="@(profile => profile == null ? string.Empty : $"{profile.Profile} in {profile.TrustDomain}")"
-                                   HelperText="@ProfileHelp" Disabled="_busy" data-testid="my-certificates-profile">
-                            @for (var index = 0; index < offer.Profiles.Count; index++)
-                            {
-                                var profile = offer.Profiles[index];
-                                <MudSelectItem T="MyCertificateProfile" Value="profile" data-testid="@($"my-certificates-profile-{index}")">
-                                    @profile.Profile in <code>@profile.TrustDomain</code>
-                                </MudSelectItem>
-                            }
-                        </MudSelect>
-                    </div>
-                    <div style="flex: 1 1 260px; max-width: 480px; min-width: 0;">
-                        <MudTextField T="string" @bind-Value="_label" Label="Name" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
-                                      MaxLength="@MyCertificateRequest.MaxLabelLength" HelperText="For example: My laptop" Disabled="_busy"
-                                      data-testid="my-certificates-label" />
-                    </div>
-                    <div style="flex: 1 1 420px; max-width: 640px; min-width: 0;">
-                        <MudTextField T="string" @bind-Value="_subjectAltName" Label="Subject alternative name" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
-                                      MaxLength="@SubjectAltNameRules.MaxLength" Placeholder="@SuggestedName" OnKeyDown="FillSuggestedName"
-                                      Error="@(NameProblem != null)" ErrorText="@NameProblem" HelperText="@NameHelp" Disabled="_busy"
-                                      data-testid="my-certificates-san" />
-                    </div>
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-1" OnClick="Order"
-                               Disabled="@(_busy || _profile == null || string.IsNullOrWhiteSpace(_label) || SubjectAltNameRules.Problem(_subjectAltName) != null)" data-testid="my-certificates-order">
-                        Ask for a certificate
-                    </MudButton>
-                </div>
-
-                @if (_refused != null)
-                {
-                    <CertificateMechanicsView Mechanics="_refused" Title="How far the refused order got" />
-                }
-            }
-
-            @* A whole set. Where the certificate service cannot be asked at all, the alert above has said so. *@
-            @if (_setOffer is { Available: true, Connected: true } setOffer)
-            {
-                <MudDivider Class="my-3" />
-                <MudText Typo="Typo.subtitle2" Class="mb-1">Ask for a set of certificates</MudText>
-
-                @if (setOffer.Kinds.Count == 0)
-                {
-                    <MudText Typo="Typo.body2" data-testid="certificate-sets-none">The certificate service has not granted this UdapEd a set to ask for yet.</MudText>
-                }
-                else
-                {
-                    <MudText Typo="Typo.body2" Class="mb-2">
-                        Certificates of your own to use in place of the test certificates packaged with UdapEd. You choose the names; the certificate service makes the keys and the certificates, and UdapEd keeps each key like that of a certificate you ask for on its own. You may hold @setOffer.MaxSetsPerAccount sets at a time.
-                    </MudText>
-                    <CertificateSetRequestForm @ref="_setForm" Offer="setOffer" Busy="_busy" OnAsk="AskForSet" />
-
-                    @if (_setProblem != null)
-                    {
-                        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mt-3" data-testid="certificate-set-refused">@_setProblem</MudAlert>
-                    }
-
-                    @if (_setRefused != null)
-                    {
-                        <CertificateMechanicsView Mechanics="_setRefused" ForSet="true" Title="How far the refused request got" />
-                    }
-                }
-            }
-            }
         </MudCardContent>
     </MudCard>
 
@@ -409,11 +307,6 @@ else if (_offer != null && Whole)
                     }
                 </div>
             }
-
-            @if (_issued is { } issued && issued.Id == certificate.Id)
-            {
-                <CertificateMechanicsView Mechanics="issued.Mechanics" />
-            }
         </MudPaper>;
 
     [CascadingParameter] private CascadingAppState AppState { get; set; } = null!;
@@ -426,12 +319,8 @@ else if (_offer != null && Whole)
 
     private bool Whole => OnlySet == null;
 
-    // The section of what the person asked for is open until they fold it. The forms that ask for more are
-    // behind a button, and open by themselves for someone who has nothing yet.
+    // The section of what the person asked for is open until they fold it.
     private bool _askedOpen = true;
-    private bool? _askOpen;
-
-    private bool AskOpen => _askOpen ?? !AskedAny;
 
     private IEnumerable<MyCertificate> Asked => _certificates.Where(certificate => certificate.SetId == null).Concat(Listed.SelectMany(set => set.Certificates));
 
@@ -449,40 +338,10 @@ else if (_offer != null && Whole)
     private MyCertificateOffer? _offer;
     private List<MyCertificate> _certificates = [];
 
-    // Whole sets: what can be asked for, the person's sets, and how the last request made in this visit went.
-    private CertificateSetOffer? _setOffer;
     private List<MyCertificateSet> _sets = [];
-    private CertificateSetRequestForm? _setForm;
-    private (Guid Id, CertificateMechanics Mechanics)? _setMade;
-    private CertificateMechanics? _setRefused;
-    private string? _setProblem;
     private Guid? _downloadingSet;
     private MudMessageBox? _confirmDeleteSet;
     private MyCertificateSet? _deletingSet;
-    private MyCertificateProfile? _profile;
-    private string _label = string.Empty;
-    private string _subjectAltName = string.Empty;
-
-    /// <summary>The name shown as the hint: the suggested prefix and the certificate's name, as <see cref="SubjectAltNameRules.Suggest"/> makes it.</summary>
-    private string? SuggestedName => SubjectAltNameRules.Suggest(_offer?.NamePrefix, _label);
-
-    /// <summary>What is wrong with the name typed so far; nothing while the field is still empty.</summary>
-    private string? NameProblem => _subjectAltName.Length == 0 ? null : SubjectAltNameRules.Problem(_subjectAltName);
-
-    private string NameHelp => _subjectAltName.Length > 0
-        ? "Any URI. A UDAP client is registered under exactly this name."
-        : SuggestedName != null
-            ? "Press Tab to use the name shown, or type any URI."
-            : "Any URI. Give the certificate a name first to get a suggestion.";
-
-    /// <summary>Tab in the empty field takes the name shown as its hint.</summary>
-    private void FillSuggestedName(KeyboardEventArgs key)
-    {
-        if (key is { Key: "Tab", ShiftKey: false } && _subjectAltName.Length == 0 && SuggestedName is { } suggested)
-        {
-            _subjectAltName = suggested;
-        }
-    }
     private bool _busy;
 
     // The question asked before revoking, and the certificate it is about.
@@ -497,10 +356,6 @@ else if (_offer != null && Whole)
     private MudMessageBox? _confirmDelete;
     private MyCertificate? _deleting;
 
-    // How the last order made in this visit to the page went. The server does not keep this, so it is gone on a reload.
-    private (Guid Id, CertificateMechanics Mechanics)? _issued;
-    private CertificateMechanics? _refused;
-
     // The certificate whose download form is open, and the password typed into it. The password is cleared as
     // soon as the form closes or the file has been made.
     private Guid? _downloading;
@@ -512,10 +367,6 @@ else if (_offer != null && Whole)
     private readonly HashSet<Guid> _open = [];
     private readonly Dictionary<Guid, CertificateDetails> _details = [];
 
-    private string ProfileHelp => _profile == null
-        ? string.Empty
-        : $"{(string.IsNullOrWhiteSpace(_profile.Description) ? string.Empty : _profile.Description.TrimEnd('.') + ". ")}Valid for {_profile.ValidityDays} days, {_profile.KeyAlgorithm} key.";
-
     protected override async Task OnInitializedAsync()
     {
         _offer = await MyCertificates.GetOfferAsync();
@@ -523,8 +374,6 @@ else if (_offer != null && Whole)
         if (_offer.Available)
         {
             _certificates = await MyCertificates.ListAsync();
-            _profile = _offer.Profiles.FirstOrDefault();
-            _setOffer = await MyCertificateSets.GetOfferAsync();
             _sets = await MyCertificateSets.ListAsync();
         }
     }
@@ -541,36 +390,6 @@ else if (_offer != null && Whole)
             _ => "Use or download it to show a server refusing it."
         };
     }
-
-    private Task AskForSet(CertificateSetRequest request) => Do(async () =>
-    {
-        _setMade = null;
-        _setRefused = null;
-        _setProblem = null;
-        request.ShowMechanics = true;
-
-        try
-        {
-            var made = await MyCertificateSets.AskAsync(request);
-            _setForm?.Clear();
-
-            if (made.Mechanics != null)
-            {
-                _setMade = (made.Id, made.Mechanics);
-            }
-
-            return made.Complete
-                ? $"The set \"{made.Name}\" was made: {made.Certificates.Count} certificates."
-                : $"The set \"{made.Name}\" was made, but not all of it. See what the set says.";
-        }
-        catch (MyCertificateRefusedException refused)
-        {
-            // It stays on the page: what went wrong with a set can be more than a passing message holds.
-            _setProblem = refused.Message;
-            _setRefused = refused.Mechanics;
-            throw;
-        }
-    });
 
     /// <summary>Opens the download form of a set, or closes it. Only one download form is open at a time.</summary>
     private void ToggleSetDownload(MyCertificateSet set)
@@ -636,35 +455,6 @@ else if (_offer != null && Whole)
         MyCertificate.Expired => Color.Warning,
         _ => Color.Error
     };
-
-    private Task Order() => Do(async () =>
-    {
-        _issued = null;
-        _refused = null;
-
-        try
-        {
-            var issued = await MyCertificates.OrderAsync(new MyCertificateRequest
-            {
-                TrustDomain = _profile!.TrustDomain, Profile = _profile.Profile, Label = _label.Trim(),
-                SubjectAltName = _subjectAltName, ShowMechanics = true
-            });
-            _label = string.Empty;
-            _subjectAltName = string.Empty;
-
-            if (issued.Mechanics != null)
-            {
-                _issued = (issued.Id, issued.Mechanics);
-            }
-
-            return $"The certificate \"{issued.Label}\" was issued.";
-        }
-        catch (MyCertificateRefusedException refused)
-        {
-            _refused = refused.Mechanics;
-            throw;
-        }
-    });
 
     /// <summary>Opens or closes a certificate's details. They are read from the server the first time they are opened.</summary>
     private async Task ToggleDetails(MyCertificate certificate)

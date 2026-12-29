@@ -51,6 +51,16 @@ public class CertificateCards
 
     /// <summary>Where the certificate service's API is described; null when there is nothing to link to.</summary>
     public string? PortalDocsAddress { get; set; }
+
+    /// <summary>
+    /// The certificate service's trust domains each card orders from, by the card's key (<c>ssraa</c>,
+    /// <c>tefca</c>). A card that is not named here orders nothing from the certificate service.
+    /// </summary>
+    public Dictionary<string, List<string>> TrustDomains { get; set; } = [];
+
+    /// <summary>The trust domains the card with this key orders from; none where it orders nothing.</summary>
+    public IReadOnlyCollection<string> TrustDomainsOf(string card) =>
+        TrustDomains.FirstOrDefault(named => string.Equals(named.Key, card, StringComparison.OrdinalIgnoreCase)).Value ?? [];
 }
 
 /// <summary>One kind of certificate the certificate service lets this UdapEd ask for.</summary>

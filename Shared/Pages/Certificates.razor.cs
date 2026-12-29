@@ -117,6 +117,9 @@ public partial class Certificates
     private CertificateKind? Selected => Cards.FirstOrDefault(k => string.Equals(k.Key, Kind, StringComparison.OrdinalIgnoreCase))
         ?? (_layout.ReadyMade && string.Equals(Kind, ReadyMadeKey, StringComparison.OrdinalIgnoreCase) ? Cards.FirstOrDefault(k => k == Mine) : null);
 
+    /// <summary>The certificate service's trust domains the open card orders from; none where it orders nothing there.</summary>
+    private IReadOnlyCollection<string>? OrdersFrom => Selected == null ? null : _layout.TrustDomainsOf(Selected.Key);
+
     private string subjectAltName = "";
     private List<string> SubjectAltNames { get; set; } = new List<string>();
 

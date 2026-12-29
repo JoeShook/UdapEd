@@ -40,15 +40,8 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
         try
         {
             await AccountSignIn.SignInToUdapEdUnderTestAsync(page);
-            await ui.OpenAsync("/tools/certificates/mine", "my-certificates");
-
-            // The form is behind a button for someone who already holds certificates.
-            var ask = ui.ByTestId("my-certificates-ask-toggle");
-
-            if (await ask.CountAsync() > 0 && await ask.GetAttributeAsync("aria-expanded") == "false")
-            {
-                await ask.ClickAsync();
-            }
+            // A certificate is asked for on the card of its community, and kept under My certificates.
+            await ui.OpenAsync("/tools/certificates/ssraa", "certificate-order");
 
             // Ask: one kind, one name, one click. A refusal fails the test; nothing here asks a second time.
             if (E2ESettings.CertificateKind is { } kind)
@@ -65,11 +58,30 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
             await name.FocusAsync();
             await name.PressAsync("Tab");
             await Assertions.Expect(name).Not.ToHaveValueAsync(string.Empty);
-            output.WriteLine($"Subject alternative name asked for: {await name.InputValueAsync()}");
+            var askedName = await name.InputValueAsync();
+            output.WriteLine($"Subject alternative name asked for: {askedName}");
             ordered = true;
             await ui.ByTestId("my-certificates-order").ClickAsync();
+            await ui.ByTestId("certificate-order-issued").WaitForAsync(new LocatorWaitForOptions { Timeout = 90_000 });
 
-            // The new certificate is in the list, issued.
+            // How it was issued: every step is there, and nothing in it could be used again.
+            var mechanics = ui.ByTestId("certificate-order").Locator("[data-testid='certificate-mechanics']");
+            await ui.ExpandAsync(mechanics);
+            foreach (var step in new[] { "certificate-mechanics-key", "certificate-mechanics-request", "sigyll-mechanics-step", "certificate-mechanics-certificate" })
+            {
+                await Assertions.Expect(mechanics.Locator($"[data-testid='{step}']").First).ToBeVisibleAsync();
+            }
+
+            // All of it, the parts folded away included.
+            var shown = await mechanics.TextContentAsync() ?? string.Empty;
+            Assert.Contains(askedName, shown);
+            Assert.DoesNotContain("PRIVATE KEY", shown);
+            Assert.DoesNotMatch(WholeJwt(), shown);
+            Assert.DoesNotMatch(TokenInAHeader(), shown);
+            output.WriteLine("The steps of the order are shown, without a private key, a token or a whole JWT.");
+
+            // The new certificate is in the person's list, issued.
+            await ui.NavigateAsync("tools/certificates/mine", "my-certificates");
             var row = page.Locator($"[data-testid^='my-certificate-'][data-certificate-label='{label}']");
             await row.WaitForAsync(new LocatorWaitForOptions { Timeout = 90_000 });
             var id = (await row.GetAttributeAsync("data-testid"))!["my-certificate-".Length..];
@@ -88,21 +100,7 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
             await Assertions.Expect(ui.ByTestId($"my-certificate-state-{id}")).ToHaveTextAsync("Issued");
             output.WriteLine($"Issued \"{label}\": {subjectAltName}, {keyAlgorithm} key, thumbprint {thumbprint}");
 
-            // How it was issued: every step is there, and nothing in it could be used again.
-            var mechanics = row.Locator("[data-testid='certificate-mechanics']");
-            await ui.ExpandAsync(mechanics);
-            foreach (var step in new[] { "certificate-mechanics-key", "certificate-mechanics-request", "sigyll-mechanics-step", "certificate-mechanics-certificate" })
-            {
-                await Assertions.Expect(mechanics.Locator($"[data-testid='{step}']").First).ToBeVisibleAsync();
-            }
-
-            // All of it, the parts folded away included.
-            var shown = await mechanics.TextContentAsync() ?? string.Empty;
-            Assert.Contains(subjectAltName, shown);
-            Assert.DoesNotContain("PRIVATE KEY", shown);
-            Assert.DoesNotMatch(WholeJwt(), shown);
-            Assert.DoesNotMatch(TokenInAHeader(), shown);
-            output.WriteLine("The steps of the order are shown, without a private key, a token or a whole JWT.");
+            Assert.Equal(askedName, subjectAltName);
 
             // Details: the certificate read apart, with the name it was issued for.
             var details = ui.ByTestId($"my-certificate-details-shown-{id}").Locator("[data-testid='certificate-details']");
