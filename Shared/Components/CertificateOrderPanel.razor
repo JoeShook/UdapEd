@@ -77,10 +77,6 @@
                                Disabled="@(_busy || !CanAddName)" data-testid="my-certificates-san-add">
                         Add another name
                     </MudButton>
-                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-1" OnClick="Order"
-                               Disabled="@(_busy || _profile == null || string.IsNullOrWhiteSpace(_label) || SubjectAltNameRules.Problem(NamesAsked) != null)" data-testid="my-certificates-order">
-                        Ask for a certificate
-                    </MudButton>
                 </div>
 
                 @if (_subjectAltNames.Count > 0)
@@ -93,6 +89,18 @@
                         }
                     </MudChipSet>
                 }
+
+                @* On a row of its own, after the names, and saying how many it will carry: a certificate's names
+                   cannot be changed once it is issued. *@
+                <div class="d-flex align-center flex-wrap gap-3 mt-3">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Order"
+                               Disabled="@(_busy || _profile == null || string.IsNullOrWhiteSpace(_label) || SubjectAltNameRules.Problem(NamesAsked) != null)" data-testid="my-certificates-order">
+                        @AskText
+                    </MudButton>
+                    <MudText Typo="Typo.caption" data-testid="my-certificates-order-note">
+                        The names cannot be changed afterwards. To name more URIs, use "Add another name" first.
+                    </MudText>
+                </div>
 
                 @if (_issued is { } issued)
                 {
@@ -225,6 +233,14 @@
 
     /// <summary>The name in the field can join the list, and there is room for one more after it.</summary>
     private bool CanAddName => _subjectAltName.Length > 0 && NamesAsked.Count < SubjectAltNameRules.MaxNames && NameProblem == null;
+
+    /// <summary>What the button says: how many names the certificate it asks for will carry.</summary>
+    private string AskText => NamesAsked.Count switch
+    {
+        0 => "Ask for a certificate",
+        1 => "Ask for a certificate with 1 name",
+        var count => $"Ask for a certificate with {count} names"
+    };
 
     private void AddName()
     {
