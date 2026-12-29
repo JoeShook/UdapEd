@@ -182,7 +182,7 @@
                                            <MudButton IconColor="Color.Info"
                                                       StartIcon=@Icons.Material.Filled.Launch
                                                       Size="Size.Small"
-                                                      OnClick="@(() => ResolveCrl(keyValuePair.Value))">
+                                                      OnClick="@(() => ResolveCrl(keyValuePair.Value, CertificateDisplayBuilder.SerialHexOf(_certificateView.TableDisplay.First())))">
                                                <MudText Color="Color.Info">Resolve</MudText>
                                            </MudButton>
                                            <MudButton IconColor="Color.Warning"

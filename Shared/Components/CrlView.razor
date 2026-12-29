@@ -6,6 +6,23 @@
 }
 else
 {
+    @* The question the list was fetched to answer comes first: is this certificate on it. *@
+    var entry = Crl.CheckedEntry;
+
+    @if (entry != null)
+    {
+        <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mb-2" data-testid="crl-checked-revoked">
+            This certificate is revoked. Its serial number <span class="udaped-crl-serial">@entry.SerialNumber</span> is on this list:
+            revoked @Utc(entry.RevokedAt), reason @(entry.Reason ?? "not given").
+        </MudAlert>
+    }
+    else if (Crl.CheckedSerialNumber != null)
+    {
+        <MudAlert Severity="Severity.Success" Variant="Variant.Outlined" Dense="true" Class="mb-2" data-testid="crl-checked-not-revoked">
+            This certificate is not on this list. Its serial number is <span class="udaped-crl-serial">@Crl.CheckedSerialNumber</span>.
+        </MudAlert>
+    }
+
     <dl class="udaped-crl-facts" data-testid="crl-facts">
         <dt>Issuer</dt>
         <dd>@Crl.Issuer</dd>
@@ -38,8 +55,8 @@ else
         <ul class="udaped-crl-revoked" data-testid="crl-revoked">
             @foreach (var revoked in Crl.Revoked)
             {
-                <li>
-                    <span class="udaped-crl-serial" title="Serial number, hexadecimal">@revoked.SerialNumber</span>
+                <li class="@(revoked == entry ? "udaped-crl-checked" : null)">
+                    <span class="udaped-crl-serial" title="Serial number, hexadecimal">@revoked.SerialNumber@(revoked == entry ? " (this certificate)" : null)</span>
                     <span class="udaped-crl-when" title="@Local(revoked.RevokedAt)">Revoked @Utc(revoked.RevokedAt)</span>
                     <span class="udaped-crl-reason">Reason: @(revoked.Reason ?? "not given")</span>
                 </li>
