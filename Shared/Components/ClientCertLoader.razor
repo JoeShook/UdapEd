@@ -64,6 +64,19 @@
     </MudMenu>
 </MudStack>
 
+@* The FhirLabs and mock TEFCA communities have no shared certificate here: one registration per certificate at a
+   server means people who share one undo each other's. Whoever has none of their own is shown where to make it. *@
+@if (_myCertificatesRead && !_myCertificates.Any(certificate => !certificate.Failing))
+{
+    <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="my-2" data-testid="cert-create-own">
+        For the FhirLabs or mock TEFCA community, use a certificate of your own, so your registration is not replaced by someone else's.
+        Create one on the Certificates page:
+        <MudLink Href="tools/certificates/ssraa" Typo="Typo.body2" data-testid="cert-create-own-ssraa">SSRAA: FhirLabs community</MudLink> or
+        <MudLink Href="tools/certificates/tefca" Typo="Typo.body2" data-testid="cert-create-own-tefca">TEFCA: Mock TEFCA community</MudLink>.
+        It is then offered here.
+    </MudAlert>
+}
+
 @if (AppState.ClientMode == ClientSecureMode.UDAP && (
     !string.IsNullOrEmpty(AppState.UdapClientCertificateInfo?.DistinguishedName) ||
      !string.IsNullOrEmpty(AppState.UdapClientCertificateInfo?.Thumbprint)))

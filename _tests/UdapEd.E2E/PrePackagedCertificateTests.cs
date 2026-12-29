@@ -13,15 +13,14 @@ using Xunit.Abstractions;
 namespace UdapEd.E2E;
 
 /// <summary>
-/// Loads a pre-packaged client certificate. Those certificates carry private keys and are not in git, so a deployed
-/// image has them only when the build added them. The deploy workflow's build job adds them before it tests the
-/// image, and the post-deploy smoke run checks the live service again.
+/// The registration page shares no client certificate of the FhirLabs or mock TEFCA community: people who share one
+/// replace each other's registrations. A visitor, who has none of their own, is shown where to make one.
 /// </summary>
 [Trait("Category", "PrePackagedCertificates")]
 public class PrePackagedCertificateTests(BrowserFixture browser, ITestOutputHelper output) : IClassFixture<BrowserFixture>
 {
     [E2EFact]
-    public async Task Load_FhirLabs_Community_Certificate()
+    public async Task No_Shared_Community_Certificate_And_A_Way_To_Make_One()
     {
         var page = await browser.NewPageAsync();
         var ui = new UdapEdPage(page);
@@ -30,15 +29,19 @@ public class PrePackagedCertificateTests(BrowserFixture browser, ITestOutputHelp
         {
             await ui.OpenAsync("udapRegistration", "cert-prepackaged-menu");
             await ui.ByTestId("cert-prepackaged-menu").First.ClickAsync();
-            await ui.ByTestId("cert-prepackaged-FhirLabs Community").First.ClickAsync();
 
-            var thumbprint = ui.ByTestId("cert-thumbprint").First;
-            await Assertions.Expect(thumbprint).Not.ToBeEmptyAsync(new LocatorAssertionsToBeEmptyOptions { Timeout = 30_000 });
-            output.WriteLine($"Loaded the pre-packaged FhirLabs Community certificate, thumbprint {await thumbprint.InnerTextAsync()}");
+            await Assertions.Expect(ui.ByTestId("cert-prepackaged-EMR Direct Default").First).ToBeVisibleAsync();
+            await Assertions.Expect(ui.ByTestId("cert-prepackaged-FhirLabs Community")).ToHaveCountAsync(0);
+            await Assertions.Expect(ui.ByTestId("cert-prepackaged-TEFCA Mock Cert")).ToHaveCountAsync(0);
+            await page.Keyboard.PressAsync("Escape");
+
+            await Assertions.Expect(ui.ByTestId("cert-create-own-ssraa").First).ToHaveAttributeAsync("href", "tools/certificates/ssraa");
+            await Assertions.Expect(ui.ByTestId("cert-create-own-tefca").First).ToHaveAttributeAsync("href", "tools/certificates/tefca");
+            output.WriteLine("No shared FhirLabs or mock TEFCA certificate is offered; the page points to the Certificates page.");
         }
         catch
         {
-            await BrowserFixture.SaveTraceAsync(page, nameof(Load_FhirLabs_Community_Certificate));
+            await BrowserFixture.SaveTraceAsync(page, nameof(No_Shared_Community_Certificate_And_A_Way_To_Make_One));
             throw;
         }
     }

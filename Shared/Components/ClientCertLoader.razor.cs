@@ -29,6 +29,9 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
 
     /// <summary>The signed-in person's own certificates: the good ones first, then the expired and revoked. Empty for a visitor.</summary>
     private List<MyCertificate> _myCertificates = [];
+
+    /// <summary>True once it is known what the person has, a visitor included: until then nothing is said about having none.</summary>
+    private bool _myCertificatesRead;
     private MyCertificate? _myCertificate;
 
     /// <summary>True while the session's certificate is one of the person's own.</summary>
@@ -64,6 +67,7 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
         }
 
         await LoadMyCertificates();
+        _myCertificatesRead = true;
 
         await JSRuntime.InvokeVoidAsync("pageEventHandlers.registerHandlers");
         RunTimer();
