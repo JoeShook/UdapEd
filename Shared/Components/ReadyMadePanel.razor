@@ -12,10 +12,10 @@ else if (_mine != null)
 {
     <MudCard Class="mb-6 udaped-cert-section" data-testid="ready-made-mine">
         <MudCardContent>
-            <div class="d-flex align-center mb-1">
-                <MudIcon Icon="@Icons.Material.Outlined.Inventory2" Color="Color.Primary" Class="mr-2" />
-                <MudText Typo="Typo.h6">Ready-made test certificates</MudText>
-            </div>
+            <CertificateSectionHeader Icon="@Icons.Material.Outlined.Inventory2" Title="Ready-made test certificates"
+                                      Summary="@CertificateSummary.Of(_mine.Set?.Certificates ?? [])" @bind-Open="_open" TestId="ready-made-head" />
+            @if (_open)
+            {
             <MudText Typo="Typo.body2" Class="mb-3">
                 Made for you, for success and failure cases: certificates that work, and others a server should refuse.
                 Their names are yours alone, so nobody else can change what you register with them.
@@ -49,6 +49,7 @@ else if (_mine != null)
             {
                 <MyCertificatesPanel @key="set.Id" OnlySet="set.Id" Changed="Read" />
             }
+            }
         </MudCardContent>
     </MudCard>
 }
@@ -58,6 +59,7 @@ else if (_mine != null)
     [Parameter] public RenderFragment? Fixed { get; set; }
 
     private ReadyMadeCertificates? _mine;
+    private bool _open = true;
     private bool _making;
     private string? _problem;
 

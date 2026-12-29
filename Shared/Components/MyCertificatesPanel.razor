@@ -27,20 +27,15 @@
         <MudCardContent Class="@(Whole ? null : "pa-0")">
             @if (Whole)
             {
-            <div class="d-flex align-center mb-1">
-                <MudIcon Icon="@Icons.Material.Outlined.Badge" Color="Color.Primary" Class="mr-2" />
-                <MudText Typo="Typo.h6">Certificates you asked for</MudText>
-            </div>
-            <MudText Typo="Typo.body2" Class="mb-3">
-                One at a time under a name you chose, or as a set: several certificates made together, one that works and others made to fail in a known way.
-            </MudText>
+                <CertificateSectionHeader Icon="@Icons.Material.Outlined.Badge" Title="Certificates you asked for" Summary="@AskedSummary"
+                                          @bind-Open="_askedOpen" TestId="my-certificates-asked" />
             }
 
-            @if (Whole && !Listed.Any() && !_certificates.Any(certificate => certificate.SetId == null))
+            @if (Whole && _askedOpen && !AskedAny)
             {
                 <MudText Typo="Typo.body2" Class="mb-3" data-testid="my-certificates-empty">You have not asked for any certificates yet.</MudText>
             }
-            else
+            else if (!Whole || _askedOpen)
             {
                 @* One block for each certificate, not a table: the name, serial number and thumbprint are long,
                    and a block wraps them at any width where a table's columns would squeeze or clip them. *@
@@ -52,21 +47,25 @@
 
                     @foreach (var set in Listed)
                     {
-                        <MudPaper Outlined="true" Class="pa-3 mb-3" data-testid="@($"certificate-set-{set.Id:N}")" data-set-name="@set.Name">
-                            <div class="d-flex flex-wrap align-start gap-3 mb-2">
+                        <MudPaper Outlined="@Whole" Elevation="0" Class="@(Whole ? "pa-3 mb-3" : "mb-1")" data-testid="@($"certificate-set-{set.Id:N}")" data-set-name="@set.Name">
+                            <div class="d-flex flex-wrap align-center gap-3 mb-2">
                                 <div style="flex: 1 1 320px; min-width: 0;">
-                                    <div class="d-flex align-center flex-wrap gap-2 mb-1">
-                                        <MudIcon Icon="@Icons.Material.Outlined.Inventory2" Size="Size.Small" />
-                                        <MudText Typo="Typo.subtitle1" Style="overflow-wrap: anywhere;"><b>@set.Name</b></MudText>
-                                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ma-0">Set of @set.Certificates.Count</MudChip>
+                                    @* On its own the set is inside a section that already carries its name. *@
+                                    @if (Whole)
+                                    {
+                                        <div class="d-flex align-center flex-wrap gap-2 mb-1">
+                                            <MudIcon Icon="@Icons.Material.Outlined.Inventory2" Size="Size.Small" />
+                                            <MudText Typo="Typo.subtitle1" Style="overflow-wrap: anywhere;"><b>@set.Name</b></MudText>
+                                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ma-0">Set of @set.Certificates.Count</MudChip>
+                                        </div>
+                                    }
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary" Style="overflow-wrap: anywhere;">
+                                        @set.Recipe in @set.TrustDomain, made @set.CreatedAt.ToLocalTime().ToString("d").
                                         @if (!set.Complete)
                                         {
-                                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Class="ma-0"
+                                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Class="my-0 ml-2"
                                                      data-testid="@($"certificate-set-incomplete-{set.Id:N}")">Not complete</MudChip>
                                         }
-                                    </div>
-                                    <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">
-                                        @set.Recipe in @set.TrustDomain, made @set.CreatedAt.ToLocalTime().ToString("d").
                                     </MudText>
                                 </div>
                                 <div class="d-flex flex-wrap align-center gap-2">
@@ -124,7 +123,15 @@
                 </div>
             }
 
-            @if (Whole)
+            @if (Whole && _askedOpen)
+            {
+            <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Primary" Class="mb-2"
+                       StartIcon="@(AskOpen ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.Add)"
+                       aria-expanded="@(AskOpen ? "true" : "false")" OnClick="@(() => _askOpen = !AskOpen)"
+                       data-testid="my-certificates-ask-toggle">Ask for a certificate</MudButton>
+            }
+
+            @if (Whole && _askedOpen && AskOpen)
             {
             <MudDivider Class="mb-3" />
             <MudText Typo="Typo.subtitle2" Class="mb-1">Ask for a certificate</MudText>
@@ -265,76 +272,71 @@ else if (_offer != null && Whole)
 }
 
 @code {
-    // One certificate as it is listed, on its own or inside its set.
+    // One certificate as it is listed, on its own or inside its set: one line that says which it is, whether it
+    // is good and until when. What is done often is a button; the rest is in the menu, and what the
+    // certificate holds (its name, serial number, thumbprint) opens with Details.
     private RenderFragment<MyCertificate> CertificateBlock => certificate =>
-        @<MudPaper Outlined="true" Class="pa-3 mb-2" data-testid="@($"my-certificate-{certificate.Id:N}")"
+        @<MudPaper Outlined="true" Class="px-3 py-2 mb-2" data-testid="@($"my-certificate-{certificate.Id:N}")"
                   data-certificate-label="@certificate.Label" data-key-algorithm="@certificate.KeyAlgorithm">
-            <div class="d-flex flex-wrap align-start gap-3">
-                <div style="flex: 1 1 320px; min-width: 0;">
-                    <div class="d-flex align-center flex-wrap gap-2 mb-1">
-                        <MudText Typo="Typo.subtitle1" Style="overflow-wrap: anywhere;"><b>@certificate.Label</b></MudText>
-                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@StateColor(certificate)" Class="ma-0"
-                                 data-testid="@($"my-certificate-state-{certificate.Id:N}")">@StateText(certificate)</MudChip>
-                        @if (!certificate.ExpectedToWork)
-                        {
-                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Class="ma-0"
-                                     data-testid="@($"my-certificate-fault-{certificate.Id:N}")">Made to fail</MudChip>
-                        }
-                        @if (certificate.Active)
-                        {
-                            <MudChip T="string" Size="Size.Small" Color="Color.Success" Class="ma-0"
-                                     data-testid="@($"my-certificate-active-{certificate.Id:N}")">In use in this browser</MudChip>
-                        }
-                    </div>
-                    <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;"><code data-testid="@($"my-certificate-san-{certificate.Id:N}")">@certificate.SubjectAltName</code></MudText>
-                    @foreach (var name in certificate.SubjectAltNames.Skip(1))
+            <div class="d-flex flex-wrap align-center gap-2">
+                <div class="d-flex align-center flex-wrap gap-2" style="flex: 1 1 280px; min-width: 0;">
+                    <MudText Typo="Typo.subtitle2" Style="overflow-wrap: anywhere;"><b>@certificate.Label</b></MudText>
+                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@StateColor(certificate)" Class="ma-0"
+                             data-testid="@($"my-certificate-state-{certificate.Id:N}")">@StateText(certificate)</MudChip>
+                    @if (!certificate.ExpectedToWork)
                     {
-                        <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;"><code>@name.Value</code></MudText>
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Class="ma-0"
+                                 data-testid="@($"my-certificate-fault-{certificate.Id:N}")">Made to fail</MudChip>
                     }
-                    <MudText Typo="Typo.body2" Class="mt-1" Style="overflow-wrap: anywhere;">
-                        @certificate.Profile in @certificate.TrustDomain, @certificate.KeyAlgorithm key.
-                        Valid @certificate.NotBefore.ToLocalTime().ToString("d") to @certificate.NotAfter.ToLocalTime().ToString("d").
+                    @if (certificate.Active)
+                    {
+                        <MudChip T="string" Size="Size.Small" Color="Color.Success" Class="ma-0"
+                                 data-testid="@($"my-certificate-active-{certificate.Id:N}")">In use in this browser</MudChip>
+                    }
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary" data-testid="@($"my-certificate-summary-{certificate.Id:N}")">
+                        @certificate.KeyAlgorithm · @ValidityText(certificate)
                     </MudText>
-                    <MudText Typo="Typo.caption" Class="d-block mt-1" Style="overflow-wrap: anywhere;">Serial number <code>@certificate.SerialNumber</code></MudText>
-                    <MudText Typo="Typo.caption" Class="d-block" Style="overflow-wrap: anywhere;">Thumbprint (sha1) <code data-testid="@($"my-certificate-thumbprint-{certificate.Id:N}")">@certificate.Thumbprint</code></MudText>
                 </div>
-                <div class="d-flex flex-wrap align-center gap-2">
+                <div class="d-flex align-center gap-1">
                     <MudButton Size="Size.Small" Variant="Variant.Filled" Color="@(certificate.Failing ? Color.Default : Color.Primary)" Disabled="_busy"
                                OnClick="@(() => Use(certificate))" data-testid="@($"my-certificate-use-{certificate.Id:N}")">Use</MudButton>
-                    <MudButton Size="Size.Small" Variant="Variant.Outlined"
-                               OnClick="@(() => CopyPem(certificate))" data-testid="@($"my-certificate-copy-{certificate.Id:N}")">Copy PEM</MudButton>
-                    <MudButton Size="Size.Small" Variant="Variant.Outlined"
-                               OnClick="@(() => SavePem(certificate))" data-testid="@($"my-certificate-save-pem-{certificate.Id:N}")">Save .cer</MudButton>
-                    <MudButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download"
-                               Disabled="_busy" aria-expanded="@(_downloading == certificate.Id ? "true" : "false")"
-                               OnClick="@(() => ToggleDownload(certificate))" data-testid="@($"my-certificate-download-{certificate.Id:N}")">Download</MudButton>
-                    @* Any certificate can be renewed; one that is worth renewing says so below and its button stands out. *@
-                    <MudButton Size="Size.Small" Variant="@(certificate.Renewal == null ? Variant.Outlined : Variant.Filled)" Color="Color.Primary"
-                               StartIcon="@Icons.Material.Filled.Autorenew" Disabled="_busy"
-                               OnClick="@(() => Renew(certificate))" data-testid="@($"my-certificate-renew-{certificate.Id:N}")">Renew</MudButton>
-                    @if (certificate.Revocable)
+                    @* Any certificate can be renewed, from the menu; one that is worth renewing has the button here. *@
+                    @if (certificate.Renewal != null)
                     {
-                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" Disabled="@(_busy || certificate.State == MyCertificate.Revoked)"
-                                   OnClick="@(() => Revoke(certificate))" data-testid="@($"my-certificate-revoke-{certificate.Id:N}")">Revoke</MudButton>
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Autorenew" Disabled="_busy"
+                                   OnClick="@(() => Renew(certificate))" data-testid="@($"my-certificate-renew-{certificate.Id:N}")">Renew</MudButton>
                     }
-                    @if (certificate.Deletable)
-                    {
-                        <MudButton Size="Size.Small" Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Outlined.Delete" Disabled="_busy"
-                                   OnClick="@(() => Delete(certificate))" data-testid="@($"my-certificate-delete-{certificate.Id:N}")">Delete</MudButton>
-                    }
+                    <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true" Disabled="_busy"
+                             AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight"
+                             AriaLabel="@($"More for {certificate.Label}")" data-testid="@($"my-certificate-menu-{certificate.Id:N}")">
+                        <MudMenuItem Icon="@Icons.Material.Outlined.ContentCopy" OnClick="@(() => CopyPem(certificate))"
+                                     data-testid="@($"my-certificate-copy-{certificate.Id:N}")">Copy PEM</MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Outlined.Save" OnClick="@(() => SavePem(certificate))"
+                                     data-testid="@($"my-certificate-save-pem-{certificate.Id:N}")">Save .cer</MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Filled.Download" OnClick="@(() => ToggleDownload(certificate))"
+                                     data-testid="@($"my-certificate-download-{certificate.Id:N}")">Download with its key</MudMenuItem>
+                        @if (certificate.Renewal == null)
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Filled.Autorenew" OnClick="@(() => Renew(certificate))"
+                                         data-testid="@($"my-certificate-renew-{certificate.Id:N}")">Renew</MudMenuItem>
+                        }
+                        @if (certificate.Revocable)
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Outlined.Block" IconColor="Color.Error" Disabled="@(certificate.State == MyCertificate.Revoked)"
+                                         OnClick="@(() => Revoke(certificate))" data-testid="@($"my-certificate-revoke-{certificate.Id:N}")">Revoke</MudMenuItem>
+                        }
+                        @if (certificate.Deletable)
+                        {
+                            <MudMenuItem Icon="@Icons.Material.Outlined.Delete" IconColor="Color.Error"
+                                         OnClick="@(() => Delete(certificate))" data-testid="@($"my-certificate-delete-{certificate.Id:N}")">Delete</MudMenuItem>
+                        }
+                    </MudMenu>
                     <MudButton Size="Size.Small" Variant="Variant.Text"
                                EndIcon="@(_open.Contains(certificate.Id) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
                                OnClick="@(() => ToggleDetails(certificate))" aria-expanded="@(_open.Contains(certificate.Id) ? "true" : "false")"
                                data-testid="@($"my-certificate-details-{certificate.Id:N}")">Details</MudButton>
                 </div>
             </div>
-
-            @if (certificate.Failing)
-            {
-                <MudText Typo="Typo.caption" Class="d-block mt-2" data-testid="@($"my-certificate-failing-{certificate.Id:N}")">
-                    @FailingText(certificate)
-                </MudText>
-            }
 
             @if (certificate.Renewal != null)
             {
@@ -378,6 +380,24 @@ else if (_offer != null && Whole)
             @if (_open.Contains(certificate.Id))
             {
                 <div class="mt-3" data-testid="@($"my-certificate-details-shown-{certificate.Id:N}")">
+                    <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;"><code data-testid="@($"my-certificate-san-{certificate.Id:N}")">@certificate.SubjectAltName</code></MudText>
+                    @foreach (var name in certificate.SubjectAltNames.Skip(1))
+                    {
+                        <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;"><code>@name.Value</code></MudText>
+                    }
+                    <MudText Typo="Typo.body2" Class="mt-1" Style="overflow-wrap: anywhere;">
+                        @certificate.Profile in @certificate.TrustDomain, @certificate.KeyAlgorithm key.
+                        Valid @certificate.NotBefore.ToLocalTime().ToString("d") to @certificate.NotAfter.ToLocalTime().ToString("d").
+                    </MudText>
+                    <MudText Typo="Typo.caption" Class="d-block mt-1" Style="overflow-wrap: anywhere;">Serial number <code>@certificate.SerialNumber</code></MudText>
+                    <MudText Typo="Typo.caption" Class="d-block" Style="overflow-wrap: anywhere;">Thumbprint (sha1) <code data-testid="@($"my-certificate-thumbprint-{certificate.Id:N}")">@certificate.Thumbprint</code></MudText>
+                    @if (certificate.Failing)
+                    {
+                        <MudText Typo="Typo.body2" Class="mt-2" data-testid="@($"my-certificate-failing-{certificate.Id:N}")">
+                            @FailingText(certificate)
+                        </MudText>
+                    }
+                    <MudDivider Class="my-3" />
                     @if (_details.TryGetValue(certificate.Id, out var details))
                     {
                         <MudText Typo="Typo.body2" Class="mb-2">What the certificate itself says, read apart on UdapEd's server.</MudText>
@@ -405,6 +425,23 @@ else if (_offer != null && Whole)
     [Parameter] public EventCallback Changed { get; set; }
 
     private bool Whole => OnlySet == null;
+
+    // The section of what the person asked for is open until they fold it. The forms that ask for more are
+    // behind a button, and open by themselves for someone who has nothing yet.
+    private bool _askedOpen = true;
+    private bool? _askOpen;
+
+    private bool AskOpen => _askOpen ?? !AskedAny;
+
+    private IEnumerable<MyCertificate> Asked => _certificates.Where(certificate => certificate.SetId == null).Concat(Listed.SelectMany(set => set.Certificates));
+
+    private bool AskedAny => Asked.Any();
+
+    private string AskedSummary => CertificateSummary.Of(Asked);
+
+    private static string ValidityText(MyCertificate certificate) => certificate.NotAfter < DateTimeOffset.UtcNow
+        ? $"ended {certificate.NotAfter.ToLocalTime():d}"
+        : $"until {certificate.NotAfter.ToLocalTime():d}";
 
     /// <summary>The sets listed here: the one asked for, or every set but the ready-made one, which has a section of its own.</summary>
     private IEnumerable<MyCertificateSet> Listed => _sets.Where(set => Whole ? !set.ReadyMade : set.Id == OnlySet);

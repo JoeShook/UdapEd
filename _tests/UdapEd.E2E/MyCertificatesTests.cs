@@ -42,6 +42,14 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
             await AccountSignIn.SignInToUdapEdUnderTestAsync(page);
             await ui.OpenAsync("/tools/certificates/mine", "my-certificates");
 
+            // The form is behind a button for someone who already holds certificates.
+            var ask = ui.ByTestId("my-certificates-ask-toggle");
+
+            if (await ask.CountAsync() > 0 && await ask.GetAttributeAsync("aria-expanded") == "false")
+            {
+                await ask.ClickAsync();
+            }
+
             // Ask: one kind, one name, one click. A refusal fails the test; nothing here asks a second time.
             if (E2ESettings.CertificateKind is { } kind)
             {
@@ -66,6 +74,15 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
             await row.WaitForAsync(new LocatorWaitForOptions { Timeout = 90_000 });
             var id = (await row.GetAttributeAsync("data-testid"))!["my-certificate-".Length..];
             var keyAlgorithm = await row.GetAttributeAsync("data-key-algorithm") ?? string.Empty;
+            // Its name and thumbprint are part of its details, which open with a click.
+            var opened = ui.ByTestId($"my-certificate-details-shown-{id}");
+
+            if (await opened.CountAsync() == 0)
+            {
+                await ui.ByTestId($"my-certificate-details-{id}").ClickAsync();
+                await Assertions.Expect(opened).ToBeVisibleAsync();
+            }
+
             var subjectAltName = (await ui.ByTestId($"my-certificate-san-{id}").InnerTextAsync()).Trim();
             var thumbprint = (await ui.ByTestId($"my-certificate-thumbprint-{id}").InnerTextAsync()).Trim();
             await Assertions.Expect(ui.ByTestId($"my-certificate-state-{id}")).ToHaveTextAsync("Issued");
@@ -88,7 +105,6 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
             output.WriteLine("The steps of the order are shown, without a private key, a token or a whole JWT.");
 
             // Details: the certificate read apart, with the name it was issued for.
-            await ui.ByTestId($"my-certificate-details-{id}").ClickAsync();
             var details = ui.ByTestId($"my-certificate-details-shown-{id}").Locator("[data-testid='certificate-details']");
             await Assertions.Expect(details).ToContainTextAsync(subjectAltName);
 
@@ -137,7 +153,22 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
 
             // Revoke it, as the person would.
             await ui.NavigateAsync("tools/certificates/mine", "my-certificates");
-            await ui.ByTestId($"my-certificate-revoke-{id}").ClickAsync();
+
+            // What is done to a certificate now and then is in its menu; older deploys had a button for each.
+            async Task<ILocator> InMenu(string action)
+            {
+                var item = ui.ByTestId($"my-certificate-{action}-{id}");
+                var menu = ui.ByTestId($"my-certificate-menu-{id}");
+
+                if (await item.CountAsync() == 0 && await menu.CountAsync() > 0)
+                {
+                    await menu.Locator("button").First.ClickAsync();
+                    await page.WaitForTimeoutAsync(300);
+                }
+
+                return item;
+            }
+            await (await InMenu("revoke")).ClickAsync();
             await ui.ByTestId("my-certificate-revoke-confirm").ClickAsync();
             await Assertions.Expect(ui.ByTestId($"my-certificate-state-{id}")).ToHaveTextAsync("Revoked", new LocatorAssertionsToHaveTextOptions { Timeout = 60_000 });
             revoked = true;
@@ -145,7 +176,7 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
 
             // Delete it, so that the runs do not fill the account's list. A deploy from before certificates
             // could be deleted has no such button, and leaves the revoked certificate behind as it always did.
-            var delete = ui.ByTestId($"my-certificate-delete-{id}");
+            var delete = await InMenu("delete");
 
             if (await delete.CountAsync() > 0)
             {

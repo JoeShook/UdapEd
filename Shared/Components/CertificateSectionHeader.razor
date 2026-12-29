@@ -1,0 +1,34 @@
+@* The head of a section of certificates: what it holds, how many, and a way to fold it away. *@
+<div class="d-flex align-center flex-wrap gap-2 mb-2" data-testid="@TestId">
+    <MudIcon Icon="@Icon" Color="Color.Primary" />
+    <MudText Typo="Typo.h6">@Title</MudText>
+    @if (!string.IsNullOrEmpty(Summary))
+    {
+        <MudText Typo="Typo.body2" Class="mud-text-secondary" data-testid="@($"{TestId}-summary")">@Summary</MudText>
+    }
+    <MudSpacer />
+    @ChildContent
+    <MudIconButton Size="Size.Small" Icon="@(Open ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
+                   aria-label="@(Open ? $"Fold {Title}" : $"Open {Title}")" aria-expanded="@(Open ? "true" : "false")"
+                   OnClick="Toggle" data-testid="@($"{TestId}-toggle")" />
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Icon { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+
+    /// <summary>A few words on what is inside, shown also when the section is folded.</summary>
+    [Parameter] public string? Summary { get; set; }
+
+    [Parameter] public bool Open { get; set; } = true;
+
+    [Parameter] public EventCallback<bool> OpenChanged { get; set; }
+
+    [Parameter] public string TestId { get; set; } = "certificate-section";
+
+    /// <summary>Buttons for the whole section, left of the fold button.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private Task Toggle() => OpenChanged.InvokeAsync(!Open);
+}
