@@ -2,8 +2,9 @@ name: Deploy to Cloud Run
 
 # Deploys the server to the fhirlabs-udaped Cloud Run service.
 #
-# The build job builds the image once, runs the regression tests against it and pushes it to
-# Artifact Registry; the deploy job then points the service at that exact image. To deploy without
+# The build job builds the image once, runs the end-to-end tests against it and pushes it to
+# Artifact Registry; the tests job runs the unit and database tests at the same time. When both
+# pass, the deploy job points the service at that exact image. To deploy without
 # the tests, run this workflow from the Actions tab with "force" ticked: the image is still built
 # and pushed, the tests are skipped and the run is marked as forced.
 #
@@ -81,9 +82,50 @@ jobs:
         echo "Version $ver, forced: $forced"
 
   # ---------------------------------------------------------------------------
+  # The unit and database tests, alongside the build job. A forced run skips them.
+  # ---------------------------------------------------------------------------
+  tests:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FORCED: ${{ needs.prepare.outputs.forced }}
+    steps:
+    - uses: actions/checkout@v4
+
+    - uses: actions/setup-dotnet@v4
+      with:
+        global-json-file: global.json
+    # NuGet packages, keyed on everything that decides which packages are restored.
+    - name: Cache NuGet packages
+      uses: actions/cache@v4
+      with:
+        path: ~/.nuget/packages
+        key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Packages.props', 'nuget.config', 'global.json') }}
+        restore-keys: nuget-${{ runner.os }}-
+
+    # Tests tagged LocalEnvironment need a developer machine: GCP credentials, local servers, local files.
+    - name: Unit tests
+      if: env.FORCED != 'true'
+      run: dotnet test _tests/UtilityTests/UtilityTests.csproj -c Release --logger "trx;LogFileName=utility.trx" --results-directory test-results --filter "Category!=LocalEnvironment"
+
+    # The database scripts and the classes that use them, against a real PostgreSQL in a container.
+    - name: Database tests
+      if: env.FORCED != 'true'
+      run: dotnet test _tests/UdapEd.Server.Tests/UdapEd.Server.Tests.csproj -c Release --logger "trx;LogFileName=server.trx" --results-directory test-results
+
+    - name: Keep the test results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: unit-results
+        path: test-results
+        if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
   # Build the image once, test it, push it. The deploy job ships this exact image.
   #
-  # Unit tests, then the Playwright flows (client credentials, authorization code,
+  # The Playwright flows (client credentials, authorization code,
   # Tiered OAuth, pre-packaged certificates) against the image. A forced run
   # skips the tests but still builds and pushes.
   # ---------------------------------------------------------------------------
@@ -119,16 +161,6 @@ jobs:
         path: ~/.nuget/packages
         key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Packages.props', 'nuget.config', 'global.json') }}
         restore-keys: nuget-${{ runner.os }}-
-
-    # Tests tagged LocalEnvironment need a developer machine: GCP credentials, local servers, local files.
-    - name: Unit tests
-      if: env.FORCED != 'true'
-      run: dotnet test _tests/UtilityTests/UtilityTests.csproj -c Release --logger "trx;LogFileName=utility.trx" --results-directory test-results --filter "Category!=LocalEnvironment"
-
-    # The database scripts and the classes that use them, against a real PostgreSQL in a container.
-    - name: Database tests
-      if: env.FORCED != 'true'
-      run: dotnet test _tests/UdapEd.Server.Tests/UdapEd.Server.Tests.csproj -c Release --logger "trx;LogFileName=server.trx" --results-directory test-results
 
     - uses: docker/setup-buildx-action@v3
 
@@ -232,13 +264,13 @@ jobs:
         docker push "$IMAGE"
 
   # ---------------------------------------------------------------------------
-  # Bring the database up to date, then deploy the image the build job tested.
+  # Bring the database up to date, then deploy the image the build and tests jobs passed.
   # The image changes and one environment variable is set (see the deploy step);
   # the service keeps its other settings (scaling, secrets, network, environment
   # variables, the Cloud SQL proxy container).
   # ---------------------------------------------------------------------------
   deploy:
-    needs: [prepare, build]
+    needs: [prepare, build, tests]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # Add required reviewers to this environment (Settings > Environments > production) if you also want a

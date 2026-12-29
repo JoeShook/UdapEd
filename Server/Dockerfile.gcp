@@ -3,7 +3,6 @@
 # Alpine for OpenSSL 3.5+, which has the hybrid post-quantum key exchange X25519MLKEM768 (Tls:RequireHybridPqc).
 # The Ubuntu-based aspnet:10.0 image ships OpenSSL 3.0.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS base
-ARG TAG_NAME
 WORKDIR /app
 EXPOSE 8080
 EXPOSE 443
@@ -21,9 +20,9 @@ WORKDIR /src
 
 ENV GCPDeploy=true
 ENV UseMauiEssentials=false
-ARG TAG_NAME
-ENV TAG_NAME_ENV=$TAG_NAME
 
+# Only what decides which packages are restored is copied before the restore, and the version is not known
+# yet: a build that changes neither reuses the restored packages from the layer cache.
 COPY ["nuget.config*", "."]
 COPY ["Server/UdapEd.Server.csproj", "Server/"]
 COPY ["Client/UdapEd.Client.csproj", "Client/"]
@@ -33,13 +32,11 @@ COPY ["Shared/UdapEd.Shared.csproj", "Shared/"]
 RUN dotnet restore -p:TargetFramework=net10.0 "Server/UdapEd.Server.csproj"
 COPY . .
 
+# Publishing builds; a build step of its own before it compiled everything twice.
 # Stamp the assembly version from TAG_NAME (leading 'v' stripped) when provided.
-RUN dotnet build "Server/UdapEd.Server.csproj" -p:TargetFramework=net10.0 ${TAG_NAME:+-p:Version=${TAG_NAME#v}} -c Release --no-restore -o /app/build
-
-
 FROM build AS publish
 ARG TAG_NAME
-ENV UseMauiEssentials=false
+ENV TAG_NAME_ENV=$TAG_NAME
 RUN dotnet publish "Server/UdapEd.Server.csproj" -p:TargetFramework=net10.0 ${TAG_NAME:+-p:Version=${TAG_NAME#v}} -c Release --no-restore -o /app/publish /p:UseAppHost=false
 
 FROM base AS final
