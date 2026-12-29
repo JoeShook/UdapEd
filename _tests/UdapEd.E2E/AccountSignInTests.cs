@@ -60,6 +60,10 @@ public class AccountSignInTests(BrowserFixture browser, ITestOutputHelper output
             // The link in the email confirms the address and offers the way back to UdapEd. Taking it asks for
             // the new password once and ends on the page the person started from, signed in.
             await page.GotoAsync(await mailbox.LinkAsync(email, "ConfirmEmail", alreadyRead: 0));
+
+            // The link alone confirms nothing: the page asks for the password the account was created with.
+            await page.GetByTestId("confirm-password").FillAsync(firstPassword);
+            await page.GetByTestId("confirm-submit").ClickAsync();
             await Assertions.Expect(page.GetByTestId("confirm-ok")).ToBeVisibleAsync();
             await page.GetByTestId("confirm-continue").ClickAsync();
             await page.GetByTestId("login-email").FillAsync(email);
