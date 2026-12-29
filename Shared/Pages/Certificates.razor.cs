@@ -66,10 +66,10 @@ public partial class Certificates
 
     private static readonly CertificateKind[] Kinds =
     [
-        new("ssraa", "SSRAA", "FhirLabs community",
-            "Build your own client certificates for the standard test community: one RSA and one ECDSA, with the subject alternative names you choose.",
+        new("ssraa", "SSRAA", "SSRAA: FhirLabs community",
+            "Client certificates of your own for the standard test community, with the subject alternative names you choose.",
             "udap://fhirlabs.net/", ["RSA", "ECDSA"]),
-        new("tefca", "TEFCA mock", "Mock TEFCA community",
+        new("tefca", "TEFCA mock", "TEFCA: Mock TEFCA community",
             "Build a server certificate for your FHIR endpoint, or a client certificate that carries every exchange purpose code.",
             "tefca://test-community", ["RSA"]),
         new("ready-made", "SSRAA", "Ready-made test certificates",
