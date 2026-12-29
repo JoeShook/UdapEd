@@ -25,7 +25,7 @@ COPY ["Shared", "Shared/"]
 RUN dotnet restore -p:TargetFramework=net10.0 "Server/UdapEd.Server.csproj"
 
 # Stamp the assembly version from TAG_NAME (leading 'v' stripped) when provided.
-RUN dotnet build "Server/UdapEd.Server.csproj" -p:TargetFramework=net10.0 ${TAG_NAME:+-p:Version=${TAG_NAME#v}} -c Release --no-restore -o /app/build -v diag
+RUN dotnet build "Server/UdapEd.Server.csproj" -p:TargetFramework=net10.0 ${TAG_NAME:+-p:Version=${TAG_NAME#v}} -c Release --no-restore -o /app/build
 
 
 FROM build AS publish
