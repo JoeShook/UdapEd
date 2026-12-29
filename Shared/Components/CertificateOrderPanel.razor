@@ -2,22 +2,27 @@
 @inject IMyCertificateSetService MyCertificateSets
 @inject ISnackbar Snackbar
 
-@* Asking the certificate service for a certificate, or a whole set, of one community: the card of that
-   community says which of the service's trust domains are its own (TrustDomains). What is made is kept for the
-   person's account and listed under My certificates; here it is only asked for, and how the asking went is
-   shown. Where the server keeps no certificates for people this shows nothing. *@
+@* A community's certificates: asking the certificate service for one, or for a whole set. The page says which
+   community this is (Title, ChildContent) and which of the service's trust domains are its own (TrustDomains).
+   What is made is kept for the person's account and listed under My certificates, where it can be downloaded
+   at any time; here it is only asked for, and how the asking went is shown. Where the server keeps no
+   certificates for people this shows nothing. *@
 @if (_offer is { Available: true } offer)
 {
     <MudCard Class="mb-4 udaped-cert-section" data-testid="certificate-order">
         <MudCardContent>
             <div class="d-flex align-center gap-2 mb-1">
                 <MudIcon Icon="@Icons.Material.Outlined.Badge" Color="Color.Primary" />
-                <MudText Typo="Typo.h6">Ask for a certificate kept for your account</MudText>
+                <MudText Typo="Typo.h6" data-testid="certificate-order-title">@Title</MudText>
             </div>
+            @if (ChildContent != null)
+            {
+                <div class="mb-2">@ChildContent</div>
+            }
             <MudText Typo="Typo.body2" Class="mb-3">
-                UdapEd orders it from the certificate service and keeps its private key on this server. Afterwards it is listed under
+                UdapEd orders each certificate from the certificate service and keeps it, with its private key, for your account. It is then listed under
                 <MudLink Href="tools/certificates/mine" Typo="Typo.body2" data-testid="certificate-order-mine">My certificates</MudLink>,
-                where you use, download, renew or revoke it.
+                where you use, renew or revoke it, and download it whenever you need it again.
             </MudText>
 
             @if (!offer.Connected)
@@ -138,6 +143,12 @@
 @code {
     /// <summary>The ids of the certificate service's trust domains this card orders from. What it offers from any other is left out.</summary>
     [Parameter, EditorRequired] public IReadOnlyCollection<string> TrustDomains { get; set; } = [];
+
+    /// <summary>The card's heading: which community's certificates these are.</summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+
+    /// <summary>What the page says about the community, such as its name and trust anchor.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
 
     private MyCertificateOffer? _offer;
     private CertificateSetOffer? _setOffer;

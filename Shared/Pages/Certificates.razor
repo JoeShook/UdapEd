@@ -134,9 +134,17 @@
                     break;
 
                 case "ssraa":
+                @* Where this UdapEd orders the community's certificates from the certificate service, that is the one
+                   way to get them. Its own generator below is for a UdapEd that does not. *@
                 @if (OrdersFrom is { Count: > 0 } ssraaDomains)
                 {
-                    <CertificateOrderPanel TrustDomains="ssraaDomains" />
+                    <CertificateOrderPanel TrustDomains="ssraaDomains" Title="SSRAA: FhirLabs community certificates">
+                        <MudText Typo="Typo.body2">
+                            Client certificates of the FhirLabs community (<code>udap://fhirlabs.net/</code>), with the subject alternative name you choose.
+                            Trust Anchor: <a href="https://storage.googleapis.com/crl.fhircerts.net/certs/SureFhirLabs_CA.cer" target="_blank">SureFhirLabs_CA.cer</a>
+                        </MudText>
+                    </CertificateOrderPanel>
+                    break;
                 }
                 <MudCard Class="mb-4">
                     <MudCardHeader>
@@ -184,7 +192,13 @@
                 case "tefca":
                 @if (OrdersFrom is { Count: > 0 } tefcaDomains)
                 {
-                    <CertificateOrderPanel TrustDomains="tefcaDomains" />
+                    <CertificateOrderPanel TrustDomains="tefcaDomains" Title="TEFCA: Mock TEFCA community certificates">
+                        <MudText Typo="Typo.body2">
+                            Certificates of the mock TEFCA community (<code>tefca://test-community</code>).
+                            Trust Anchor: <a href="https://storage.googleapis.com/crl.fhircerts.net/certs/TEFCA_Test_CA.cer" target="_blank">TEFCA_Test_CA.cer</a>
+                        </MudText>
+                    </CertificateOrderPanel>
+                    break;
                 }
                 <MudCard Class="mb-4">
                     <MudCardHeader>
