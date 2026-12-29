@@ -193,8 +193,8 @@ public sealed partial class AccountCertificateService(
 
         var order = new SigyllCertificateOrder
         {
-            TrustDomain = profile.TrustDomain,
-            Profile = profile.Profile,
+            TrustDomainId = profile.TrustDomainId,
+            ProfileId = profile.ProfileId,
             SubjectAltNames = [new SigyllSubjectAltName(UriName, subjectAltName)],
             ValidityDays = ValidityDays(profile),
             Requester = Requester(owner),
@@ -440,7 +440,9 @@ public sealed partial class AccountCertificateService(
 
     private MyCertificateProfile Offered(SigyllProfile profile) => new()
     {
+        TrustDomainId = profile.TrustDomainId,
         TrustDomain = profile.TrustDomain,
+        ProfileId = profile.ProfileId,
         Profile = profile.Profile,
         Description = profile.Description,
         ValidityDays = ValidityDays(profile) ?? profile.MaxValidityDays,
@@ -473,7 +475,7 @@ public sealed partial class AccountCertificateService(
         }
 
         return granted.FirstOrDefault(profile =>
-                   profile.TrustDomain == request.TrustDomain && profile.Answers(request.Profile) && Orderable(profile))
+                   profile.TrustDomainId == request.TrustDomainId && profile.ProfileId == request.ProfileId && Orderable(profile))
                ?? throw new AccountCertificateException("That kind of certificate is not offered here. Choose one from the list.", invalid: true);
     }
 

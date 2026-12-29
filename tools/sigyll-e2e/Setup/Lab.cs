@@ -47,7 +47,8 @@ public sealed record LabSettings
 /// <summary>What a test needs to know about the throwaway Sigyll (<c>lab.json</c>). Nothing in it is a secret.</summary>
 /// <param name="SetupCommand">The assembly of this program, which a test runs to have its app registered.</param>
 public sealed record LabDescription(
-    string PortalUrl, string TrustDomain, string Profile, string Recipe, string RootPem, string IssuingPem, string SetupCommand)
+    string PortalUrl, string TrustDomainId, string TrustDomain, string ProfileId, string Profile, string RecipeId, string Recipe,
+    string RootPem, string IssuingPem, string SetupCommand)
 {
     public const string FileName = "lab.json";
 

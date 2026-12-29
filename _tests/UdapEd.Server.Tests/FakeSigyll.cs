@@ -36,6 +36,11 @@ public sealed class TestClock : TimeProvider
 /// An order that carries a signing request gets a real certificate for the request's key, issued by a
 /// certificate authority made here for the life of this object: a root and one intermediate under it.
 /// </para>
+/// <para>
+/// As from Sigyll 1.73, trust domains, profiles and recipes are asked for by id, and a name in a request is not
+/// read. A test knows each by the name it was made with: its id follows from that name (<see cref="TrustDomainId"/>,
+/// <see cref="ProfileId"/>, <see cref="RecipeId"/>), and <see cref="NewNames"/> renames it.
+/// </para>
 /// </summary>
 public sealed partial class FakeSigyll : HttpMessageHandler
 {
@@ -65,6 +70,34 @@ public sealed partial class FakeSigyll : HttpMessageHandler
 
     /// <summary>What staff granted the client: trust domain and profile.</summary>
     public List<(string TrustDomain, string Profile)> Grants { get; } = [];
+
+    /// <summary>What was renamed at the authority since it was made: the new name by its id. The id and every grant stay.</summary>
+    public Dictionary<string, string> NewNames { get; } = [];
+
+    /// <summary>False for a portal before 1.73, whose lists of profiles and recipes have names and no ids.</summary>
+    public bool GivesIds { get; set; } = true;
+
+    public static string TrustDomainId(string name) => Id("td", name);
+
+    public static string ProfileId(string name) => Id("prof", name);
+
+    public static string RecipeId(string name) => Id("rcp", name);
+
+    private static string Id(string kind, string name) => $"{kind}_{Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(name)))[..32]}";
+
+    /// <summary>What a trust domain, profile or recipe is called now.</summary>
+    private string Called(string id, string name) => NewNames.GetValueOrDefault(id, name);
+
+    /// <summary>Says in a list which thing an entry is: its id, where this Sigyll gives ids, and what it is called now.</summary>
+    private void Refer(Dictionary<string, object?> entry, string field, string id, string name)
+    {
+        if (GivesIds)
+        {
+            entry[field + "Id"] = id;
+        }
+
+        entry[field] = Called(id, name);
+    }
 
     public TimeSpan TokenLifetime { get; set; } = TimeSpan.FromMinutes(10);
 
@@ -109,8 +142,8 @@ public sealed partial class FakeSigyll : HttpMessageHandler
     /// <summary>False for trust domains that take signing requests only: Sigyll then makes no key and runs no recipe.</summary>
     public bool MakesKeys { get; set; } = true;
 
-    /// <summary>The names of profiles merged into a profile. An order or a grant under one of them means that profile.</summary>
-    public Dictionary<(string TrustDomain, string Profile), List<string>> FormerNames { get; } = [];
+    /// <summary>The profiles merged into a profile. An order or a grant with the id of one of them means that profile.</summary>
+    public Dictionary<(string TrustDomain, string Profile), List<string>> Merged { get; } = [];
 
     /// <summary>What the client may ask for in an hour and in a day, a run of a recipe counting as one; null for no limit.</summary>
     public int? CertificatesPerHour { get; set; } = 20;
@@ -400,16 +433,7 @@ public sealed partial class FakeSigyll : HttpMessageHandler
         {
             return Reply(HttpStatusCode.OK, "application/json", new Dictionary<string, object?>
             {
-                ["profiles"] = Grants.Select(Surviving).Distinct().Where(g => !NoLongerOffered.ContainsKey(g)).Select(g => new Dictionary<string, object?>
-                {
-                    ["trustDomain"] = g.TrustDomain, ["profile"] = g.Profile, ["description"] = null, ["certificateType"] = "EndEntityClient",
-                    ["sanTypes"] = SanTypes.GetValueOrDefault(g, ["uri", "dns"]), ["maxValidityDays"] = 365, ["serverMadeKey"] = MakesKeys, ["p12IncludesRoot"] = false,
-                    ["keyAlgorithms"] = MakesKeys ? MadeKeys.Intersect(KeysOf(g)).ToList() : [],
-                    ["allowedKeys"] = KeysOf(g),
-                    ["defaultKey"] = KeysOf(g)[0],
-                    ["formerNames"] = FormerNames.GetValueOrDefault(g, []),
-                    ["uriPrefixes"] = UriPrefixes.ToList()
-                }).ToList(),
+                ["profiles"] = Grants.Select(Surviving).Distinct().Where(g => !NoLongerOffered.ContainsKey(g)).Select(Described).ToList(),
                 ["limits"] = Limits()
             });
         }
@@ -505,10 +529,43 @@ public sealed partial class FakeSigyll : HttpMessageHandler
 
     private string[] KeysOf((string TrustDomain, string Profile) profile) => AllowedKeys.GetValueOrDefault(profile, ["ECDSA-P384", "RSA-2048"]);
 
-    /// <summary>The profile a name stands for now: the one it was merged into, or itself.</summary>
-    private (string TrustDomain, string Profile) Surviving((string TrustDomain, string Profile) named) =>
-        FormerNames.Where(merged => merged.Key.TrustDomain == named.TrustDomain && merged.Value.Contains(named.Profile))
-            .Select(merged => merged.Key).FirstOrDefault(named);
+    /// <summary>The profile a granted one is now: the one it was merged into, or itself.</summary>
+    private (string TrustDomain, string Profile) Surviving((string TrustDomain, string Profile) granted) =>
+        Merged.Where(merged => merged.Key.TrustDomain == granted.TrustDomain && merged.Value.Contains(granted.Profile))
+            .Select(merged => merged.Key).FirstOrDefault(granted);
+
+    /// <summary>The granted trust domain and profile these ids mean now, the id of a merged profile meaning the one that stayed; null when none is granted.</summary>
+    private (string TrustDomain, string Profile)? Granted(string? trustDomainId, string? profileId) =>
+        Grants.Select(Surviving)
+            .Where(g => TrustDomainId(g.TrustDomain) == trustDomainId &&
+                        Merged.GetValueOrDefault(g, []).Append(g.Profile).Any(profile => ProfileId(profile) == profileId))
+            .Select(g => ((string, string)?)g)
+            .FirstOrDefault();
+
+    private Dictionary<string, object?> Described((string TrustDomain, string Profile) profile)
+    {
+        var described = new Dictionary<string, object?>();
+        Refer(described, "trustDomain", TrustDomainId(profile.TrustDomain), profile.TrustDomain);
+        Refer(described, "profile", ProfileId(profile.Profile), profile.Profile);
+        described["description"] = null;
+        described["certificateType"] = "EndEntityClient";
+        described["sanTypes"] = SanTypes.GetValueOrDefault(profile, ["uri", "dns"]);
+        described["maxValidityDays"] = 365;
+        described["serverMadeKey"] = MakesKeys;
+        described["p12IncludesRoot"] = false;
+        described["keyAlgorithms"] = MakesKeys ? MadeKeys.Intersect(KeysOf(profile)).ToList() : [];
+        described["allowedKeys"] = KeysOf(profile);
+        described["defaultKey"] = KeysOf(profile)[0];
+        described["uriPrefixes"] = UriPrefixes.ToList();
+
+        return described;
+    }
+
+    /// <summary>The refusal of an order or a run that leaves out one of the ids it needs; null when it has them all.</summary>
+    private HttpResponseMessage? MissingId(JsonElement body, string list, params string[] needed) =>
+        needed.FirstOrDefault(id => !body.TryGetProperty(id, out var value) || string.IsNullOrWhiteSpace(value.GetString())) is { } missing
+            ? Problem(400, "invalid-request", "The request is not valid.", $"{missing} is required, as GET /api/v1/{list} gives it.")
+            : null;
 
     private Dictionary<string, object?> Limits() => new()
     {
@@ -537,7 +594,7 @@ public sealed partial class FakeSigyll : HttpMessageHandler
     /// <summary>What the authority says of a key the profile does not allow; null when it allows it.</summary>
     private string? KeyRefusal((string TrustDomain, string Profile) profile, string key) => KeysOf(profile).Contains(key)
         ? null
-        : $"Certificate Profile '{profile.Profile}' does not allow a {key} key. It allows: {string.Join(", ", KeysOf(profile))}.";
+        : $"Certificate Profile '{Called(ProfileId(profile.Profile), profile.Profile)}' does not allow a {key} key. It allows: {string.Join(", ", KeysOf(profile))}.";
 
     private async Task<HttpResponseMessage> Order(HttpRequestMessage request, DateTimeOffset now)
     {
@@ -549,6 +606,11 @@ public sealed partial class FakeSigyll : HttpMessageHandler
         var order = JsonDocument.Parse(await request.Content.ReadAsStringAsync()).RootElement.Clone();
         LastOrder = order;
         string? Text(string name) => order.TryGetProperty(name, out var value) ? value.GetString() : null;
+
+        if (MissingId(order, "profiles", "trustDomainId", "profileId") is { } incomplete)
+        {
+            return incomplete;
+        }
 
         if (order.TryGetProperty("subjectAltNames", out var sans) is false || sans.GetArrayLength() == 0)
         {
@@ -562,12 +624,13 @@ public sealed partial class FakeSigyll : HttpMessageHandler
             return Problem(400, "invalid-request", "The request is not valid.", "Send either csr, or keyAlgorithm with p12Password.");
         }
 
-        var profile = Surviving((Text("trustDomain") ?? "", Text("profile") ?? ""));
-
-        if (!Grants.Select(Surviving).Contains(profile))
+        if (Granted(Text("trustDomainId"), Text("profileId")) is not { } profile)
         {
-            return Problem(403, "not-granted", "The client may not use this trust domain and profile.", "GET /api/v1/profiles lists what the client may ask for.");
+            return Problem(403, "not-granted", "The client may not use this trust domain and profile.",
+                "GET /api/v1/profiles lists what the client may ask for, with the trustDomainId and profileId to send.");
         }
+
+        var (trustDomainName, profileName) = (Called(TrustDomainId(profile.TrustDomain), profile.TrustDomain), Called(ProfileId(profile.Profile), profile.Profile));
 
         if (NoLongerOffered.TryGetValue(profile, out var notOffered))
         {
@@ -595,7 +658,7 @@ public sealed partial class FakeSigyll : HttpMessageHandler
         if (!hasCsr && !KeysOf(profile).Contains(Text("keyAlgorithm")))
         {
             return Problem(400, "key-not-allowed", "The profile does not allow that key.",
-                $"Profile '{profile.Profile}' allows: {string.Join(", ", KeysOf(profile))}. GET /api/v1/profiles lists each profile's keyAlgorithms.");
+                $"Profile '{profileName}' allows: {string.Join(", ", KeysOf(profile))}. GET /api/v1/profiles lists each profile's keyAlgorithms.");
         }
 
         var key = request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null;
@@ -615,7 +678,7 @@ public sealed partial class FakeSigyll : HttpMessageHandler
         if (!hasCsr && !MakesKeys)
         {
             return Problem(403, "server-made-key-not-allowed", "This trust domain does not make keys for API clients.",
-                $"Trust domain '{profile.TrustDomain}' does not make keys for API clients. Send a CSR.");
+                $"Trust domain '{trustDomainName}' does not make keys for API clients. Send a CSR.");
         }
 
         // A signing request gets a real certificate; a key Sigyll is to make gets bytes that only look like one.
@@ -639,8 +702,10 @@ public sealed partial class FakeSigyll : HttpMessageHandler
             ["id"] = (_certificates.Count + 1).ToString(),
             ["serialNumber"] = serial,
             ["thumbprint"] = signed?.Thumbprint ?? Convert.ToHexString(RandomNumberGenerator.GetBytes(20)),
-            ["trustDomain"] = Text("trustDomain"),
-            ["profile"] = Text("profile"),
+            ["trustDomainId"] = TrustDomainId(profile.TrustDomain),
+            ["trustDomain"] = trustDomainName,
+            ["profileId"] = ProfileId(profile.Profile),
+            ["profile"] = profileName,
             ["subject"] = "CN=" + sans[0].GetProperty("value").GetString(),
             ["subjectAltNames"] = sans,
             ["keyAlgorithm"] = signed != null ? TestCertificateAuthority.KeyAlgorithmOf(signed) : Text("keyAlgorithm"),

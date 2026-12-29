@@ -22,7 +22,7 @@
     test, up or down.
 
 .PARAMETER SigyllRepo
-    The Sigyll checkout to build, 1.63.0 or later. Its files are not changed: the build goes to UdapEd's .claude-art folder.
+    The Sigyll checkout to build, 1.73.0 or later. Its files are not changed: the build goes to UdapEd's .claude-art folder.
 
 .EXAMPLE
     ./tools/sigyll-e2e/sigyll-e2e.ps1 -SigyllRepo C:\Source\worktrees\Sigyll\udaped-e2e

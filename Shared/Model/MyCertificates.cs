@@ -54,11 +54,12 @@ public class CertificateCards
 
     /// <summary>
     /// The certificate service's trust domains each card orders from, by the card's key (<c>ssraa</c>,
-    /// <c>tefca</c>). A card that is not named here orders nothing from the certificate service.
+    /// <c>tefca</c>): their ids there, which stay the same when a trust domain is renamed. A card that is not
+    /// named here orders nothing from the certificate service.
     /// </summary>
     public Dictionary<string, List<string>> TrustDomains { get; set; } = [];
 
-    /// <summary>The trust domains the card with this key orders from; none where it orders nothing.</summary>
+    /// <summary>The ids of the trust domains the card with this key orders from; none where it orders nothing.</summary>
     public IReadOnlyCollection<string> TrustDomainsOf(string card) =>
         TrustDomains.FirstOrDefault(named => string.Equals(named.Key, card, StringComparison.OrdinalIgnoreCase)).Value ?? [];
 }
@@ -66,7 +67,13 @@ public class CertificateCards
 /// <summary>One kind of certificate the certificate service lets this UdapEd ask for.</summary>
 public class MyCertificateProfile
 {
+    /// <summary>The trust domain's id at the certificate service. It never changes; the name can.</summary>
+    public string TrustDomainId { get; set; } = string.Empty;
+
     public string TrustDomain { get; set; } = string.Empty;
+
+    /// <summary>The profile's id at the certificate service. With <see cref="TrustDomainId"/>, what a request sends.</summary>
+    public string ProfileId { get; set; } = string.Empty;
 
     public string Profile { get; set; } = string.Empty;
 
@@ -87,9 +94,10 @@ public class MyCertificateRequest
 {
     public const int MaxLabelLength = 64;
 
-    public string TrustDomain { get; set; } = string.Empty;
+    /// <summary>With <see cref="ProfileId"/>, the ids of a <see cref="MyCertificateProfile"/> that is offered.</summary>
+    public string TrustDomainId { get; set; } = string.Empty;
 
-    public string Profile { get; set; } = string.Empty;
+    public string ProfileId { get; set; } = string.Empty;
 
     /// <summary>What the person calls the certificate. It is also the common name in the certificate's subject.</summary>
     public string Label { get; set; } = string.Empty;

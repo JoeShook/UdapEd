@@ -69,7 +69,8 @@ public sealed partial class CertificateSetService
                 return (now, []);
             }
 
-            var request = new CertificateSetRequest { TrustDomain = ReadyMade.TrustDomain!, Recipe = ReadyMade.Recipe!, Name = ReadyMade.Name };
+            var kept = ReadyMadeRecipe!.Value;
+            var request = new CertificateSetRequest { TrustDomainId = kept.TrustDomainId, RecipeId = kept.RecipeId, Name = ReadyMade.Name };
             SigyllRecipe recipe;
 
             try
@@ -130,12 +131,12 @@ public sealed partial class CertificateSetService
         return $"{SubjectAltNameRules.Suggest(prefix, known) ?? prefix + "user"}-{theirs}";
     }
 
-    /// <summary>The recipe kept for ready-made sets; empty where none is set up, which matches no set.</summary>
-    private (string TrustDomain, string Recipe) ReadyMadeRecipe => ReadyMade.Configured ? (ReadyMade.TrustDomain!, ReadyMade.Recipe!) : default;
+    /// <summary>The recipe kept for ready-made sets; null where none is set up, which matches no set.</summary>
+    private RecipeKey? ReadyMadeRecipe => ReadyMade.Configured ? new RecipeKey(ReadyMade.TrustDomainId!.Trim(), ReadyMade.RecipeId!.Trim()) : null;
 
-    private bool IsReadyMade(MyCertificateSet set) => IsReadyMade(set.TrustDomain, set.Recipe);
+    private static bool IsReadyMade(MyCertificateSet set) => set.ReadyMade;
 
-    private bool IsReadyMade(string trustDomain, string recipe) => ReadyMade.Configured && (trustDomain, recipe) == ReadyMadeRecipe;
+    private bool IsReadyMade(RecipeKey? recipe) => recipe != null && recipe == ReadyMadeRecipe;
 
     private static bool IsFresh(MyCertificateSet set) =>
         set.Certificates.Any(certificate => certificate is { ExpectedToWork: true, State: MyCertificate.Issued });

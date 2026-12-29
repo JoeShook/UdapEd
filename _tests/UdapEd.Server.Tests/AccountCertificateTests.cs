@@ -98,8 +98,8 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
 
             if (readyMade != null)
             {
-                builder.UseSetting("AccountCertificates:ReadyMade:TrustDomain", Domain);
-                builder.UseSetting("AccountCertificates:ReadyMade:Recipe", readyMade);
+                builder.UseSetting("AccountCertificates:ReadyMade:TrustDomainId", FakeSigyll.TrustDomainId(Domain));
+                builder.UseSetting("AccountCertificates:ReadyMade:RecipeId", FakeSigyll.RecipeId(readyMade));
             }
 
             builder.ConfigureTestServices(services =>
@@ -137,7 +137,8 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
         HttpClient person, string label = "My laptop", string profile = Profile, bool showMechanics = false, string name = Name) =>
         person.PostAsJsonAsync(Mine, new MyCertificateRequest
         {
-            TrustDomain = Domain, Profile = profile, Label = label, SubjectAltName = name, ShowMechanics = showMechanics
+            TrustDomainId = FakeSigyll.TrustDomainId(Domain), ProfileId = FakeSigyll.ProfileId(profile), Label = label,
+            SubjectAltName = name, ShowMechanics = showMechanics
         });
 
     /// <summary>
@@ -287,7 +288,8 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
         order.RequestHeaders.Single(h => h.Name == "DPoP").Value.ShouldNotContain(".");
         order.Jwts.ShouldHaveSingleItem().Claims.ShouldContain("\"ath\"");
         var sent = JsonDocument.Parse(order.RequestBody.ShouldNotBeNull()).RootElement;
-        sent.GetProperty("trustDomain").GetString().ShouldBe(Domain);
+        sent.GetProperty("trustDomainId").GetString().ShouldBe(FakeSigyll.TrustDomainId(Domain));
+        sent.GetProperty("profileId").GetString().ShouldBe(FakeSigyll.ProfileId(Profile));
         sent.GetProperty("csr").GetString()!.Trim().ShouldBe(request.Pem);
         order.ResponseBody.ShouldNotBeNull().ShouldContain("BEGIN CERTIFICATE");
 

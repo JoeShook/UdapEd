@@ -202,11 +202,9 @@ public sealed partial class FakeSigyll
             throw new NotSupportedException("The fake Sigyll does not renew an order whose key it made: UdapEd never asks for one.");
         }
 
-        var profile = Surviving(((string)old["trustDomain"]!, (string)old["profile"]!));
-
-        if (!Grants.Select(Surviving).Contains(profile))
+        if (Granted((string)old["trustDomainId"]!, (string)old["profileId"]!) is not { } profile)
         {
-            return (Problem(403, "not-granted", "The client may not use this trust domain and profile.", "GET /api/v1/profiles lists what the client may ask for."), null);
+            return (Problem(403, "not-granted", "The client may no longer use this certificate's trust domain and profile.", "GET /api/v1/profiles lists what the client may ask for."), null);
         }
 
         using var signed = Authority.Issue(asked.Text("csr")!, names, now);
@@ -228,13 +226,15 @@ public sealed partial class FakeSigyll
             return (over, null);
         }
 
-        // Everything the old certificate's record says and the new one does not change stays: the names, the trust domain.
+        // Everything the old certificate's record says and the new one does not change stays: the names, the trust domain's id.
         _certificates[signed.SerialNumber] = new Dictionary<string, object?>(old)
         {
             ["id"] = (_certificates.Count + 1).ToString(),
             ["serialNumber"] = signed.SerialNumber,
             ["thumbprint"] = signed.Thumbprint,
-            ["profile"] = profile.Profile,
+            ["trustDomain"] = Called(TrustDomainId(profile.TrustDomain), profile.TrustDomain),
+            ["profileId"] = ProfileId(profile.Profile),
+            ["profile"] = Called(ProfileId(profile.Profile), profile.Profile),
             ["keyAlgorithm"] = algorithm,
             ["notBefore"] = signed.NotBefore.ToUniversalTime(),
             ["notAfter"] = signed.NotAfter.ToUniversalTime(),

@@ -153,8 +153,6 @@ public sealed partial class FakeSigyll
     {
         var described = new Dictionary<string, object?>
         {
-            ["trustDomain"] = recipe.TrustDomain,
-            ["recipe"] = recipe.Name,
             ["description"] = recipe.Description,
             ["p12IncludesRoot"] = false,
             ["uriPrefixes"] = UriPrefixes.ToList(),
@@ -170,6 +168,8 @@ public sealed partial class FakeSigyll
             },
             ["certificates"] = recipe.Entries.Select(entry => Described(recipe, entry)).ToList()
         };
+        Refer(described, "trustDomain", TrustDomainId(recipe.TrustDomain), recipe.TrustDomain);
+        Refer(described, "recipe", RecipeId(recipe.Name), recipe.Name);
         SaySince170(described, "version", recipe.Version);
         SaySince170(described, "changedAt", recipe.ChangedAt.UtcDateTime);
         SaySince170(described, "issuer", Authority.Intermediate.Subject);
@@ -185,12 +185,13 @@ public sealed partial class FakeSigyll
         return described;
     }
 
-    private static Dictionary<string, object?> Described(FakeRecipeEntry entry) => new()
+    private Dictionary<string, object?> Described(FakeRecipeEntry entry) => new()
     {
         ["label"] = entry.Label,
         ["fileName"] = entry.Label + ".p12",
         ["description"] = entry.Description,
-        ["profile"] = FakeRecipe.Profile,
+        ["profileId"] = ProfileId(FakeRecipe.Profile),
+        ["profile"] = Called(ProfileId(FakeRecipe.Profile), FakeRecipe.Profile),
         ["certificateType"] = "EndEntityClient",
         ["keyAlgorithm"] = entry.KeyAlgorithm,
         ["validityDays"] = entry.ValidityDays,
@@ -230,10 +231,18 @@ public sealed partial class FakeSigyll
         LastRun = run;
         string? Text(string name) => run.TryGetProperty(name, out var value) ? value.GetString() : null;
 
-        if (Recipes.FirstOrDefault(r => r.TrustDomain == Text("trustDomain") && r.Name == Text("recipe")) is not { } recipe)
+        if (MissingId(run, "recipes", "trustDomainId", "recipeId") is { } incomplete)
         {
-            return Problem(403, "not-granted", "The client may not run this recipe.", "GET /api/v1/recipes lists what the client may run.");
+            return incomplete;
         }
+
+        if (Recipes.FirstOrDefault(r => TrustDomainId(r.TrustDomain) == Text("trustDomainId") && RecipeId(r.Name) == Text("recipeId")) is not { } recipe)
+        {
+            return Problem(403, "not-granted", "The client may not run this recipe in this trust domain.",
+                "GET /api/v1/recipes lists the recipes the client may run, with the trustDomainId and recipeId to send.");
+        }
+
+        var recipeName = Called(RecipeId(recipe.Name), recipe.Name);
 
         if (!MakesKeys)
         {
@@ -286,7 +295,7 @@ public sealed partial class FakeSigyll
         if (recipe.Entries.FirstOrDefault(entry => KeyRefusal((recipe.TrustDomain, FakeRecipe.Profile), entry.KeyAlgorithm) != null) is { } misfit)
         {
             return Problem(400, "recipe-failed", "The CA did not run the recipe. Nothing was issued.",
-                $"Recipe '{recipe.Name}' can't be run: '{misfit.Label}' asks for a key its profile no longer allows. {KeyRefusal((recipe.TrustDomain, FakeRecipe.Profile), misfit.KeyAlgorithm)}");
+                $"Recipe '{recipeName}' can't be run: '{misfit.Label}' asks for a key its profile no longer allows. {KeyRefusal((recipe.TrustDomain, FakeRecipe.Profile), misfit.KeyAlgorithm)}");
         }
 
         Runs++;
@@ -346,8 +355,10 @@ public sealed partial class FakeSigyll
         var manifest = new Dictionary<string, object?>
         {
             ["runId"] = runId,
-            ["trustDomain"] = recipe.TrustDomain,
-            ["recipe"] = recipe.Name,
+            ["trustDomainId"] = TrustDomainId(recipe.TrustDomain),
+            ["trustDomain"] = Called(TrustDomainId(recipe.TrustDomain), recipe.TrustDomain),
+            ["recipeId"] = RecipeId(recipe.Name),
+            ["recipe"] = recipeName,
             ["description"] = recipe.Description,
             ["requester"] = Text("requester"),
             ["createdAt"] = now.UtcDateTime,
@@ -427,8 +438,10 @@ public sealed partial class FakeSigyll
             ["id"] = (_certificates.Count + 1).ToString(),
             ["serialNumber"] = certificate.SerialNumber,
             ["thumbprint"] = certificate.Thumbprint,
-            ["trustDomain"] = recipe.TrustDomain,
-            ["profile"] = FakeRecipe.Profile,
+            ["trustDomainId"] = TrustDomainId(recipe.TrustDomain),
+            ["trustDomain"] = Called(TrustDomainId(recipe.TrustDomain), recipe.TrustDomain),
+            ["profileId"] = described["profileId"],
+            ["profile"] = described["profile"],
             ["subject"] = certificate.Subject,
             ["subjectAltNames"] = described["subjectAltNames"],
             ["keyAlgorithm"] = entry.KeyAlgorithm,

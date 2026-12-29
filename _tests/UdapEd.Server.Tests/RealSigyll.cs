@@ -108,8 +108,8 @@ public sealed class RealSigyll(DatabaseFixture database) : IAsyncLifetime
     private WebApplicationFactory<Program> Create(Lab sigyll) =>
         ServerFactory.Create(database.RuntimeConnectionString, accounts: true).WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("AccountCertificates:ReadyMade:TrustDomain", sigyll.TrustDomain);
-            builder.UseSetting("AccountCertificates:ReadyMade:Recipe", sigyll.Recipe);
+            builder.UseSetting("AccountCertificates:ReadyMade:TrustDomainId", sigyll.TrustDomainId);
+            builder.UseSetting("AccountCertificates:ReadyMade:RecipeId", sigyll.RecipeId);
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<PrivateKeyVaults>();
@@ -155,5 +155,6 @@ public sealed class RealSigyll(DatabaseFixture database) : IAsyncLifetime
 
     /// <summary>The parts of <c>lab.json</c> a test needs.</summary>
     public sealed record Lab(
-        string PortalUrl, string TrustDomain, string Profile, string Recipe, string RootPem, string IssuingPem, string SetupCommand);
+        string PortalUrl, string TrustDomainId, string TrustDomain, string ProfileId, string Profile, string RecipeId, string Recipe,
+        string RootPem, string IssuingPem, string SetupCommand);
 }

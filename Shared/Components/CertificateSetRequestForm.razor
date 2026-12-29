@@ -206,7 +206,7 @@
         ? Task.CompletedTask
         : OnAsk.InvokeAsync(new CertificateSetRequest
         {
-            TrustDomain = _kind.TrustDomain, Recipe = _kind.Recipe, Name = _name.Trim(), SubjectAltNames = Given
+            TrustDomainId = _kind.TrustDomainId, RecipeId = _kind.RecipeId, Name = _name.Trim(), SubjectAltNames = Given
         });
 
     private static string TypeName(string type) => type switch

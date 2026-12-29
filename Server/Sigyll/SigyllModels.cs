@@ -14,8 +14,16 @@ namespace UdapEd.Server.Sigyll;
 /// <summary>One trust domain and certificate profile UdapEd may ask for (<c>GET /api/v1/profiles</c>).</summary>
 public class SigyllProfile
 {
+    /// <summary>The trust domain's id at Sigyll (<c>td_…</c>). It never changes; with <see cref="ProfileId"/>, the pair an order sends.</summary>
+    public string TrustDomainId { get; set; } = string.Empty;
+
+    /// <summary>What the trust domain is called now, for people to read. It can be renamed at the CA.</summary>
     public string TrustDomain { get; set; } = string.Empty;
 
+    /// <summary>The profile's id at Sigyll (<c>prof_…</c>). It never changes.</summary>
+    public string ProfileId { get; set; } = string.Empty;
+
+    /// <summary>What the profile is called now, for people to read.</summary>
     public string Profile { get; set; } = string.Empty;
 
     public string? Description { get; set; }
@@ -47,12 +55,6 @@ public class SigyllProfile
     /// </summary>
     public List<string>? AllowedKeys { get; set; }
 
-    /// <summary>The names of profiles that were merged into this one. Sigyll still takes an order under any of them.</summary>
-    public List<string> FormerNames { get; set; } = [];
-
-    /// <summary>True when <paramref name="name"/> is this profile's name, or one it had before a merge.</summary>
-    public bool Answers(string name) => Profile == name || FormerNames.Contains(name, StringComparer.Ordinal);
-
     /// <summary>
     /// What every URI name UdapEd asks for must start with, as Sigyll's staff set it for UdapEd: http or https
     /// addresses that end in a slash, the same list in every profile. Empty when names are not limited.
@@ -66,9 +68,10 @@ public class SigyllProfile
 /// </summary>
 public class SigyllCertificateOrder
 {
-    public string TrustDomain { get; set; } = string.Empty;
+    /// <summary>With <see cref="ProfileId"/>, a pair from <c>GET /api/v1/profiles</c>.</summary>
+    public string TrustDomainId { get; set; } = string.Empty;
 
-    public string Profile { get; set; } = string.Empty;
+    public string ProfileId { get; set; } = string.Empty;
 
     /// <summary>At least one, at most 50. They go on the certificate as given, in this order.</summary>
     public List<SigyllSubjectAltName> SubjectAltNames { get; set; } = [];

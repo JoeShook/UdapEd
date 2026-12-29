@@ -51,8 +51,8 @@ internal static class ApiApp
         var apps = scope.ServiceProvider.GetRequiredService<ApiClientService>();
         var app = await apps.RegisterAsync(Principal(owner.Id, email), "UdapEd E2E", publicKey);
         await apps.ApproveAsync(staff, app.Id);
-        await apps.GrantAsync(staff, app.Id, lab.TrustDomain, lab.Profile);
-        await apps.GrantRecipeAsync(staff, app.Id, lab.TrustDomain, lab.Recipe);
+        await apps.GrantAsync(staff, app.Id, lab.TrustDomainId, lab.ProfileId);
+        await apps.GrantRecipeAsync(staff, app.Id, lab.TrustDomainId, lab.RecipeId);
 
         return app.ClientId;
     }

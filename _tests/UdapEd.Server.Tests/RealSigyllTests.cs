@@ -241,7 +241,7 @@ public class RealSigyllTests(RealSigyll sigyll) : IClassFixture<RealSigyll>
 
         var ordered = await Read<MyCertificate>(await person.PostAsJsonAsync(Mine, new MyCertificateRequest
         {
-            TrustDomain = sigyll.Sigyll.TrustDomain, Profile = sigyll.Sigyll.Profile, Label = "On its own", SubjectAltName = name
+            TrustDomainId = sigyll.Sigyll.TrustDomainId, ProfileId = sigyll.Sigyll.ProfileId, Label = "On its own", SubjectAltName = name
         }));
 
         ordered.KeyAlgorithm.ShouldBe("ECDSA-P384");

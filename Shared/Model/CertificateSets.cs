@@ -33,9 +33,15 @@ public class CertificateSetOffer
 /// <summary>A kind of set: the certificate service's recipe, as it describes it.</summary>
 public class CertificateSetKind
 {
+    /// <summary>The trust domain's id at the certificate service. It never changes; the name can.</summary>
+    public string TrustDomainId { get; set; } = string.Empty;
+
     public string TrustDomain { get; set; } = string.Empty;
 
-    /// <summary>The recipe's name at the certificate service.</summary>
+    /// <summary>The recipe's id at the certificate service. With <see cref="TrustDomainId"/>, what a request sends.</summary>
+    public string RecipeId { get; set; } = string.Empty;
+
+    /// <summary>The recipe's name at the certificate service, for people to read.</summary>
     public string Recipe { get; set; } = string.Empty;
 
     public string? Description { get; set; }
@@ -103,9 +109,10 @@ public class CertificateSetRequest
 {
     public const int MaxNameLength = 64;
 
-    public string TrustDomain { get; set; } = string.Empty;
+    /// <summary>With <see cref="RecipeId"/>, the ids of a <see cref="CertificateSetKind"/> that is offered.</summary>
+    public string TrustDomainId { get; set; } = string.Empty;
 
-    public string Recipe { get; set; } = string.Empty;
+    public string RecipeId { get; set; } = string.Empty;
 
     /// <summary>What the person calls the set.</summary>
     public string Name { get; set; } = string.Empty;
@@ -124,8 +131,16 @@ public class MyCertificateSet
 
     public string Name { get; set; } = string.Empty;
 
+    /// <summary>The trust domain's id at the certificate service; null when it is not known for an older set.</summary>
+    public string? TrustDomainId { get; set; }
+
+    /// <summary>What the trust domain was called when the set was made.</summary>
     public string TrustDomain { get; set; } = string.Empty;
 
+    /// <summary>The recipe's id at the certificate service; null when it is not known for an older set.</summary>
+    public string? RecipeId { get; set; }
+
+    /// <summary>What the recipe was called when the set was made.</summary>
     public string Recipe { get; set; } = string.Empty;
 
     /// <summary>The certificate service's id for the run that made the set.</summary>

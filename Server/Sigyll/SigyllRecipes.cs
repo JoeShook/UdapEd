@@ -35,8 +35,16 @@ public interface ISigyllRecipes
 /// <summary>A recipe UdapEd may run, as <c>GET /api/v1/recipes</c> describes it.</summary>
 public class SigyllRecipe
 {
+    /// <summary>The trust domain's id at Sigyll (<c>td_…</c>). It never changes; with <see cref="RecipeId"/>, the pair a run sends.</summary>
+    public string TrustDomainId { get; set; } = string.Empty;
+
+    /// <summary>What the trust domain is called now, for people to read. It can be renamed at the CA.</summary>
     public string TrustDomain { get; set; } = string.Empty;
 
+    /// <summary>The recipe's id at Sigyll (<c>rcp_…</c>). It never changes.</summary>
+    public string RecipeId { get; set; } = string.Empty;
+
+    /// <summary>What the recipe is called now, for people to read.</summary>
     public string Recipe { get; set; } = string.Empty;
 
     public string? Description { get; set; }
@@ -117,9 +125,10 @@ public record SigyllRecipeNamePatterns(string? Uri, string? Dns, string? Email);
 
 public class SigyllRecipeRunRequest
 {
-    public string TrustDomain { get; set; } = string.Empty;
+    /// <summary>With <see cref="RecipeId"/>, a pair from <c>GET /api/v1/recipes</c>.</summary>
+    public string TrustDomainId { get; set; } = string.Empty;
 
-    public string Recipe { get; set; } = string.Empty;
+    public string RecipeId { get; set; } = string.Empty;
 
     /// <summary>The names of the certificates that are expected to work.</summary>
     public List<SigyllSubjectAltName> SubjectAltNames { get; set; } = [];
@@ -138,7 +147,11 @@ public class SigyllRecipeManifest
 {
     public string RunId { get; set; } = string.Empty;
 
+    public string? TrustDomainId { get; set; }
+
     public string? TrustDomain { get; set; }
+
+    public string? RecipeId { get; set; }
 
     public string? Recipe { get; set; }
 
