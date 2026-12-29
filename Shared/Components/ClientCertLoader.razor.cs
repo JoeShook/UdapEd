@@ -91,6 +91,10 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
                 .. mine.Where(certificate => certificate.SetId == null).OrderBy(Rank),
                 .. mine.Where(certificate => certificate.SetId != null).GroupBy(certificate => certificate.SetId).SelectMany(set => set.OrderBy(Rank))
             ];
+            AppState.RevokedOwnCertificates = mine
+                .Where(certificate => certificate.State == MyCertificate.Revoked && certificate.Thumbprint.Length > 0)
+                .GroupBy(certificate => certificate.Thumbprint, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(same => same.Key, same => same.First().RevokedAt, StringComparer.OrdinalIgnoreCase);
             // Nothing that fails is chosen for the person: the one in use, else the newest good one, else none.
             _myCertificate = _myCertificates.FirstOrDefault(certificate => certificate.Active)
                              ?? _myCertificates.FirstOrDefault(certificate => !certificate.Failing);

@@ -35,6 +35,18 @@ public class CrlDescription
 
     public List<RevokedCertificate> Revoked { get; set; } = [];
 
+    /// <summary>
+    /// The serial number of the certificate the list was fetched for, hexadecimal as the list's entries are.
+    /// Set by the page that asked, so the answer to "is this certificate on it" can be shown; null when the
+    /// list was looked at on its own.
+    /// </summary>
+    public string? CheckedSerialNumber { get; set; }
+
+    /// <summary>The entry of <see cref="CheckedSerialNumber"/>; null when that certificate is not on the list, or none was named.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public RevokedCertificate? CheckedEntry =>
+        CheckedSerialNumber == null ? null : Revoked.FirstOrDefault(entry => string.Equals(entry.SerialNumber, CheckedSerialNumber, StringComparison.OrdinalIgnoreCase));
+
     public static CrlDescription Unreadable(string problem) => new() { Problem = problem };
 
     public static CrlDescription From(X509Crl crl) => new()

@@ -229,10 +229,18 @@ public partial class CertificateViewer : ComponentBase
         }
     }
 
-    private async Task ResolveCrl(string url)
+    /// <param name="url">Where the certificate says its issuer's revocation list is.</param>
+    /// <param name="serialNumber">The certificate's own serial number, so the list can say whether it is on it.</param>
+    private async Task ResolveCrl(string url, string? serialNumber)
     {
         await Infrastructure.ClearCrlCache(url);
         var crl = await Infrastructure.GetCrldata(url);
+
+        if (crl != null)
+        {
+            crl.CheckedSerialNumber = serialNumber;
+        }
+
         var crlFileCache = await Infrastructure.GetCryptNetUrlCache(url);
         await CrlResolvedEvent.InvokeAsync(crl);
         await CrlCachedEvent.InvokeAsync(crlFileCache);

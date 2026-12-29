@@ -118,6 +118,16 @@
                     </MudGrid>
                 }
 
+               @* One of the person's own certificates that UdapEd revoked: said here without fetching the list. *@
+               @if (_certificateView?.TableDisplay.FirstOrDefault() is { } shown && shown.TryGetValue("Thumbprint SHA1", out var thumbprint)
+                    && AppState?.IsRevokedOwnCertificate(thumbprint, out var revokedAt) == true)
+               {
+                   <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mx-2 mt-2" data-testid="certificate-viewer-revoked">
+                       This certificate of yours is revoked@(revokedAt is { } when ? $": {when.UtcDateTime:yyyy-MM-dd HH:mm} UTC" : null).
+                       Resolve its CRL distribution point below to see it on the issuer's list.
+                   </MudAlert>
+               }
+
                <MudGrid Class="pa-2" Spacing="2">
                    @if (_certificateView?.TableDisplay.Count > 0)
                    {
@@ -182,7 +192,7 @@
                                            <MudButton IconColor="Color.Info"
                                                       StartIcon=@Icons.Material.Filled.Launch
                                                       Size="Size.Small"
-                                                      OnClick="@(() => ResolveCrl(keyValuePair.Value))">
+                                                      OnClick="@(() => ResolveCrl(keyValuePair.Value, CertificateDisplayBuilder.SerialHexOf(_certificateView.TableDisplay.First())))">
                                                <MudText Color="Color.Info">Resolve</MudText>
                                            </MudButton>
                                            <MudButton IconColor="Color.Warning"

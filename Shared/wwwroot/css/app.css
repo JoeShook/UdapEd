@@ -1592,4 +1592,5 @@ textarea.pre {
 .udaped-crl-revoked li { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 8px 12px; }
 .udaped-crl-revoked li + li { border-top: 1px solid var(--mud-palette-lines-default); }
 .udaped-crl-revoked .udaped-crl-serial { flex: 1 1 100%; font-weight: 600; }
+.udaped-crl-revoked li.udaped-crl-checked { background: color-mix(in srgb, var(--mud-palette-error) 14%, transparent); }
 .udaped-crl-serial { font-family: var(--mud-typography-code-family, ui-monospace, Consolas, monospace); overflow-wrap: anywhere; word-break: break-all; }

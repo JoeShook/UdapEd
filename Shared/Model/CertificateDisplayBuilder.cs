@@ -95,10 +95,30 @@ public class CertificateDisplayBuilder
         return $"{oid.FriendlyName} ({key?.KeySize})";
     }
 
+    private const string SerialHexLabel = "Hex : ";
+
+    /// <summary>
+    /// A serial number as hexadecimal the way a revocation list is shown: upper case, whole bytes, and without
+    /// the zero byte its encoding puts in front of a number whose first bit is set. That byte only says the
+    /// number is positive; it is not part of it, and with it a serial number does not look like its entry in a list.
+    /// </summary>
+    public static string SerialHex(string hex)
+    {
+        var digits = hex.Trim().TrimStart('0').ToUpperInvariant();
+
+        return digits.Length == 0 ? "00" : digits.Length % 2 == 0 ? digits : "0" + digits;
+    }
+
+    /// <summary>The serial number, as <see cref="SerialHex"/> gives it, from a certificate's displayed fields; null when it is not there.</summary>
+    public static string? SerialHexOf(IReadOnlyDictionary<string, string> display) =>
+        display.TryGetValue("Serial Number", out var shown)
+            ? shown.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.StartsWith(SerialHexLabel, StringComparison.Ordinal))?[SerialHexLabel.Length..].Trim()
+            : null;
+
     private string GetSerialNumber(X509Certificate2 cert)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"Hex : {cert.SerialNumber}");
+        sb.AppendLine($"{SerialHexLabel}{SerialHex(cert.SerialNumber)}");
         sb.AppendLine($"Decimal : {new BigInteger(cert.GetSerialNumber())}");
 
         return sb.ToString();
