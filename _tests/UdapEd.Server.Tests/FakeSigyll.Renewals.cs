@@ -74,7 +74,7 @@ public sealed partial class FakeSigyll
     /// <summary>What a certificate of this entry is made from now: 16 lower case hex digits.</summary>
     public string Fingerprint(FakeRecipe recipe, FakeRecipeEntry entry)
     {
-        var madeFrom = JsonSerializer.SerializeToUtf8Bytes(new { entry, edits = _profileEdits.GetValueOrDefault((recipe.TrustDomain, FakeRecipe.Profile)) });
+        var madeFrom = JsonSerializer.SerializeToUtf8Bytes(new { entry, edits = _profileEdits.GetValueOrDefault((recipe.TrustDomain, entry.Profile)) });
 
         return Convert.ToHexStringLower(SHA256.HashData(madeFrom))[..16];
     }
@@ -170,7 +170,7 @@ public sealed partial class FakeSigyll
             return (Problem(409, "entry-gone", "The recipe no longer has this certificate.", $"Recipe '{recipe.Name}' has no '{label}' any more."), null);
         }
 
-        if (KeyRefusal((recipe.TrustDomain, FakeRecipe.Profile), entry.KeyAlgorithm) is { } keyRefused)
+        if (KeyRefusal((recipe.TrustDomain, entry.Profile), entry.KeyAlgorithm) is { } keyRefused)
         {
             return (Problem(400, "key-not-allowed", "The profile does not allow that key.", keyRefused), null);
         }
