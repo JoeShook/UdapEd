@@ -209,6 +209,9 @@ public class MyCertificate
 
     public string? SetName { get; set; }
 
+    /// <summary>What the recipe the set was made from was called then, for example "Fhirlabs SSRAA Test Suite".</summary>
+    public string? SetRecipe { get; set; }
+
     /// <summary>False for a certificate of a set that was made wrong on purpose.</summary>
     // Always written: the server leaves out a value that is the type's default, and this one's is not false.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)]

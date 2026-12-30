@@ -6,34 +6,50 @@
 @if (_myCertificates.Count > 0)
 {
     <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="my-2" data-testid="cert-mine">
-        <div style="width: 340px; max-width: 100%;">
+        <div style="width: 560px; max-width: 100%;">
             <MudSelect T="MyCertificate" @bind-Value="_myCertificate" Label="Use one of my certificates" Variant="Variant.Outlined" Margin="Margin.Dense"
-                       ToStringFunc="@(certificate => certificate == null ? string.Empty : $"{Failing(certificate)}{InSet(certificate)}{certificate.Label} ({certificate.TrustDomain})")"
+                       ToStringFunc="@(certificate => certificate == null ? string.Empty : $"{Failing(certificate)}{certificate.Label}")"
+                       HelperText="@Picked(_myCertificate)" MaxHeight="620" PopoverClass="udaped-cert-picker"
                        data-testid="cert-mine-select">
-                @for (var index = 0; index < _myCertificates.Count; index++)
+                @foreach (var community in _communities)
                 {
-                    var certificate = _myCertificates[index];
+                    @* The community, above everything of the person's in it. It is not a choice. *@
+                    <div class="udaped-cert-picker-community" role="presentation" data-testid="cert-mine-community">@community.TrustDomain</div>
 
-                    @if (certificate.SetId != null && (index == 0 || _myCertificates[index - 1].SetId != certificate.SetId))
+                    @if (community.Own.Count > 0)
                     {
-                        @* The name of the set, above its certificates. It is not a choice. *@
-                        <div class="mud-typography mud-typography-caption mud-text-secondary px-4 pt-2" role="presentation"
-                             data-testid="@($"cert-mine-set-{certificate.SetId:N}")">Set: @certificate.SetName</div>
+                        <div class="udaped-cert-picker-group" role="presentation">Ordered by you</div>
+                        <div class="udaped-cert-picker-own">
+                            @foreach (var certificate in community.Own)
+                            {
+                                @Choice(certificate)
+                            }
+                        </div>
                     }
 
-                    <MudSelectItem T="MyCertificate" Value="certificate" data-testid="@($"cert-mine-{certificate.Id:N}")" data-certificate-state="@certificate.State"
-                                   data-expected-to-work="@(certificate.ExpectedToWork ? "true" : "false")">
-                        @certificate.Label <span class="mud-text-secondary">(@certificate.TrustDomain)</span>
-                        @if (certificate.State != MyCertificate.Issued)
-                        {
-                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="my-0 ml-2"
-                                     Color="@(certificate.State == MyCertificate.Revoked ? Color.Error : Color.Warning)">@certificate.State</MudChip>
-                        }
-                        else if (!certificate.ExpectedToWork)
-                        {
-                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="my-0 ml-2" Color="Color.Warning">made to fail</MudChip>
-                        }
-                    </MudSelectItem>
+                    @foreach (var suite in community.Suites)
+                    {
+                        @* A set made from a recipe: boxed, so it is not mistaken for what the person ordered. *@
+                        <div class="udaped-cert-picker-suite" data-testid="@($"cert-mine-set-{suite.Id:N}")">
+                            <div class="udaped-cert-picker-suite-head" role="presentation">
+                                <span><span class="udaped-cert-picker-tag">Test suite</span><b>@suite.Title</b></span>
+                                <span class="udaped-cert-picker-meta">@suite.Summary</span>
+                            </div>
+                            <div class="udaped-cert-picker-suite-sub" role="presentation">Made for you: certificates that work, and ones a server should refuse.</div>
+                            @foreach (var certificate in suite.Working)
+                            {
+                                @Choice(certificate)
+                            }
+                            @if (suite.Failing.Count > 0)
+                            {
+                                <div class="udaped-cert-picker-fails" role="presentation">Made to fail</div>
+                                @foreach (var certificate in suite.Failing)
+                                {
+                                    @Choice(certificate)
+                                }
+                            }
+                        </div>
+                    }
                 }
             </MudSelect>
         </div>
@@ -107,4 +123,24 @@
             Certificate revoked@(revokedAt is { } when ? $" {when.UtcDateTime:yyyy-MM-dd HH:mm} UTC" : null). A server that checks revocation refuses it.
         </MudAlert>
     }
+}
+
+@code {
+    /// <summary>One certificate in the list: its name and how it fails, its key and dates, and the name it carries.</summary>
+    private RenderFragment Choice(MyCertificate certificate) =>
+        @<MudSelectItem T="MyCertificate" Value="certificate" data-testid="@($"cert-mine-{certificate.Id:N}")" data-certificate-state="@certificate.State"
+                        data-expected-to-work="@(certificate.ExpectedToWork ? "true" : "false")">
+            <div class="udaped-cert-picker-item">
+                <div class="udaped-cert-picker-name">
+                    @certificate.Label
+                    @if (FailureLabel(certificate) is { } failure)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="my-0 ml-2"
+                                 Color="@(certificate.State == MyCertificate.Revoked ? Color.Error : Color.Warning)">@failure</MudChip>
+                    }
+                </div>
+                <div class="udaped-cert-picker-meta">@KeyAndDates(certificate)</div>
+                <div class="udaped-cert-picker-san">@NamesText(certificate)</div>
+            </div>
+        </MudSelectItem>;
 }

@@ -45,6 +45,9 @@ public sealed record SetMembership(
     /// its profile does. Null when the certificate service did not say.
     /// </summary>
     public string? Fingerprint { get; init; }
+
+    /// <summary>What the set's recipe was called when the set was made. Read with the certificate; not written with it.</summary>
+    public string? Recipe { get; init; }
 }
 
 /// <summary>
@@ -57,7 +60,8 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
         "c.id, c.label, c.trust_domain, c.profile, c.subject_alt_name, c.serial_number, c.thumbprint, c.key_algorithm, c.not_before, c.not_after, " +
         "c.certificate_pem, c.chain_pem, c.vault_reference, c.state, c.created_at, c.revoked_at, c.subject_alt_names, " +
         "c.set_id, c.entry_label, c.expected_to_work, c.fault_code, c.fault_description, c.warning, " +
-        "(SELECT s.name FROM udaped.account_certificate_set s WHERE s.id = c.set_id), c.entry_fingerprint";
+        "(SELECT s.name FROM udaped.account_certificate_set s WHERE s.id = c.set_id), c.entry_fingerprint, " +
+        "(SELECT s.recipe FROM udaped.account_certificate_set s WHERE s.id = c.set_id)";
 
     private static readonly JsonSerializerOptions Names = new(JsonSerializerDefaults.Web);
 
@@ -271,7 +275,7 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
             ? null
             : new SetMembership(
                 reader.GetGuid(17), Text(reader, 18) ?? string.Empty, reader.GetBoolean(19),
-                Text(reader, 20), Text(reader, 21), Text(reader, 22), Text(reader, 23)) { Fingerprint = Text(reader, 24) }
+                Text(reader, 20), Text(reader, 21), Text(reader, 22), Text(reader, 23)) { Fingerprint = Text(reader, 24), Recipe = Text(reader, 25) }
     };
 
     internal static string? Text(NpgsqlDataReader reader, int column) => reader.IsDBNull(column) ? null : reader.GetString(column);

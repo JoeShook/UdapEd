@@ -213,6 +213,36 @@ public partial class AccountCertificateTests
         again.Certificates.Select(certificate => certificate.Label).ShouldBe(["valid", "expired", "revoked", "wrong-name"]);
     }
 
+    [Fact]
+    public async Task TheCertificatesOfASetAreListedWithItsNameAndTheNameOfItsRecipe()
+    {
+        _sigyll.GrantRecipe(Domain, Recipe);
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+        await MakeSet(person, "Connectathon");
+
+        var listed = await List(person);
+
+        listed.Count.ShouldBe(4);
+        listed.ShouldAllBe(certificate => certificate.SetName == "Connectathon" && certificate.SetRecipe == Recipe);
+    }
+
+    [Fact]
+    public async Task ACertificateOrderedOnItsOwnIsListedWithNoRecipeAlsoNextToASet()
+    {
+        _sigyll.GrantRecipe(Domain, Recipe);
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+        await MakeSet(person);
+        var ordered = await Order(person);
+
+        var alone = (await List(person)).Single(certificate => certificate.Id == ordered.Id);
+
+        alone.SetId.ShouldBeNull();
+        alone.SetName.ShouldBeNull();
+        alone.SetRecipe.ShouldBeNull();
+    }
+
     [Theory]
     [InlineData(null, 120)]
     [InlineData("300", 300)]

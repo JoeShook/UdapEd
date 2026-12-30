@@ -72,7 +72,7 @@ public partial class Certificates
         new("tefca", "TEFCA mock", "TEFCA: Mock TEFCA community",
             "Build a server certificate for your FHIR endpoint, or a client certificate that carries every exchange purpose code.",
             "tefca://test-community", ["RSA"]),
-        new("ready-made", "SSRAA", "Ready-made test certificates",
+        new("ready-made", "SSRAA", "SSRAA: FhirLabs test suite",
             "Client certificates for success and failure cases: expired, revoked, mismatched names.",
             "udap://fhirlabs.net/", ["RSA", "ECDSA"]),
         new("ssraa-pqc", "SSRAA · post-quantum", "FhirLabs post-quantum community",

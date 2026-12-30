@@ -473,7 +473,7 @@ public sealed partial class CertificateSetService(
                 "Set {RunId} ({Recipe} in {TrustDomain}) was made for an account: {Kept} certificates kept, {Failed} not made, complete {Complete}",
                 set.RunId, set.Recipe, set.TrustDomain, kept.Count, set.Failed.Count, set.Complete);
 
-            return Shown(set, kept.Select(certificate => certificate with { Set = certificate.Set! with { SetName = name } }), now);
+            return Shown(set, kept.Select(certificate => certificate with { Set = certificate.Set! with { SetName = name, Recipe = set.Recipe } }), now);
         }
         catch (Exception ex)
         {
