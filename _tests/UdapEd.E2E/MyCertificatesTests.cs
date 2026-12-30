@@ -134,8 +134,12 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
 
             // Registration page: the certificate is offered, and using it loads it with its key.
             await ui.NavigateAsync("udapRegistration", "cert-mine-select");
+            // The headings of the list belong to the open list alone: none of them shows in the page while it is closed.
+            await Assertions.Expect(ui.ByTestId("cert-mine-community").First).Not.ToBeVisibleAsync();
             await ui.ByTestId("cert-mine-select").First.ClickAsync();
+            await Assertions.Expect(ui.ByTestId("cert-mine-community").First).ToBeVisibleAsync();
             await ui.ByTestId($"cert-mine-{id}").ClickAsync();
+            await Assertions.Expect(ui.ByTestId("cert-mine-community").First).Not.ToBeVisibleAsync();
             await ui.ByTestId("cert-mine-use").ClickAsync();
             await Assertions.Expect(ui.ByTestId("cert-thumbprint")).ToHaveTextAsync(thumbprint, new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
             await Assertions.Expect(ui.ByTestId("cert-subject-alt-names")).ToContainTextAsync(subjectAltName);

@@ -14,41 +14,41 @@
                 @foreach (var community in _communities)
                 {
                     @* The community, above everything of the person's in it. It is not a choice. *@
-                    <div class="udaped-cert-picker-community" role="presentation" data-testid="cert-mine-community">@community.TrustDomain</div>
+                    <SelectChrome Class="udaped-cert-picker-community" data-testid="cert-mine-community">@community.TrustDomain</SelectChrome>
 
                     @if (community.Own.Count > 0)
                     {
-                        <div class="udaped-cert-picker-group" role="presentation">Ordered by you</div>
-                        <div class="udaped-cert-picker-own">
+                        <SelectChrome Class="udaped-cert-picker-group">Ordered by you</SelectChrome>
+                        <SelectChrome Class="udaped-cert-picker-own" HoldsItems="true">
                             @foreach (var certificate in community.Own)
                             {
                                 @Choice(certificate)
                             }
-                        </div>
+                        </SelectChrome>
                     }
 
                     @foreach (var suite in community.Suites)
                     {
                         @* A set made from a recipe: boxed, so it is not mistaken for what the person ordered. *@
-                        <div class="udaped-cert-picker-suite" data-testid="@($"cert-mine-set-{suite.Id:N}")">
-                            <div class="udaped-cert-picker-suite-head" role="presentation">
+                        <SelectChrome Class="udaped-cert-picker-suite" HoldsItems="true" data-testid="@($"cert-mine-set-{suite.Id:N}")">
+                            <SelectChrome Class="udaped-cert-picker-suite-head">
                                 <span><span class="udaped-cert-picker-tag">Test suite</span><b>@suite.Title</b></span>
                                 <span class="udaped-cert-picker-meta">@suite.Summary</span>
-                            </div>
-                            <div class="udaped-cert-picker-suite-sub" role="presentation">Made for you: certificates that work, and ones a server should refuse.</div>
+                            </SelectChrome>
+                            <SelectChrome Class="udaped-cert-picker-suite-sub">Made for you: certificates that work, and ones a server should refuse.</SelectChrome>
                             @foreach (var certificate in suite.Working)
                             {
                                 @Choice(certificate)
                             }
                             @if (suite.Failing.Count > 0)
                             {
-                                <div class="udaped-cert-picker-fails" role="presentation">Made to fail</div>
+                                <SelectChrome Class="udaped-cert-picker-fails">Made to fail</SelectChrome>
                                 @foreach (var certificate in suite.Failing)
                                 {
                                     @Choice(certificate)
                                 }
                             }
-                        </div>
+                        </SelectChrome>
                     }
                 }
             </MudSelect>
