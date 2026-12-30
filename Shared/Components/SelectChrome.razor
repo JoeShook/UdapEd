@@ -1,0 +1,26 @@
+@* Markup inside a MudSelect that is not a choice: a heading, or a box around some of the choices.
+   MudSelect renders its content twice: in the list, and once more in the page itself, only to look up what a
+   chosen item shows. Items render nothing there; plain markup would show in the page. So this renders its
+   element in the list only, and in the page nothing but the items it holds. *@
+@if (!HideContent)
+{
+    <div class="@Class" role="@(HoldsItems ? null : "presentation")" @attributes="Attributes">@ChildContent</div>
+}
+else if (HoldsItems)
+{
+    @ChildContent
+}
+
+@code {
+    // The name MudSelect cascades to its items for the render that is not shown.
+    [CascadingParameter(Name = "HideContent")] private bool HideContent { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>True when the content holds select items, which must still be rendered for the lookup.</summary>
+    [Parameter] public bool HoldsItems { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? Attributes { get; set; }
+}
