@@ -162,6 +162,18 @@ public class MyCertificateSet
     /// <summary>The certificates that were not made, with the certificate service's reason.</summary>
     public List<CertificateSetFailure> Failed { get; set; } = [];
 
+    /// <summary>
+    /// What the recipe makes now that the set has no certificate of: an entry added to the recipe since, or one
+    /// whose certificate the person deleted. They can be added without making the rest again.
+    /// </summary>
+    public List<CertificateSetEntry> NewEntries { get; set; } = [];
+
+    /// <summary>
+    /// What the certificate service could not make of what was just asked to be added, with its reason. Only in
+    /// the answer to that request; those entries are still in <see cref="NewEntries"/>.
+    /// </summary>
+    public List<CertificateSetFailure> NotAdded { get; set; } = [];
+
     /// <summary>How the request went; only in the answer to the request that asked for it.</summary>
     public CertificateMechanics? Mechanics { get; set; }
 }

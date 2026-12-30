@@ -90,6 +90,15 @@ public class MyCertificateSetService(HttpClient http) : IMyCertificateSetService
             await response.Content.ReadAsByteArrayAsync());
     }
 
+    public async Task<MyCertificateSet> AddNewAsync(Guid id)
+    {
+        using var response = await http.PostAsync($"{Sets}/{id}/add-new", null);
+
+        return response.IsSuccessStatusCode
+            ? (await response.Content.ReadFromJsonAsync<MyCertificateSet>())!
+            : throw new InvalidOperationException(Reason(response, await response.Content.ReadAsStringAsync()));
+    }
+
     public async Task DeleteAsync(Guid id)
     {
         using var response = await http.DeleteAsync($"{Sets}/{id}");

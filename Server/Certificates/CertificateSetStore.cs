@@ -28,6 +28,9 @@ public sealed record StoredCertificateSet(
     /// by. Null for a set from before the certificate service gave ids whose recipe is not granted any more.
     /// </summary>
     public RecipeKey? Made { get; init; }
+
+    /// <summary>The names the set was asked for with. Null for a set made before they were kept.</summary>
+    public IReadOnlyList<CertificateName>? Names { get; init; }
 }
 
 /// <summary>A recipe by the certificate service's ids, which stay the same when it or its trust domain is renamed.</summary>
@@ -39,7 +42,7 @@ public readonly record struct RecipeKey(string TrustDomainId, string RecipeId);
 /// </summary>
 public sealed class CertificateSetStore(UdapEdDataSource database)
 {
-    private const string Columns = "id, name, trust_domain, recipe, run_id, complete, failed, created_at, trust_domain_id, recipe_id";
+    private const string Columns = "id, name, trust_domain, recipe, run_id, complete, failed, created_at, trust_domain_id, recipe_id, subject_alt_names";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -109,8 +112,8 @@ public sealed class CertificateSetStore(UdapEdDataSource database)
         var insert = new NpgsqlBatchCommand(
             """
             INSERT INTO udaped.account_certificate_set
-                (id, issuer, subject, name, trust_domain, recipe, run_id, complete, failed, created_at, trust_domain_id, recipe_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                (id, issuer, subject, name, trust_domain, recipe, run_id, complete, failed, created_at, trust_domain_id, recipe_id, subject_alt_names)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
             """);
         insert.Parameters.AddWithValue(set.Id);
         insert.Parameters.AddWithValue(issuer);
@@ -124,6 +127,10 @@ public sealed class CertificateSetStore(UdapEdDataSource database)
         insert.Parameters.Add(AccountCertificateStore.Time(set.CreatedAt));
         insert.Parameters.AddWithValue((object?)set.Made?.TrustDomainId ?? DBNull.Value);
         insert.Parameters.AddWithValue((object?)set.Made?.RecipeId ?? DBNull.Value);
+        insert.Parameters.Add(new NpgsqlParameter
+        {
+            Value = set.Names == null ? DBNull.Value : JsonSerializer.Serialize(set.Names, Json), NpgsqlDbType = NpgsqlDbType.Jsonb
+        });
         batch.BatchCommands.Add(insert);
 
         foreach (var certificate in certificates)
@@ -176,6 +183,7 @@ public sealed class CertificateSetStore(UdapEdDataSource database)
     {
         Made = AccountCertificateStore.Text(reader, 8) is { } trustDomainId && AccountCertificateStore.Text(reader, 9) is { } recipeId
             ? new RecipeKey(trustDomainId, recipeId)
-            : null
+            : null,
+        Names = AccountCertificateStore.Text(reader, 10) is { } names ? JsonSerializer.Deserialize<List<CertificateName>>(names, Json) : null
     };
 }

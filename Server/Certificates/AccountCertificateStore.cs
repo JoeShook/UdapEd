@@ -48,6 +48,12 @@ public sealed record SetMembership(
 
     /// <summary>What the set's recipe was called when the set was made. Read with the certificate; not written with it.</summary>
     public string? Recipe { get; init; }
+
+    /// <summary>
+    /// The certificate service's id for the recipe's entry (<c>rce_…</c>): it stays the same when the entry is
+    /// edited or relabelled. Null when the certificate service did not say.
+    /// </summary>
+    public string? EntryId { get; init; }
 }
 
 /// <summary>
@@ -61,7 +67,7 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
         "c.certificate_pem, c.chain_pem, c.vault_reference, c.state, c.created_at, c.revoked_at, c.subject_alt_names, " +
         "c.set_id, c.entry_label, c.expected_to_work, c.fault_code, c.fault_description, c.warning, " +
         "(SELECT s.name FROM udaped.account_certificate_set s WHERE s.id = c.set_id), c.entry_fingerprint, " +
-        "(SELECT s.recipe FROM udaped.account_certificate_set s WHERE s.id = c.set_id)";
+        "(SELECT s.recipe FROM udaped.account_certificate_set s WHERE s.id = c.set_id), c.entry_id";
 
     private static readonly JsonSerializerOptions Names = new(JsonSerializerDefaults.Web);
 
@@ -118,6 +124,38 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
         await batch.ExecuteNonQueryAsync(token);
     }
 
+    /// <summary>Records certificates that join a set that is already there: all of them, or none.</summary>
+    public async Task InsertAsync(string issuer, string subject, IEnumerable<StoredAccountCertificate> certificates, CancellationToken token = default)
+    {
+        await using var batch = database.Source.CreateBatch();
+
+        foreach (var certificate in certificates)
+        {
+            batch.BatchCommands.Add(Insert(issuer, subject, certificate));
+        }
+
+        await batch.ExecuteNonQueryAsync(token);
+    }
+
+    /// <summary>
+    /// Gives certificates made before the certificate service gave entry ids the id of their entry. One that
+    /// has an id keeps it.
+    /// </summary>
+    public async Task AdoptEntryIdsAsync(IReadOnlyCollection<(Guid Id, string EntryId)> adopted, CancellationToken token = default)
+    {
+        await using var batch = database.Source.CreateBatch();
+
+        foreach (var (id, entryId) in adopted)
+        {
+            var command = new NpgsqlBatchCommand("UPDATE udaped.account_certificate SET entry_id = $2 WHERE id = $1 AND entry_id IS NULL");
+            command.Parameters.AddWithValue(id);
+            command.Parameters.AddWithValue(entryId);
+            batch.BatchCommands.Add(command);
+        }
+
+        await batch.ExecuteNonQueryAsync(token);
+    }
+
     /// <summary>
     /// The statement that records one certificate, for a batch: a certificate asked for on its own is a batch
     /// of one, and a set is recorded as one batch with all its certificates, so all of it is written or none.
@@ -129,8 +167,8 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
             INSERT INTO udaped.account_certificate
                 (id, issuer, subject, label, trust_domain, profile, subject_alt_name, serial_number, thumbprint, key_algorithm,
                  not_before, not_after, certificate_pem, chain_pem, vault_reference, created_at, state, revoked_at, subject_alt_names,
-                 set_id, entry_label, expected_to_work, fault_code, fault_description, warning, entry_fingerprint)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26)
+                 set_id, entry_label, expected_to_work, fault_code, fault_description, warning, entry_fingerprint, entry_id)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
             """);
         command.Parameters.AddWithValue(certificate.Id);
         command.Parameters.AddWithValue(issuer);
@@ -162,6 +200,7 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
         command.Parameters.Add(Nullable(certificate.Set?.FaultDescription, NpgsqlDbType.Text));
         command.Parameters.Add(Nullable(certificate.Set?.Warning, NpgsqlDbType.Text));
         command.Parameters.Add(Nullable(certificate.Set?.Fingerprint, NpgsqlDbType.Text));
+        command.Parameters.Add(Nullable(certificate.Set?.EntryId, NpgsqlDbType.Text));
 
         return command;
     }
@@ -181,7 +220,7 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
             SET profile = $5, subject_alt_name = $6, serial_number = $7, thumbprint = $8, key_algorithm = $9, not_before = $10,
                 not_after = $11, certificate_pem = $12, chain_pem = $13, vault_reference = $14, created_at = $15, state = $16,
                 revoked_at = $17, subject_alt_names = $18, expected_to_work = $19, fault_code = $20, fault_description = $21,
-                warning = $22, entry_fingerprint = $23
+                warning = $22, entry_fingerprint = $23, entry_id = COALESCE($24, entry_id)
             WHERE issuer = $1 AND subject = $2 AND id = $3 AND vault_reference = $4
             """);
         command.Parameters.AddWithValue(issuer);
@@ -207,6 +246,7 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
         command.Parameters.Add(Nullable(renewed.Set?.FaultDescription, NpgsqlDbType.Text));
         command.Parameters.Add(Nullable(renewed.Set?.Warning, NpgsqlDbType.Text));
         command.Parameters.Add(Nullable(renewed.Set?.Fingerprint, NpgsqlDbType.Text));
+        command.Parameters.Add(Nullable(renewed.Set?.EntryId, NpgsqlDbType.Text));
 
         return await command.ExecuteNonQueryAsync(token) > 0;
     }
@@ -275,7 +315,7 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
             ? null
             : new SetMembership(
                 reader.GetGuid(17), Text(reader, 18) ?? string.Empty, reader.GetBoolean(19),
-                Text(reader, 20), Text(reader, 21), Text(reader, 22), Text(reader, 23)) { Fingerprint = Text(reader, 24), Recipe = Text(reader, 25) }
+                Text(reader, 20), Text(reader, 21), Text(reader, 22), Text(reader, 23)) { Fingerprint = Text(reader, 24), Recipe = Text(reader, 25), EntryId = Text(reader, 26) }
     };
 
     internal static string? Text(NpgsqlDataReader reader, int column) => reader.IsDBNull(column) ? null : reader.GetString(column);

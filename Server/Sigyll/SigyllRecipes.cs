@@ -85,6 +85,12 @@ public class SigyllRecipeNames
 /// <summary>One certificate of a recipe: what it will be. The manifest of a run repeats these and adds what was made.</summary>
 public class SigyllRecipeCertificate
 {
+    /// <summary>
+    /// The entry's id at Sigyll (<c>rce_…</c>). It stays the same through any edit of the entry, its label
+    /// included. Null from a Sigyll that does not say.
+    /// </summary>
+    public string? Id { get; set; }
+
     public string Label { get; set; } = string.Empty;
 
     /// <summary>The P12's name in the zip. Null in a manifest for a certificate that was not made.</summary>
@@ -137,6 +143,12 @@ public class SigyllRecipeRunRequest
     public string P12Password { get; set; } = string.Empty;
 
     public string? Requester { get; set; }
+
+    /// <summary>
+    /// The entries to make (<see cref="SigyllRecipeCertificate.Id"/>), each once; null for the whole recipe.
+    /// Only for a Sigyll whose recipes list ids: an older one makes the whole recipe whatever is sent.
+    /// </summary>
+    public List<string>? EntryIds { get; set; }
 }
 
 /// <summary>What a run made: its manifest, and the P12 of every certificate that was made, by file name.</summary>

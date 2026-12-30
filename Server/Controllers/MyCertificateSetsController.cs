@@ -108,6 +108,33 @@ public class MyCertificateSetsController : ControllerBase
         }
     }
 
+    /// <summary>Has the certificate service make what the set's recipe makes and the set has no certificate of, and adds it to the set.</summary>
+    [HttpPost("{id:guid}/add-new")]
+    public async Task<ActionResult<MyCertificateSet>> AddNew(Guid id, CancellationToken token)
+    {
+        if (Who(out var sets, out var owner) is { } refusal)
+        {
+            return refusal;
+        }
+
+        try
+        {
+            if (await sets.AddNewAsync(owner, id, token) is not { } set)
+            {
+                return NotFound();
+            }
+
+            await sets.MarkChangedAsync([set], token);
+            MarkActive(set);
+
+            return set;
+        }
+        catch (AccountCertificateException ex)
+        {
+            return Refused(ex);
+        }
+    }
+
     /// <summary>
     /// The whole set as one zip of PKCS #12 files under the password in the request, with a note that says what
     /// each is. The password comes in the body and the keys leave only in the files: neither is logged or kept.

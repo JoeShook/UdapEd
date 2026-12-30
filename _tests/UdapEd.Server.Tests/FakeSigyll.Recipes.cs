@@ -12,6 +12,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace UdapEd.Server.Tests;
 
@@ -23,6 +24,10 @@ public sealed record FakeRecipeEntry(
     public const string Revoked = "revoked";
     public const string WrongName = "wrongName";
     public const string Untrusted = "untrusted";
+
+    /// <summary>Its own for good: a copy made to edit the entry, its label included, keeps it. No part of what the certificate is made from.</summary>
+    [JsonIgnore]
+    public string Id { get; init; } = $"rce_{Guid.NewGuid():N}";
 
     /// <summary>False for the one kind of certificate no authority holds, so none can revoke.</summary>
     public bool Revocable => Fault != Untrusted;
@@ -111,6 +116,12 @@ public sealed partial class FakeSigyll
     /// <summary>How many times the recipes were asked for.</summary>
     public int RecipesRead { get; private set; }
 
+    /// <summary>
+    /// False for a Sigyll from before 1.80: it gives a recipe's entries no ids, and makes the whole recipe whatever
+    /// <c>entryIds</c> says, a field it does not know.
+    /// </summary>
+    public bool GivesEntryIds { get; set; } = true;
+
     /// <summary>How many runs made certificates.</summary>
     public int Runs { get; private set; }
 
@@ -182,6 +193,7 @@ public sealed partial class FakeSigyll
     {
         var described = Described(entry);
         SaySince170(described, "fingerprint", Fingerprint(recipe, entry));
+        SaySince180(described, "id", entry.Id);
 
         return described;
     }
@@ -219,6 +231,36 @@ public sealed partial class FakeSigyll
             "email" when at > 0 => $"{value[..at]}+{label}@{value[(at + 1)..]}",
             _ => $"{value.TrimEnd('/')}/{label}"
         };
+    }
+
+    /// <summary>
+    /// The entries a run is to make, in the recipe's order: all of them, or only those <c>entryIds</c> names. Or
+    /// the refusal: an id the recipe does not have, one sent twice, none at all, and an authority too old for it.
+    /// </summary>
+    private (HttpResponseMessage? Problem, List<FakeRecipeEntry> Entries) AskedFor(JsonElement run, FakeRecipe recipe)
+    {
+        if (!GivesEntryIds || Age == SigyllAge.OldPortal || !run.TryGetProperty("entryIds", out var given))
+        {
+            return (null, recipe.Entries);
+        }
+
+        if (Age == SigyllAge.OldAuthority)
+        {
+            return (Problem(400, "issuance-refused", "The CA refused.", "It cannot make only some of a recipe."), []);
+        }
+
+        var ids = given.EnumerateArray().Select(id => id.GetString()).ToList();
+        var wrong = ids switch
+        {
+            [] => "entryIds is empty. Leave it out to make the whole recipe.",
+            _ when ids.FirstOrDefault(id => recipe.Entries.All(entry => entry.Id != id)) is { } unknown => $"The recipe has no entry '{unknown}'.",
+            _ when ids.Distinct().Count() != ids.Count => "entryIds holds an id twice.",
+            _ => null
+        };
+
+        return wrong == null
+            ? (null, [.. recipe.Entries.Where(entry => ids.Contains(entry.Id))])
+            : (Problem(400, "invalid-request", "The request is not valid.", wrong), []);
     }
 
     private async Task<HttpResponseMessage> Run(HttpRequestMessage request, DateTimeOffset now)
@@ -279,6 +321,13 @@ public sealed partial class FakeSigyll
                 $"This app may ask only for uri names that start with {string.Join(" or ", UriPrefixes)}. Not allowed: {string.Join(", ", notAllowed)}.");
         }
 
+        var (refused, entries) = AskedFor(run, recipe);
+
+        if (refused != null)
+        {
+            return refused;
+        }
+
         var key = request.Headers.TryGetValues("Idempotency-Key", out var keys) ? keys.Single() : null;
         LastIdempotencyKey = key;
 
@@ -293,7 +342,7 @@ public sealed partial class FakeSigyll
         }
 
         // Every key is held to the profile before the first certificate is made, so nothing is left half done.
-        if (recipe.Entries.FirstOrDefault(entry => KeyRefusal((recipe.TrustDomain, entry.Profile), entry.KeyAlgorithm) != null) is { } misfit)
+        if (entries.FirstOrDefault(entry => KeyRefusal((recipe.TrustDomain, entry.Profile), entry.KeyAlgorithm) != null) is { } misfit)
         {
             return Problem(400, "recipe-failed", "The CA did not run the recipe. Nothing was issued.",
                 $"Recipe '{recipeName}' can't be run: '{misfit.Label}' asks for a key its profile no longer allows. {KeyRefusal((recipe.TrustDomain, misfit.Profile), misfit.KeyAlgorithm)}");
@@ -306,7 +355,7 @@ public sealed partial class FakeSigyll
         var serials = new List<string>();
         var complete = true;
 
-        foreach (var entry in recipe.Entries)
+        foreach (var entry in entries)
         {
             if (FailingEntries.Contains(entry.Label))
             {
@@ -431,7 +480,8 @@ public sealed partial class FakeSigyll
         var place = new Dictionary<string, object?> { ["runId"] = runId, ["label"] = entry.Label, ["fault"] = entry.Fault };
         SaySince170(place, "version", recipe.Version);
         SaySince170(place, "fingerprint", Fingerprint(recipe, entry));
-        _madeFrom[certificate.SerialNumber] = (recipe, entry.Label, runId);
+        SaySince180(place, "entryId", entry.Id);
+        _madeFrom[certificate.SerialNumber] = (recipe, entry, runId);
 
         // What Sigyll remembers of it, and so what a later read or a revoke finds: never the key or the file.
         _certificates[certificate.SerialNumber] = new Dictionary<string, object?>

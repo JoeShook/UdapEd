@@ -41,6 +41,9 @@ public interface IMyCertificateSetService
 
     /// <summary>Revokes what is still good of the set and removes all of it for good; the private keys are destroyed.</summary>
     Task DeleteAsync(Guid id);
+
+    /// <summary>Adds to the set what its recipe makes and the set has no certificate of (<see cref="MyCertificateSet.NewEntries"/>).</summary>
+    Task<MyCertificateSet> AddNewAsync(Guid id);
 }
 
 /// <summary>For hosts that keep no certificates for a person, such as the desktop app.</summary>
@@ -59,4 +62,6 @@ public class NullMyCertificateSetService : IMyCertificateSetService
     public Task<DownloadedFile> DownloadAsync(Guid id, string password) => throw new NotSupportedException();
 
     public Task DeleteAsync(Guid id) => throw new NotSupportedException();
+
+    public Task<MyCertificateSet> AddNewAsync(Guid id) => throw new NotSupportedException();
 }

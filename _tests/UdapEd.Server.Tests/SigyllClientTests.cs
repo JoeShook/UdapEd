@@ -365,6 +365,47 @@ public class SigyllClientTests : IDisposable
             .ShouldBe((run.TrustDomainId, FakeSigyll.ProfileId("UDAP client")));
     }
 
+    [Fact]
+    public async Task ARunMakesOnlyTheEntriesItNamesInTheOrderOfTheRecipe()
+    {
+        using var client = Client();
+        var recipe = _sigyll.GrantRecipe("udap://test-community", "set");
+        var entries = (await client.GetRecipesAsync()).ShouldHaveSingleItem().Certificates;
+        entries.Select(entry => entry.Id).ShouldBe(recipe.Entries.Select(entry => entry.Id));
+
+        var made = await client.RunRecipeAsync(RunOf(entries[3].Id!, entries[1].Id!));
+
+        made.Manifest.Certificates.Select(certificate => (certificate.Id, certificate.Label)).ShouldBe([(entries[1].Id, "expired"), (entries[3].Id, "wrong-name")]);
+        made.Files.Keys.ShouldBe(["expired.p12", "wrong-name.p12"], ignoreOrder: true);
+    }
+
+    [Theory]
+    [InlineData("none")]
+    [InlineData("unknown")]
+    [InlineData("twice")]
+    public async Task ARunThatNamesItsEntriesWronglyIsRefusedAndMakesNothing(string wrong)
+    {
+        using var client = Client();
+        var known = _sigyll.GrantRecipe("udap://test-community", "set").Entries[0].Id;
+
+        var refused = await Should.ThrowAsync<SigyllException>(() => client.RunRecipeAsync(wrong switch
+        {
+            "none" => RunOf(),
+            "unknown" => RunOf(known, "rce_00000000000000000000000000000000"),
+            _ => RunOf(known, known)
+        }));
+
+        (refused.Status, refused.Error).ShouldBe((400, "invalid-request"));
+        _sigyll.Runs.ShouldBe(0);
+    }
+
+    /// <summary>A run of the recipe "set" for these entries alone.</summary>
+    private static SigyllRecipeRunRequest RunOf(params string[] entryIds) => new()
+    {
+        TrustDomainId = FakeSigyll.TrustDomainId("udap://test-community"), RecipeId = FakeSigyll.RecipeId("set"), P12Password = "for-the-run",
+        SubjectAltNames = [new("uri", "https://udaped.example/someone")], EntryIds = [.. entryIds]
+    };
+
     /// <summary>Answers every call with this JSON, letter for letter.</summary>
     private void SigyllAnswers(string json) =>
         _sigyll.Instead = _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
