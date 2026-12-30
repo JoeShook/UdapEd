@@ -624,6 +624,7 @@ public sealed partial class AccountCertificateService(
         SubjectAltNames = [.. stored.SubjectAltNames],
         SetId = stored.Set?.SetId,
         SetName = stored.Set?.SetName,
+        SetRecipe = stored.Set?.Recipe,
         ExpectedToWork = stored.Set?.ExpectedToWork ?? true,
         FaultCode = stored.Set?.FaultCode,
         FaultDescription = stored.Set?.FaultDescription,

@@ -1594,3 +1594,20 @@ textarea.pre {
 .udaped-crl-revoked .udaped-crl-serial { flex: 1 1 100%; font-weight: 600; }
 .udaped-crl-revoked li.udaped-crl-checked { background: color-mix(in srgb, var(--mud-palette-error) 14%, transparent); }
 .udaped-crl-serial { font-family: var(--mud-typography-code-family, ui-monospace, Consolas, monospace); overflow-wrap: anywhere; word-break: break-all; }
+
+/* The list under "Use one of my certificates": a trust domain, the person's own orders, then each test suite boxed. */
+.udaped-cert-picker .mud-list { padding-bottom: 8px; }
+.udaped-cert-picker-community { padding: 10px 16px 4px; font-size: .85rem; font-weight: 600; color: var(--mud-palette-primary); border-top: 1px solid var(--mud-palette-divider); }
+.udaped-cert-picker-community:first-child { border-top: 0; }
+.udaped-cert-picker-group { padding: 4px 16px 0; font-size: .7rem; letter-spacing: .07em; text-transform: uppercase; color: var(--mud-palette-text-secondary); }
+.udaped-cert-picker-own { margin: 2px 12px 0; }
+.udaped-cert-picker-suite { margin: 10px 12px 4px; border: 1px solid var(--mud-palette-lines-inputs); border-left: 4px solid var(--mud-palette-primary); border-radius: 6px; background: var(--mud-palette-background-gray); overflow: hidden; }
+.udaped-cert-picker-suite-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 8px 12px 6px; background: var(--mud-palette-action-default-hover); border-bottom: 1px solid var(--mud-palette-divider); }
+.udaped-cert-picker-tag { font-size: .65rem; letter-spacing: .08em; text-transform: uppercase; color: var(--mud-palette-primary-text); background: var(--mud-palette-primary); border-radius: 3px; padding: 1px 6px; margin-right: 8px; }
+.udaped-cert-picker-suite-sub { padding: 5px 12px 2px; font-size: .75rem; color: var(--mud-palette-text-secondary); }
+.udaped-cert-picker-fails { margin-top: 4px; padding: 8px 12px 2px; font-size: .75rem; color: var(--mud-palette-warning); border-top: 1px dashed var(--mud-palette-divider); }
+.udaped-cert-picker-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; width: 100%; }
+.udaped-cert-picker-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.udaped-cert-picker-meta { font-size: .75rem; color: var(--mud-palette-text-secondary); white-space: nowrap; align-self: center; }
+.udaped-cert-picker-item .udaped-cert-picker-meta { grid-row: 1 / span 2; grid-column: 2; }
+.udaped-cert-picker-san { grid-column: 1; font-family: Consolas, monospace; font-size: .75rem; color: var(--mud-palette-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -32,6 +32,9 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
 
     /// <summary>True once it is known what the person has, a visitor included: until then nothing is said about having none.</summary>
     private bool _myCertificatesRead;
+
+    /// <summary>The same certificates as the list shows them: by trust domain, the person's own orders apart from each set.</summary>
+    private List<Community> _communities = [];
     private MyCertificate? _myCertificate;
 
     /// <summary>True while the session's certificate is one of the person's own.</summary>
@@ -86,11 +89,8 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
             // Certificates asked for on their own come first, then each set's together. The sort keeps the
             // server's order, newest first, within each kind.
             var mine = await MyCertificates.ListAsync();
-            _myCertificates =
-            [
-                .. mine.Where(certificate => certificate.SetId == null).OrderBy(Rank),
-                .. mine.Where(certificate => certificate.SetId != null).GroupBy(certificate => certificate.SetId).SelectMany(set => set.OrderBy(Rank))
-            ];
+            _communities = Communities(mine);
+            _myCertificates = [.. _communities.SelectMany(community => community.All)];
             AppState.RevokedOwnCertificates = mine
                 .Where(certificate => certificate.State == MyCertificate.Revoked && certificate.Thumbprint.Length > 0)
                 .GroupBy(certificate => certificate.Thumbprint, StringComparer.OrdinalIgnoreCase)
@@ -115,8 +115,68 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
         _ => 3
     };
 
-    /// <summary>The name of the set before a certificate of one, in the closed dropdown, where no heading shows.</summary>
-    private static string InSet(MyCertificate certificate) => certificate.SetName == null ? string.Empty : $"{certificate.SetName}: ";
+    /// <summary>A trust domain's certificates: the ones the person ordered, then each set made from a recipe.</summary>
+    private sealed record Community(string TrustDomain, List<MyCertificate> Own, List<Suite> Suites)
+    {
+        public IEnumerable<MyCertificate> All => Own.Concat(Suites.SelectMany(suite => suite.Working.Concat(suite.Failing)));
+    }
+
+    /// <summary>A set made from a recipe: the certificates meant to work, and the ones made to be refused.</summary>
+    private sealed record Suite(Guid Id, string Title, List<MyCertificate> Working, List<MyCertificate> Failing)
+    {
+        public string Summary => Failing.Count == 0 ? $"{Working.Count} meant to work" : $"{Working.Count} meant to work · {Failing.Count} made to fail";
+    }
+
+    /// <summary>
+    /// Certificates by trust domain, in the order the server first names each; within one, the person's own
+    /// orders by <see cref="Rank"/>, then each set. A set is called by its recipe, with the person's name for
+    /// the set added only when two sets of a trust domain share a recipe.
+    /// </summary>
+    private static List<Community> Communities(IReadOnlyList<MyCertificate> mine) =>
+    [
+        .. mine.GroupBy(certificate => certificate.TrustDomain).Select(domain =>
+        {
+            var sets = domain.Where(certificate => certificate.SetId != null).GroupBy(certificate => certificate.SetId!.Value).ToList();
+            var shared = sets.GroupBy(set => RecipeOf(set.First())).Where(same => same.Count() > 1).Select(same => same.Key).ToHashSet();
+
+            return new Community(
+                domain.Key,
+                [.. domain.Where(certificate => certificate.SetId == null).OrderBy(Rank)],
+                [.. sets.Select(set => new Suite(
+                    set.Key,
+                    shared.Contains(RecipeOf(set.First())) ? $"{RecipeOf(set.First())} · {set.First().SetName}" : RecipeOf(set.First()),
+                    // One meant to work stays with the others when it expires or is revoked; its chip says so.
+                    [.. set.Where(certificate => certificate.ExpectedToWork).OrderBy(Rank)],
+                    [.. set.Where(certificate => !certificate.ExpectedToWork).OrderBy(Rank)]))]);
+        })
+    ];
+
+    private static string RecipeOf(MyCertificate certificate) =>
+        certificate.SetRecipe is { Length: > 0 } recipe ? recipe : certificate.SetName ?? string.Empty;
+
+    /// <summary>How a certificate a server should refuse fails, in a word or two; null for one that works.</summary>
+    private static string? FailureLabel(MyCertificate certificate) => certificate switch
+    {
+        { State: MyCertificate.Expired } => "Expired",
+        { State: MyCertificate.Revoked } => "Revoked",
+        { ExpectedToWork: true } => null,
+        { FaultCode: MyCertificate.UntrustedFault } => "Untrusted issuer",
+        { FaultCode: "wrongName" } => "Wrong name",
+        _ => "Made to fail"
+    };
+
+    private static string KeyAndDates(MyCertificate certificate) =>
+        $"{certificate.KeyAlgorithm} · {(certificate.NotAfter < DateTimeOffset.UtcNow ? "ended" : "until")} {certificate.NotAfter.ToLocalTime():d}";
+
+    /// <summary>The first name a certificate carries, and how many more it has.</summary>
+    private static string NamesText(MyCertificate certificate) => certificate.SubjectAltNames.Count > 1
+        ? $"{certificate.SubjectAltName}  +{certificate.SubjectAltNames.Count - 1} {(certificate.SubjectAltNames.Count == 2 ? "name" : "names")}"
+        : certificate.SubjectAltName;
+
+    /// <summary>Under the closed dropdown: where the chosen certificate is from and what it is, since no heading shows there.</summary>
+    private static string? Picked(MyCertificate? certificate) => certificate == null
+        ? null
+        : $"{certificate.TrustDomain} · {(certificate.SetId == null ? "ordered by you" : RecipeOf(certificate))} · {KeyAndDates(certificate)}";
 
     /// <summary>
     /// What the closed dropdown puts before the name of a certificate a server should refuse. It comes first

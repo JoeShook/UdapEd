@@ -12,7 +12,7 @@ else if (_mine != null)
 {
     <MudCard Class="mb-6 udaped-cert-section" data-testid="ready-made-mine">
         <MudCardContent>
-            <CertificateSectionHeader Icon="@Icons.Material.Outlined.Inventory2" Title="Ready-made test certificates"
+            <CertificateSectionHeader Icon="@Icons.Material.Outlined.Inventory2" Title="@(_mine.Set?.Recipe is { Length: > 0 } recipe ? recipe : "Test suite")"
                                       Summary="@CertificateSummary.Of(_mine.Set?.Certificates ?? [])" @bind-Open="_open" TestId="ready-made-head" />
             @if (_open)
             {

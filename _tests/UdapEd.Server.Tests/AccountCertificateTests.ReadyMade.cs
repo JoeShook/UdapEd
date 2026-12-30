@@ -106,6 +106,20 @@ public partial class AccountCertificateTests
     }
 
     [Fact]
+    public async Task TheReadyMadeCertificatesAreListedWithTheNameOfTheReadyMadeRecipe()
+    {
+        _sigyll.GrantRecipe(Domain, ReadyMadeRecipe);
+        var server = await ConnectedServer(readyMade: ReadyMadeRecipe);
+        using var person = server.SignedIn(Person());
+        await EnsureReadyMade(person);
+
+        var listed = await List(person);
+
+        listed.Count.ShouldBe(4);
+        listed.ShouldAllBe(certificate => certificate.SetName == new ReadyMadeOptions().Name && certificate.SetRecipe == ReadyMadeRecipe);
+    }
+
+    [Fact]
     public async Task AskingAgainWhileTheReadyMadeSetWorksMakesNoOther()
     {
         _sigyll.GrantRecipe(Domain, ReadyMadeRecipe);
