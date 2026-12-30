@@ -140,7 +140,12 @@ public partial class MyCertificatesTests(BrowserFixture browser, ITestOutputHelp
             await Assertions.Expect(ui.ByTestId("cert-mine-community").First).ToBeVisibleAsync();
             await ui.ByTestId($"cert-mine-{id}").ClickAsync();
             await Assertions.Expect(ui.ByTestId("cert-mine-community").First).Not.ToBeVisibleAsync();
-            await ui.ByTestId("cert-mine-use").ClickAsync();
+            // Choosing it loads it; older deploys had a button to press after the choice.
+            if (await ui.ByTestId("cert-mine-use").CountAsync() > 0)
+            {
+                await ui.ByTestId("cert-mine-use").ClickAsync();
+            }
+
             await Assertions.Expect(ui.ByTestId("cert-thumbprint")).ToHaveTextAsync(thumbprint, new LocatorAssertionsToHaveTextOptions { Timeout = 30_000 });
             await Assertions.Expect(ui.ByTestId("cert-subject-alt-names")).ToContainTextAsync(subjectAltName);
             output.WriteLine("The certificate is the browser session's client certificate.");
