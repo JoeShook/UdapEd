@@ -5,9 +5,11 @@
    a server refusing them. The certificates of a set come under the set's name, the ones meant to work first. *@
 @if (_myCertificates.Count > 0)
 {
-    <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="my-2" data-testid="cert-mine">
-        <div style="width: 560px; max-width: 100%;">
-            <MudSelect T="MyCertificate" @bind-Value="_myCertificate" Label="Use one of my certificates" Variant="Variant.Outlined" Margin="Margin.Dense"
+    @* A choice loads at once: the list names the certificate in use, or none. *@
+    <MudStack Row="true" AlignItems="AlignItems.Center" Class="my-2" data-testid="cert-mine">
+        <div style="flex: 1 1 auto; min-width: 0; max-width: 720px;">
+            <MudSelect T="MyCertificate" Value="_myCertificate" ValueChanged="PickMyCertificate" Label="My certificates" Variant="Variant.Outlined" Margin="Margin.Dense"
+                       Placeholder="Pick one to load it" ShrinkLabel="true" Disabled="_loadingMine" Class="@LoadedClass"
                        ToStringFunc="@(certificate => certificate == null ? string.Empty : $"{Failing(certificate)}{certificate.Label}")"
                        HelperText="@Picked(_myCertificate)" MaxHeight="620" PopoverClass="udaped-cert-picker"
                        data-testid="cert-mine-select">
@@ -53,25 +55,32 @@
                 }
             </MudSelect>
         </div>
-        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="@MyCertificateColor" StartIcon="@AppState.CertificateIcon"
-                   Disabled="@(_myCertificate == null)" OnClick="UseMyCertificate" data-testid="cert-mine-use">Use</MudButton>
+        @if (_loadingMine)
+        {
+            <MudProgressCircular Indeterminate="true" Size="Size.Small" data-testid="cert-mine-loading" />
+        }
     </MudStack>
 }
 
-<MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Class="my-2">
-    <MudFab HtmlTag="label"
-            Size="Size.Small"
-            Color="@CertLoadedColor"
-            StartIcon="@AppState.CertificateIcon"
-            Label="Upload"
-            title="Upload Client Certificate"
-            IconSize="Size.Small"
-            for="fileInput"/>
-    <MudMenu Label="Load Pre-packaged Cert"
-             StartIcon="@AppState.CertificateIcon"
-             Color="@PrePackagedColor"
+@* The less common ways to load one, kept quiet so they do not compete with the person's own. *@
+<MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap" Spacing="1" Class="my-2">
+    @if (_myCertificates.Count > 0)
+    {
+        <MudText Typo="Typo.body2" Color="Color.Secondary">Other sources:</MudText>
+    }
+    <MudButton HtmlTag="label"
+               Size="Size.Small"
+               Variant="Variant.Text"
+               Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.UploadFile"
+               title="Upload Client Certificate"
+               data-testid="cert-upload"
+               for="fileInput">Upload a certificate file</MudButton>
+    <MudMenu Label="Pre-packaged certificates"
+             EndIcon="@Icons.Material.Filled.ArrowDropDown"
+             Color="Color.Primary"
              Size="Size.Small"
-             Variant="Variant.Filled"
+             Variant="Variant.Text"
              data-testid="cert-prepackaged-menu">
         @foreach (var cert in _prePackagedCerts)
         {
@@ -101,7 +110,13 @@
     {
         <MudText Typo="Typo.body2"><b>Registered SAN:</b> @AppState.ClientRegistrations.SelectedRegistration.SubjAltName</MudText>
     }
-    <MudText Typo="Typo.body2"><b>Subject:</b> @AppState.UdapClientCertificateInfo?.DistinguishedName</MudText>
+    <MudText Typo="Typo.body2">
+        <b>Subject:</b> @AppState.UdapClientCertificateInfo?.DistinguishedName
+        @if (Source is { } source)
+        {
+            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Success" Class="my-0 ml-2" data-testid="cert-source">@source</MudChip>
+        }
+    </MudText>
     @if (AppState.UdapClientCertificateInfo?.SubjectAltNames is { Count: > 0 } subjectAltNames)
     {
         <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;" data-testid="cert-subject-alt-names">

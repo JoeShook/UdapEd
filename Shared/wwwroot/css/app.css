@@ -1611,3 +1611,9 @@ textarea.pre {
 .udaped-cert-picker-meta { font-size: .75rem; color: var(--mud-palette-text-secondary); white-space: nowrap; align-self: center; }
 .udaped-cert-picker-item .udaped-cert-picker-meta { grid-row: 1 / span 2; grid-column: 2; }
 .udaped-cert-picker-san { grid-column: 1; font-family: Consolas, monospace; font-size: .75rem; color: var(--mud-palette-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The list of the person's own certificates while it names the one in use. */
+.udaped-cert-loaded .mud-input-outlined-border { border-color: var(--mud-palette-success) !important; }
+.udaped-cert-loaded .mud-input-label, .udaped-cert-loaded .mud-input-helper-text { color: var(--mud-palette-success) !important; }
+.udaped-cert-loaded-failing .mud-input-outlined-border { border-color: var(--mud-palette-warning) !important; }
+.udaped-cert-loaded-failing .mud-input-label, .udaped-cert-loaded-failing .mud-input-helper-text { color: var(--mud-palette-warning) !important; }

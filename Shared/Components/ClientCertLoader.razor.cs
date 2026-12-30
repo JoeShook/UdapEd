@@ -22,9 +22,6 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
     private readonly PeriodicTimer _periodicTimer = new PeriodicTimer(TimeSpan.FromMinutes(5));
     private bool _checkServerSession = true;
 
-    public Color CertLoadedColor = Color.Default;
-    public Color PrePackagedCertLoadedColor = Color.Default;
-
     private readonly IReadOnlyList<ClientCertEntry> _prePackagedCerts = PrePackagedClientCerts.Entries;
 
     /// <summary>The signed-in person's own certificates: the good ones first, then the expired and revoked. Empty for a visitor.</summary>
@@ -35,16 +32,28 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
 
     /// <summary>The same certificates as the list shows them: by trust domain, the person's own orders apart from each set.</summary>
     private List<Community> _communities = [];
+
+    /// <summary>The one of the person's own that the list names: the one in use, or the one being loaded. Never one that is neither.</summary>
     private MyCertificate? _myCertificate;
 
     /// <summary>True while the session's certificate is one of the person's own.</summary>
     private bool _myCertificateActive;
 
-    // The server reports one of the person's own certificates like a packaged one: not a file they uploaded.
-    // So the colour worked out for the packaged menu belongs on whichever of the two the certificate came from.
-    private Color MyCertificateColor => _myCertificateActive ? PrePackagedCertLoadedColor : Color.Default;
+    /// <summary>True from a choice in the list until the server has loaded it or refused.</summary>
+    private bool _loadingMine;
 
-    private Color PrePackagedColor => _myCertificateActive ? Color.Default : PrePackagedCertLoadedColor;
+    /// <summary>Marks the list while it names the certificate in use: one a server should refuse is not shown as good.</summary>
+    private string? LoadedClass => !_myCertificateActive || _myCertificate == null
+        ? null
+        : _myCertificate.Failing ? "udaped-cert-loaded-failing" : "udaped-cert-loaded";
+
+    /// <summary>
+    /// Where the certificate in use came from, when the list does not already say so. The server reports one of
+    /// the person's own like a packaged one, not a file they uploaded, so their own is told apart here.
+    /// </summary>
+    private string? Source => _myCertificateActive
+        ? null
+        : AppState.UdapClientCertificateInfo is { UserSuppliedCertificate: true } ? "From an uploaded file" : "Pre-packaged";
 
     protected override async Task OnInitializedAsync()
     {
@@ -60,14 +69,7 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
         await AppState.SetPropertyAsync(this, nameof(AppState.UdapClientCertificateInfo), clientCertificateLoadStatus,
             saveChanges: !SameStatus(AppState.UdapClientCertificateInfo, clientCertificateLoadStatus));
 
-        if (clientCertificateLoadStatus is { UserSuppliedCertificate: true })
-        {
-            SetCertLoadedColor(clientCertificateLoadStatus.CertLoaded, ref CertLoadedColor);
-        }
-        else
-        {
-            SetCertLoadedColor(clientCertificateLoadStatus?.CertLoaded, ref PrePackagedCertLoadedColor);
-        }
+        SetLoaded(clientCertificateLoadStatus?.CertLoaded);
 
         await LoadMyCertificates();
         _myCertificatesRead = true;
@@ -95,10 +97,9 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
                 .Where(certificate => certificate.State == MyCertificate.Revoked && certificate.Thumbprint.Length > 0)
                 .GroupBy(certificate => certificate.Thumbprint, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(same => same.Key, same => same.First().RevokedAt, StringComparer.OrdinalIgnoreCase);
-            // Nothing that fails is chosen for the person: the one in use, else the newest good one, else none.
-            _myCertificate = _myCertificates.FirstOrDefault(certificate => certificate.Active)
-                             ?? _myCertificates.FirstOrDefault(certificate => !certificate.Failing);
-            _myCertificateActive = _myCertificate is { Active: true };
+            // The list names only the certificate in use: a choice loads at once, so a name there means loaded.
+            _myCertificate = _myCertificates.FirstOrDefault(certificate => certificate.Active);
+            _myCertificateActive = _myCertificate != null;
         }
         catch (Exception ex)
         {
@@ -173,10 +174,13 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
         ? $"{certificate.SubjectAltName}  +{certificate.SubjectAltNames.Count - 1} {(certificate.SubjectAltNames.Count == 2 ? "name" : "names")}"
         : certificate.SubjectAltName;
 
-    /// <summary>Under the closed dropdown: where the chosen certificate is from and what it is, since no heading shows there.</summary>
-    private static string? Picked(MyCertificate? certificate) => certificate == null
+    /// <summary>
+    /// Under the closed dropdown: that the chosen certificate is the one in use, where it is from and what it is,
+    /// since no heading shows there.
+    /// </summary>
+    private string? Picked(MyCertificate? certificate) => certificate == null
         ? null
-        : $"{certificate.TrustDomain} · {(certificate.SetId == null ? "ordered by you" : RecipeOf(certificate))} · {KeyAndDates(certificate)}";
+        : $"{(_loadingMine ? "Loading" : "Loaded")} · {certificate.TrustDomain} · {(certificate.SetId == null ? "ordered by you" : RecipeOf(certificate))} · {KeyAndDates(certificate)}";
 
     /// <summary>
     /// What the closed dropdown puts before the name of a certificate a server should refuse. It comes first
@@ -190,27 +194,41 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
         _ => string.Empty
     };
 
-    private async Task UseMyCertificate()
+    /// <summary>
+    /// Loads the certificate chosen in the list as the session's. The list names the choice while it loads; one
+    /// the server refuses gives way to what the list named before, so the list never names what is not in use.
+    /// </summary>
+    private async Task PickMyCertificate(MyCertificate? picked)
     {
-        if (_myCertificate == null)
+        if (picked == null || _loadingMine || (_myCertificateActive && picked.Id == _myCertificate?.Id))
         {
             return;
         }
+
+        var before = _myCertificate;
+        _myCertificate = picked;
+        _loadingMine = true;
+        StateHasChanged();
 
         CertificateStatusViewModel certViewModel;
 
         try
         {
-            certViewModel = await MyCertificates.UseAsync(_myCertificate.Id);
+            certViewModel = await MyCertificates.UseAsync(picked.Id);
         }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
         {
+            _myCertificate = before;
             Snackbar.Add(ex.Message, Severity.Error);
             return;
         }
+        finally
+        {
+            _loadingMine = false;
+        }
 
         _myCertificateActive = true;
-        SetCertLoadedColor(certViewModel.CertLoaded, ref PrePackagedCertLoadedColor, commit: false);
+        SetLoaded(certViewModel.CertLoaded, commit: false);
         await ApplyLoadedCertificate(certViewModel);
     }
 
@@ -242,14 +260,7 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
         await AppState.SetPropertyAsync(this, nameof(AppState.UdapClientCertificateInfo), clientCertificateLoadStatus,
             saveChanges: !SameStatus(AppState.UdapClientCertificateInfo, clientCertificateLoadStatus));
 
-        if (clientCertificateLoadStatus is { UserSuppliedCertificate: true })
-        {
-            SetCertLoadedColor(clientCertificateLoadStatus.CertLoaded, ref CertLoadedColor);
-        }
-        else
-        {
-            SetCertLoadedColor(clientCertificateLoadStatus?.CertLoaded, ref PrePackagedCertLoadedColor);
-        }
+        SetLoaded(clientCertificateLoadStatus?.CertLoaded);
 
         _checkServerSession = true;
     }
@@ -262,8 +273,8 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
     private async Task LoadPrePackagedCert(ClientCertEntry cert)
     {
         var certViewModel = await RegisterService.LoadTestCertificate(cert.CertificateName);
-        _myCertificateActive = false;
-        SetCertLoadedColor(certViewModel?.CertLoaded, ref PrePackagedCertLoadedColor, commit: false);
+        NoLongerMine();
+        SetLoaded(certViewModel?.CertLoaded, commit: false);
         await ApplyLoadedCertificate(certViewModel);
     }
 
@@ -305,37 +316,22 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
         a.Issuer == b.Issuer &&
         a.SubjectAltNames.SequenceEqual(b.SubjectAltNames);
 
-    private void SetCertLoadedColor(CertLoadedEnum? isCertLoaded, ref Color certColor, bool commit = true)
+    /// <summary>The session's certificate is no longer one of the person's own, so the list names none.</summary>
+    private void NoLongerMine()
     {
-        CertLoadedColor = Color.Default;
-        PrePackagedCertLoadedColor = Color.Default;
+        _myCertificateActive = false;
+        _myCertificate = null;
+    }
 
-        switch (isCertLoaded)
-        {
-            case CertLoadedEnum.Negative:
-                certColor = Color.Default;
-                AppState.SetProperty(this, nameof(AppState.CertificateLoaded), false, commit, commit);
-                break;
-            case CertLoadedEnum.Positive:
-                certColor = Color.Success;
-                AppState.SetProperty(this, nameof(AppState.CertificateLoaded), true, commit, commit);
-                break;
-            case CertLoadedEnum.InvalidPassword:
-                certColor = Color.Warning;
-                AppState.SetProperty(this, nameof(AppState.CertificateLoaded), false, commit, commit);
-                break;
-            case CertLoadedEnum.Expired:
-                // Shown as wrong, and still loaded: registering with it is how a server is seen to refuse it.
-                certColor = Color.Error;
-                AppState.SetProperty(this, nameof(AppState.CertificateLoaded), true, commit, commit);
-                break;
-            default:
-                certColor = Color.Error;
-                AppState.SetProperty(this, nameof(AppState.CertificateLoaded), false, commit, commit);
-                break;
-        }
-
-        this.StateHasChanged();
+    /// <summary>
+    /// Tells the app whether a certificate is loaded. An expired one counts: registering with it is how a server
+    /// is seen to refuse it.
+    /// </summary>
+    private void SetLoaded(CertLoadedEnum? status, bool commit = true)
+    {
+        AppState.SetProperty(this, nameof(AppState.CertificateLoaded),
+            status is CertLoadedEnum.Positive or CertLoadedEnum.Expired, commit, commit);
+        StateHasChanged();
     }
 
     private async Task UploadFilesAsync(InputFileChangeEventArgs e)
@@ -355,8 +351,16 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
         var result = await dialog.Result;
         var certViewModel = await RegisterService.ValidateCertificate(result.Data?.ToString() ?? "");
         // A wrong password leaves the session's certificate as it was.
-        _myCertificateActive = _myCertificateActive && certViewModel?.CertLoaded == CertLoadedEnum.InvalidPassword;
-        SetCertLoadedColor(certViewModel?.CertLoaded, ref CertLoadedColor, commit: false);
+        if (certViewModel?.CertLoaded == CertLoadedEnum.InvalidPassword)
+        {
+            Snackbar.Add("That password did not open the file.", Severity.Warning);
+        }
+        else
+        {
+            NoLongerMine();
+        }
+
+        SetLoaded(certViewModel?.CertLoaded, commit: false);
         await ApplyLoadedCertificate(certViewModel);
     }
 
@@ -381,14 +385,7 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
                     await AppState.SetPropertyAsync(this, nameof(AppState.UdapClientCertificateInfo),
                         clientCertificateLoadStatus);
 
-                    if (clientCertificateLoadStatus is { UserSuppliedCertificate: true })
-                    {
-                        SetCertLoadedColor(clientCertificateLoadStatus.CertLoaded, ref CertLoadedColor);
-                    }
-                    else
-                    {
-                        SetCertLoadedColor(clientCertificateLoadStatus?.CertLoaded, ref PrePackagedCertLoadedColor);
-                    }
+                    SetLoaded(clientCertificateLoadStatus?.CertLoaded);
                 }
             }
             catch (Exception ex)
