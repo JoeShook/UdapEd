@@ -16,7 +16,8 @@ using System.Text.Json;
 namespace UdapEd.Server.Tests;
 
 /// <summary>One certificate of a fake recipe: its label, and the fault it is made with (null for one meant to work).</summary>
-public sealed record FakeRecipeEntry(string Label, string? Fault = null, int ValidityDays = 365, string KeyAlgorithm = "ECDSA-P384")
+public sealed record FakeRecipeEntry(
+    string Label, string? Fault = null, int ValidityDays = 365, string KeyAlgorithm = "ECDSA-P384", string Profile = FakeRecipe.Profile)
 {
     public const string Expired = "expired";
     public const string Revoked = "revoked";
@@ -48,7 +49,7 @@ public sealed record FakeRecipeEntry(string Label, string? Fault = null, int Val
 /// <summary>A recipe staff granted the client.</summary>
 public sealed class FakeRecipe(string trustDomain, string name)
 {
-    /// <summary>The profile every certificate of a recipe is made from.</summary>
+    /// <summary>The profile a certificate of a recipe is made from, unless its entry names another.</summary>
     public const string Profile = "client";
 
     public string TrustDomain { get; } = trustDomain;
@@ -190,8 +191,8 @@ public sealed partial class FakeSigyll
         ["label"] = entry.Label,
         ["fileName"] = entry.Label + ".p12",
         ["description"] = entry.Description,
-        ["profileId"] = ProfileId(FakeRecipe.Profile),
-        ["profile"] = Called(ProfileId(FakeRecipe.Profile), FakeRecipe.Profile),
+        ["profileId"] = ProfileId(entry.Profile),
+        ["profile"] = Called(ProfileId(entry.Profile), entry.Profile),
         ["certificateType"] = "EndEntityClient",
         ["keyAlgorithm"] = entry.KeyAlgorithm,
         ["validityDays"] = entry.ValidityDays,
@@ -292,10 +293,10 @@ public sealed partial class FakeSigyll
         }
 
         // Every key is held to the profile before the first certificate is made, so nothing is left half done.
-        if (recipe.Entries.FirstOrDefault(entry => KeyRefusal((recipe.TrustDomain, FakeRecipe.Profile), entry.KeyAlgorithm) != null) is { } misfit)
+        if (recipe.Entries.FirstOrDefault(entry => KeyRefusal((recipe.TrustDomain, entry.Profile), entry.KeyAlgorithm) != null) is { } misfit)
         {
             return Problem(400, "recipe-failed", "The CA did not run the recipe. Nothing was issued.",
-                $"Recipe '{recipeName}' can't be run: '{misfit.Label}' asks for a key its profile no longer allows. {KeyRefusal((recipe.TrustDomain, FakeRecipe.Profile), misfit.KeyAlgorithm)}");
+                $"Recipe '{recipeName}' can't be run: '{misfit.Label}' asks for a key its profile no longer allows. {KeyRefusal((recipe.TrustDomain, misfit.Profile), misfit.KeyAlgorithm)}");
         }
 
         Runs++;

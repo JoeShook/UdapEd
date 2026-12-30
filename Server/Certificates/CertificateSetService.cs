@@ -135,12 +135,44 @@ public sealed partial class CertificateSetService(
 
             foreach (var certificate in set.Certificates.Where(certificate => certificate is { EntryFingerprint: not null, Renewal: null }))
             {
-                var now = recipe.Certificates.FirstOrDefault(entry => entry.Label == certificate.Label)?.Fingerprint;
-
-                if (now != null && now != certificate.EntryFingerprint)
+                if (recipe.Certificates.FirstOrDefault(entry => entry.Label == certificate.Label) is { Fingerprint: { } now } entry
+                    && now != certificate.EntryFingerprint)
                 {
                     certificate.Renewal = MyCertificate.Renewals.Changed;
+                    certificate.RenewalChanges = Differences(certificate, entry);
                 }
+            }
+        }
+    }
+
+    /// <summary>
+    /// What a certificate made from the recipe's entry now would have that the one held does not, in words for
+    /// the person. Empty when the entry still names what the certificate was made from: the fingerprint then
+    /// moved for something Sigyll does not spell out, such as an edit inside the profile.
+    /// </summary>
+    private static List<string> Differences(MyCertificate held, SigyllRecipeCertificate entry)
+    {
+        var differences = new List<string>();
+
+        Compare("profile", held.Profile, entry.Profile);
+        Compare("key", held.KeyAlgorithm, entry.KeyAlgorithm);
+
+        // A certificate made to fail has the dates its fault gives it, not the entry's length.
+        if (held.ExpectedToWork && entry is { ExpectedToWork: true, ValidityDays: > 0 }
+            && (int)Math.Round((held.NotAfter - held.NotBefore).TotalDays) is var days && days != entry.ValidityDays)
+        {
+            differences.Add($"valid for {entry.ValidityDays} days (yours: {days})");
+        }
+
+        Compare("fault", held.FaultCode ?? "none", entry.Fault?.Code ?? "none");
+
+        return differences;
+
+        void Compare(string what, string yours, string? now)
+        {
+            if (!string.IsNullOrWhiteSpace(now) && !string.Equals(yours, now, StringComparison.OrdinalIgnoreCase))
+            {
+                differences.Add($"{what} {now} (yours: {yours})");
             }
         }
     }

@@ -231,6 +231,13 @@ public class MyCertificate
     /// <summary>One of <see cref="Renewals"/> when the certificate is worth renewing; null when it is not.</summary>
     public string? Renewal { get; set; }
 
+    /// <summary>
+    /// For <see cref="Renewals.Changed"/>: what a new certificate would have that this one does not, each as
+    /// a phrase such as "profile UDAP Client B (yours: UDAP Client A)". Empty when the recipe still names the
+    /// same profile, key, length and fault: the edit was to something the certificate service does not spell out.
+    /// </summary>
+    public List<string> RenewalChanges { get; set; } = [];
+
     /// <summary>What a renewal could not finish, such as revoking the certificate it replaced. Only in the answer to that renewal.</summary>
     public string? RenewalWarning { get; set; }
 

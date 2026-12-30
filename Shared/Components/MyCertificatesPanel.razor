@@ -516,7 +516,9 @@ else if (_offer != null && Whole)
             MyCertificate.Renewals.ExpiresSoon => $"Expires {(days <= 1 ? "within a day" : $"in {days} days")}, on {ends:d}.",
             MyCertificate.Renewals.Expired => $"Expired on {ends:d}.",
             MyCertificate.Renewals.Revoked => "Revoked, and it is meant to work.",
-            _ => "The certificate service has changed how this certificate is made since yours was, so a new one would come out different."
+            _ when certificate.RenewalChanges.Count > 0 =>
+                $"The recipe has changed since yours was made. A new one would have: {string.Join("; ", certificate.RenewalChanges)}.",
+            _ => $"The certificate service edited how this certificate is made since yours was: its entry in the recipe, or the profile {certificate.Profile}. It does not say what the edit changed; the profile, the key and the names are the ones yours has."
         };
 
         return $"{why} Renew gives you a new certificate and key under the same name.";
