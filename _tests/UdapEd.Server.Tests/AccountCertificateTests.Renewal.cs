@@ -450,14 +450,17 @@ public partial class AccountCertificateTests
         await ShouldHaveKeptOnly(person, old, reference);
     }
 
-    /// <summary>Holds renewals back until two have been asked for, so that both have read the same certificate before either replaces it.</summary>
-    private void LetTwoRenewalsMeet()
+    /// <summary>
+    /// Holds the calls to any address that ends in <paramref name="path"/> back until two have come, so that both
+    /// started from the same things as they were. One that is alone for <paramref name="patience"/> goes on alone.
+    /// </summary>
+    private void LetTwoMeet(string path, TimeSpan patience)
     {
         var arrived = 0;
         var both = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _sigyll.OnArrival = request =>
         {
-            if (!request.RequestUri!.AbsolutePath.EndsWith("/renew", StringComparison.Ordinal))
+            if (!request.RequestUri!.AbsolutePath.EndsWith(path, StringComparison.Ordinal))
             {
                 return Task.CompletedTask;
             }
@@ -467,7 +470,7 @@ public partial class AccountCertificateTests
                 both.SetResult();
             }
 
-            return both.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            return Task.WhenAny(both.Task, Task.Delay(patience));
         };
     }
 
@@ -483,7 +486,7 @@ public partial class AccountCertificateTests
         using var phone = server.SignedIn(subject);
         var old = ofASet ? Entry(await MakeSet(laptop), "valid") : await Order(laptop);
         var oldKey = await Reference(old);
-        LetTwoRenewalsMeet();
+        LetTwoMeet("/renew", TimeSpan.FromSeconds(20));
 
         var answers = await Task.WhenAll(AskToRenew(laptop, old.Id), AskToRenew(phone, old.Id));
 

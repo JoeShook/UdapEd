@@ -37,8 +37,8 @@ public sealed record FakeRenewal(string SerialNumber, JsonElement Body, string? 
 /// </summary>
 public sealed partial class FakeSigyll
 {
-    /// <summary>Which recipe and run each certificate of a recipe came from, by serial number.</summary>
-    private readonly Dictionary<string, (FakeRecipe Recipe, string Label, string RunId)> _madeFrom = [];
+    /// <summary>Which recipe, entry (as it was then) and run each certificate of a recipe came from, by serial number.</summary>
+    private readonly Dictionary<string, (FakeRecipe Recipe, FakeRecipeEntry Entry, string RunId)> _madeFrom = [];
 
     /// <summary>How often each profile was edited: part of the fingerprint of everything made from it.</summary>
     private readonly Dictionary<(string TrustDomain, string Profile), int> _profileEdits = [];
@@ -63,6 +63,18 @@ public sealed partial class FakeSigyll
             recipe.Entries.Insert(at, changed);
         }
 
+        Edited(recipe);
+    }
+
+    /// <summary>Adds entries to a recipe, after those it has.</summary>
+    public void AddToRecipe(FakeRecipe recipe, params FakeRecipeEntry[] added)
+    {
+        recipe.Entries.AddRange(added);
+        Edited(recipe);
+    }
+
+    private void Edited(FakeRecipe recipe)
+    {
         recipe.Version++;
         recipe.ChangedAt = Clock.GetUtcNow();
     }
@@ -85,6 +97,15 @@ public sealed partial class FakeSigyll
         if (Age != SigyllAge.OldPortal)
         {
             said[name] = Age == SigyllAge.OldAuthority ? null : value;
+        }
+    }
+
+    /// <summary>The same for what only a 1.80 Sigyll knows: a 1.70 one (<see cref="GivesEntryIds"/> is false) does not say it.</summary>
+    private void SaySince180(Dictionary<string, object?> said, string name, object? value)
+    {
+        if (GivesEntryIds)
+        {
+            SaySince170(said, name, value);
         }
     }
 
@@ -132,7 +153,7 @@ public sealed partial class FakeSigyll
         }
 
         var (problem, renewed) = _madeFrom.TryGetValue(serialNumber, out var from)
-            ? RenewFromRecipe(asked, from.Recipe, from.Label, from.RunId, names, now)
+            ? RenewFromRecipe(asked, from.Recipe, from.Entry, from.RunId, names, now)
             : RenewFromSigningRequest(asked, old, names, now);
 
         if (renewed == null)
@@ -153,7 +174,7 @@ public sealed partial class FakeSigyll
     }
 
     private (HttpResponseMessage? Problem, Dictionary<string, object?>? Renewed) RenewFromRecipe(
-        FakeRenewal asked, FakeRecipe recipe, string label, string runId, JsonElement names, DateTimeOffset now)
+        FakeRenewal asked, FakeRecipe recipe, FakeRecipeEntry madeFrom, string runId, JsonElement names, DateTimeOffset now)
     {
         if (!Recipes.Contains(recipe))
         {
@@ -165,9 +186,9 @@ public sealed partial class FakeSigyll
             return (Problem(403, "server-made-key-not-allowed", "This trust domain does not make keys for API clients.", "A recipe makes every key."), null);
         }
 
-        if (recipe.Entries.FirstOrDefault(entry => entry.Label == label) is not { } entry)
+        if (recipe.Entries.FirstOrDefault(entry => entry.Id == madeFrom.Id) is not { } entry)
         {
-            return (Problem(409, "entry-gone", "The recipe no longer has this certificate.", $"Recipe '{recipe.Name}' has no '{label}' any more."), null);
+            return (Problem(409, "entry-gone", "The recipe no longer has this certificate.", $"Recipe '{recipe.Name}' has no '{madeFrom.Label}' any more."), null);
         }
 
         if (KeyRefusal((recipe.TrustDomain, entry.Profile), entry.KeyAlgorithm) is { } keyRefused)

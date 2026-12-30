@@ -91,6 +91,23 @@
                                 </MudAlert>
                             }
 
+                            @if (set.NewEntries.Count > 0)
+                            {
+                                <MudAlert Severity="Severity.Info" Variant="Variant.Outlined" Dense="true" Class="mb-2" data-testid="@($"certificate-set-new-{set.Id:N}")">
+                                    <div class="d-flex flex-wrap align-center gap-3">
+                                        <span style="flex: 1 1 320px; min-width: 0;">
+                                            @(set.NewEntries.Count == 1 ? "The recipe makes a certificate this set does not have:" : $"The recipe makes {set.NewEntries.Count} certificates this set does not have:")
+                                            @string.Join(", ", set.NewEntries.Select(NewEntryText)).
+                                            Adding leaves the certificates you have as they are.
+                                        </span>
+                                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Disabled="_busy"
+                                                   OnClick="@(() => AddNew(set))" data-testid="@($"certificate-set-add-new-{set.Id:N}")">
+                                            @(set.NewEntries.Count == 1 ? "Add the new certificate" : $"Add the {set.NewEntries.Count} new certificates")
+                                        </MudButton>
+                                    </div>
+                                </MudAlert>
+                            }
+
                             @if (_downloadingSet == set.Id)
                             {
                                 <div class="mb-3" data-testid="@($"certificate-set-download-form-{set.Id:N}")">
@@ -409,6 +426,21 @@ else if (_offer != null && Whole)
         _downloadingSet = null;
 
         return $"The set \"{set.Name}\" was downloaded with its private keys. The files open with the password you chose.";
+    });
+
+    /// <summary>An entry the set lacks, in a few words: its label, its key, and how it fails when it is made to.</summary>
+    private static string NewEntryText(CertificateSetEntry entry) =>
+        $"{entry.Label} ({entry.KeyAlgorithm}{(entry.ExpectedToWork ? string.Empty : ", made to fail")})";
+
+    private Task AddNew(MyCertificateSet set) => Do(async () =>
+    {
+        var now = await MyCertificateSets.AddNewAsync(set.Id);
+        var added = now.Certificates.Count - set.Certificates.Count;
+        var notAdded = now.NotAdded.Count == 0
+            ? string.Empty
+            : $" The certificate service could not make {string.Join("; ", now.NotAdded.Select(failed => $"{failed.Label}: {failed.Error}"))}";
+
+        return (added == 1 ? "1 certificate was added to the set." : $"{added} certificates were added to the set.") + notAdded;
     });
 
     private async Task DeleteSet(MyCertificateSet set)

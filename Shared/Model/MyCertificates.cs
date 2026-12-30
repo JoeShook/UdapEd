@@ -231,6 +231,9 @@ public class MyCertificate
     /// </summary>
     public string? EntryFingerprint { get; set; }
 
+    /// <summary>The certificate service's id for the entry of the recipe a certificate of a set was made from; null when it is not known.</summary>
+    public string? EntryId { get; set; }
+
     /// <summary>One of <see cref="Renewals"/> when the certificate is worth renewing; null when it is not.</summary>
     public string? Renewal { get; set; }
 

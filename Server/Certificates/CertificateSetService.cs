@@ -117,14 +117,21 @@ public sealed partial class CertificateSetService(
     /// certificate remembers the one it was made from. A certificate that is worth renewing for another reason
     /// keeps that reason. When Sigyll cannot be asked, or does not say, nothing is marked.
     /// </summary>
+    /// <remarks>
+    /// The same reading says what the recipe makes that a set has no certificate of
+    /// (<see cref="MyCertificateSet.NewEntries"/>). A certificate is matched to its entry by the entry's id; one
+    /// made before Sigyll gave ids is matched by label, and keeps the id from then on.
+    /// </remarks>
     public async Task MarkChangedAsync(IEnumerable<MyCertificateSet> mine, CancellationToken token = default)
     {
-        var sets = mine.Where(set => set.Certificates.Any(certificate => certificate is { EntryFingerprint: not null, Renewal: null })).ToList();
+        var sets = mine.Where(set => set.Certificates.Count > 0).ToList();
 
         if (sets.Count == 0 || await current.GetAsync(token) is not { } recipes)
         {
             return;
         }
+
+        var adopted = new List<(Guid Id, string EntryId)>();
 
         foreach (var set in sets)
         {
@@ -133,15 +140,32 @@ public sealed partial class CertificateSetService(
                 continue;
             }
 
-            foreach (var certificate in set.Certificates.Where(certificate => certificate is { EntryFingerprint: not null, Renewal: null }))
+            foreach (var certificate in set.Certificates)
             {
-                if (recipe.Certificates.FirstOrDefault(entry => entry.Label == certificate.Label) is { Fingerprint: { } now } entry
-                    && now != certificate.EntryFingerprint)
+                if (EntryOf(recipe, certificate.EntryId, certificate.Label) is not { } entry)
+                {
+                    continue;
+                }
+
+                if (certificate.EntryId == null && entry.Id != null)
+                {
+                    certificate.EntryId = entry.Id;
+                    adopted.Add((certificate.Id, entry.Id));
+                }
+
+                if (certificate is { EntryFingerprint: not null, Renewal: null } && entry.Fingerprint is { } now && now != certificate.EntryFingerprint)
                 {
                     certificate.Renewal = MyCertificate.Renewals.Changed;
                     certificate.RenewalChanges = Differences(certificate, entry);
                 }
             }
+
+            set.NewEntries = [.. Lacking(recipe, set.Certificates.Select(certificate => certificate.EntryId), set.Failed.Select(failed => failed.Label)).Select(Entry)];
+        }
+
+        if (adopted.Count > 0)
+        {
+            await certificates.AdoptEntryIdsAsync(adopted, token);
         }
     }
 
@@ -283,7 +307,7 @@ public sealed partial class CertificateSetService(
             throw new AccountCertificateException(await RefusedAsync(ex));
         }
 
-        return await KeepAsync(owner, id, name, recipe, made, password, now);
+        return await KeepAsync(owner, id, name, recipe, made, password, now, names);
     }
 
     /// <summary>
@@ -414,21 +438,20 @@ public sealed partial class CertificateSetService(
         [.. (await certificates.ListAsync(owner.Issuer, owner.Subject, token)).Where(certificate => certificate.Set?.SetId == setId)];
 
     /// <summary>The granted recipe the person chose, read from Sigyll now: what was granted may have changed since the page loaded.</summary>
-    private async Task<SigyllRecipe> RecipeAsync(CertificateSetRequest request, CancellationToken token)
-    {
-        IReadOnlyList<SigyllRecipe> granted;
+    private async Task<SigyllRecipe> RecipeAsync(CertificateSetRequest request, CancellationToken token) =>
+        await RecipeAsync(KeyOf(request), token) ?? throw new AccountCertificateException(NotOffered, invalid: true);
 
+    /// <summary>The granted recipe with these ids as Sigyll has it now; null when UdapEd is not granted one.</summary>
+    private async Task<SigyllRecipe?> RecipeAsync(RecipeKey key, CancellationToken token)
+    {
         try
         {
-            granted = await sigyll.GetRecipesAsync(token);
+            return (await sigyll.GetRecipesAsync(token)).FirstOrDefault(recipe => KeyOf(recipe) == key);
         }
         catch (SigyllException ex)
         {
             throw new AccountCertificateException(AccountCertificateService.Explain(ex, "reading which sets UdapEd may ask for"));
         }
-
-        return granted.FirstOrDefault(recipe => KeyOf(recipe) == KeyOf(request))
-               ?? throw new AccountCertificateException(NotOffered, invalid: true);
     }
 
     /// <summary>
@@ -437,7 +460,8 @@ public sealed partial class CertificateSetService(
     /// keys stored and their records written. Whatever goes wrong from here on, nothing is left half kept.
     /// </summary>
     private async Task<MyCertificateSet> KeepAsync(
-        CertificateOwner owner, Guid id, string name, SigyllRecipe recipe, SigyllRecipeRun run, string password, DateTimeOffset now)
+        CertificateOwner owner, Guid id, string name, SigyllRecipe recipe, SigyllRecipeRun run, string password, DateTimeOffset now,
+        IReadOnlyList<CertificateName> names)
     {
         var manifest = run.Manifest;
         var vault = vaults.For(AccountCertificateService.VaultPurpose);
@@ -445,13 +469,7 @@ public sealed partial class CertificateSetService(
 
         try
         {
-            foreach (var made in manifest.Certificates.Where(WasMade))
-            {
-                var opened = Open(made, run.Files, password);
-                // The vault first: a record never points at a key that is not there.
-                var reference = await vault.StoreAsync(opened.PrivateKeyPem, CancellationToken.None);
-                kept.Add(Recorded(id, made, recipe, opened, reference, now));
-            }
+            await StoreAsync(id, recipe, run, password, now, vault, kept);
 
             if (kept.Count == 0)
             {
@@ -462,7 +480,8 @@ public sealed partial class CertificateSetService(
                 id, name, manifest.TrustDomain ?? recipe.TrustDomain, manifest.Recipe ?? recipe.Recipe, manifest.RunId, manifest.Complete,
                 [.. manifest.Certificates.Where(made => !WasMade(made)).Select(NotMade)], now)
             {
-                Made = KeyOf(recipe)
+                Made = KeyOf(recipe),
+                Names = names
             };
 
             // The person waited for Sigyll; their giving up now must not leave keys and certificates behind.
@@ -477,16 +496,43 @@ public sealed partial class CertificateSetService(
         }
         catch (Exception ex)
         {
-            // The reason names a step, a file or what the database said; never a key or the password.
-            logger.LogError("Set {RunId} was made by Sigyll and could not be kept: {Kind}: {Reason}", manifest.RunId, ex.GetType().Name, ex.Message);
-
-            var why = ex is AccountCertificateException told ? told.Message : "UdapEd could not store its keys or record it.";
-            var undone = await UndoAsync(
-                vault, kept.Select(certificate => certificate.VaultReference),
-                manifest.Certificates.Where(made => made.Status == SigyllRecipeIssued.Issued).Select(made => made.SerialNumber).OfType<string>());
-
-            throw new AccountCertificateException($"Sigyll made the set, and UdapEd could not keep it. {why} {undone}");
+            throw await NotKeptAsync(ex, manifest, vault, kept, "Sigyll made the set, and UdapEd could not keep it.");
         }
+    }
+
+    /// <summary>
+    /// Opens every certificate a run made and puts its key in the vault, adding each to <paramref name="kept"/>
+    /// as it goes, so that what was stored is known when a later one fails.
+    /// </summary>
+    private async Task StoreAsync(
+        Guid setId, SigyllRecipe recipe, SigyllRecipeRun run, string password, DateTimeOffset now, IPrivateKeyVault vault,
+        List<StoredAccountCertificate> kept)
+    {
+        foreach (var made in run.Manifest.Certificates.Where(WasMade))
+        {
+            var opened = Open(made, run.Files, password);
+            // The vault first: a record never points at a key that is not there.
+            var reference = await vault.StoreAsync(opened.PrivateKeyPem, CancellationToken.None);
+            kept.Add(Recorded(setId, made, recipe, opened, reference, now));
+        }
+    }
+
+    /// <summary>
+    /// What a run made cannot be kept: the keys already stored are destroyed and what Sigyll issued is revoked.
+    /// Returns what the person is told, starting with <paramref name="what"/>.
+    /// </summary>
+    private async Task<AccountCertificateException> NotKeptAsync(
+        Exception ex, SigyllRecipeManifest manifest, IPrivateKeyVault vault, List<StoredAccountCertificate> kept, string what)
+    {
+        // The reason names a step, a file or what the database said; never a key or the password.
+        logger.LogError("Run {RunId} was made by Sigyll and could not be kept: {Kind}: {Reason}", manifest.RunId, ex.GetType().Name, ex.Message);
+
+        var why = ex is AccountCertificateException told ? told.Message : "UdapEd could not store its keys or record it.";
+        var undone = await UndoAsync(
+            vault, kept.Select(certificate => certificate.VaultReference),
+            manifest.Certificates.Where(made => made.Status == SigyllRecipeIssued.Issued).Select(made => made.SerialNumber).OfType<string>());
+
+        return new AccountCertificateException($"{what} {why} {undone}");
     }
 
     /// <summary>
@@ -616,7 +662,8 @@ public sealed partial class CertificateSetService(
             SubjectAltNames = names,
             Set = new SetMembership(setId, made.Label, made.ExpectedToWork, made.Fault?.Code, made.Fault?.Description, made.Warning)
             {
-                Fingerprint = made.Fingerprint
+                Fingerprint = made.Fingerprint,
+                EntryId = made.Id
             }
         };
     }
@@ -686,24 +733,23 @@ public sealed partial class CertificateSetService(
         MaxNames = recipe.Inputs.SubjectAltNames.Max,
         NameTypes = [.. recipe.Inputs.SubjectAltNames.Types],
         RequiredNameTypes = [.. recipe.Inputs.SubjectAltNames.RequiredTypes],
-        Entries =
-        [
-            .. recipe.Certificates.Select(certificate => new CertificateSetEntry
-            {
-                Label = certificate.Label,
-                Description = certificate.Description,
-                Profile = certificate.Profile ?? string.Empty,
-                KeyAlgorithm = certificate.KeyAlgorithm ?? string.Empty,
-                ValidityDays = certificate.ValidityDays,
-                NameTypes = [.. certificate.SanTypes],
-                ExpectedToWork = certificate.ExpectedToWork,
-                FaultCode = certificate.Fault?.Code,
-                FaultDescription = certificate.Fault?.Description,
-                NamePatterns = certificate.NamePatterns is { } patterns
-                    ? new CertificateSetNamePatterns { Uri = patterns.Uri, Dns = patterns.Dns, Email = patterns.Email }
-                    : null
-            })
-        ]
+        Entries = [.. recipe.Certificates.Select(Entry)]
+    };
+
+    private static CertificateSetEntry Entry(SigyllRecipeCertificate certificate) => new()
+    {
+        Label = certificate.Label,
+        Description = certificate.Description,
+        Profile = certificate.Profile ?? string.Empty,
+        KeyAlgorithm = certificate.KeyAlgorithm ?? string.Empty,
+        ValidityDays = certificate.ValidityDays,
+        NameTypes = [.. certificate.SanTypes],
+        ExpectedToWork = certificate.ExpectedToWork,
+        FaultCode = certificate.Fault?.Code,
+        FaultDescription = certificate.Fault?.Description,
+        NamePatterns = certificate.NamePatterns is { } patterns
+            ? new CertificateSetNamePatterns { Uri = patterns.Uri, Dns = patterns.Dns, Email = patterns.Email }
+            : null
     };
 
     /// <summary>What a person is told about the keys of a set. No key is part of it.</summary>

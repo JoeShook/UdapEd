@@ -630,6 +630,7 @@ public sealed partial class AccountCertificateService(
         FaultDescription = stored.Set?.FaultDescription,
         Warning = stored.Set?.Warning,
         EntryFingerprint = stored.Set?.Fingerprint,
+        EntryId = stored.Set?.EntryId,
         Renewal = RenewalDue(stored, now, renewalNotice)
     };
 

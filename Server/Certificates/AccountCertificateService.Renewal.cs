@@ -189,6 +189,8 @@ public sealed partial class AccountCertificateService
             // Without the entry, Sigyll said nothing new about what the certificate is meant to be.
             Set = set with
             {
+                // A certificate from before Sigyll gave entry ids gets its entry's id here.
+                EntryId = entry?.Id ?? set.EntryId,
                 ExpectedToWork = entry?.ExpectedToWork ?? set.ExpectedToWork,
                 FaultCode = entry == null ? set.FaultCode : entry.Fault?.Code,
                 FaultDescription = entry == null ? set.FaultDescription : entry.Fault?.Description,
