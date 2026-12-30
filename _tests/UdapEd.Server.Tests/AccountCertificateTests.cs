@@ -976,7 +976,8 @@ public class AccountCertificateChoiceTests
     [InlineData(new[] { "RSA-2048", "RSA-4096" }, CertificateKeys.Rsa2048)]
     // A profile names the keys Sigyll would make. One that names none, or none UdapEd makes, still takes a signing request.
     [InlineData(new string[0], CertificateKeys.EcdsaP384)]
-    [InlineData(new[] { "ML-DSA-65", "RSA-4096" }, CertificateKeys.EcdsaP384)]
+    [InlineData(new[] { "RSA-4096", "RSA-3072" }, CertificateKeys.Rsa3072)]
+    [InlineData(new[] { "ML-DSA-65", "ECDSA-P521" }, CertificateKeys.EcdsaP384)]
     [InlineData(null, CertificateKeys.EcdsaP384)]
     public void TheKeyIsTheStrongestTheProfileNamesThatUdapEdMakes(string[]? profileAlgorithms, string expected) =>
         CertificateKeys.Choose(profileAlgorithms).ShouldBe(expected);
@@ -985,6 +986,8 @@ public class AccountCertificateChoiceTests
     [InlineData(CertificateKeys.EcdsaP384, 384)]
     [InlineData(CertificateKeys.EcdsaP256, 256)]
     [InlineData(CertificateKeys.Rsa2048, 2048)]
+    [InlineData(CertificateKeys.Rsa3072, 3072)]
+    [InlineData(CertificateKeys.Rsa4096, 4096)]
     public void EveryKeyThatCanBeChosenCanBeMadeAndAskedFor(string algorithm, int size)
     {
         using var key = CertificateKeys.Create(algorithm);

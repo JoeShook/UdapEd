@@ -146,10 +146,11 @@ public class CertificateKeyChoiceTests
     public static TheoryData<string[], string[]> Allowed => new()
     {
         { ["RSA-2048", "ECDSA-P256", "ECDSA-P384"], [CertificateKeys.EcdsaP384, CertificateKeys.EcdsaP256, CertificateKeys.Rsa2048] },
-        { ["RSA-2048", "ML-DSA-65", "RSA-4096", "ECDSA-P256"], [CertificateKeys.EcdsaP256, CertificateKeys.Rsa2048] },
+        { ["RSA-2048", "ML-DSA-65", "RSA-4096", "ECDSA-P256"], [CertificateKeys.EcdsaP256, CertificateKeys.Rsa2048, CertificateKeys.Rsa4096] },
+        { ["RSA-4096", "RSA-3072", "RSA-2048", "ECDSA-P521"], [CertificateKeys.Rsa2048, CertificateKeys.Rsa3072, CertificateKeys.Rsa4096] },
         { ["Rsa2048", "ecdsa_p384"], [CertificateKeys.EcdsaP384, CertificateKeys.Rsa2048] },
         { ["ECDSA-P384", "ecdsa_p384", "EcdsaP384"], [CertificateKeys.EcdsaP384] },
-        { ["ML-DSA-65", "RSA-4096"], [] },
+        { ["ML-DSA-65", "ECDSA-P521"], [] },
         { [], [] }
     };
 
