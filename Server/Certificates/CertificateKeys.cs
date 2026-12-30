@@ -22,9 +22,11 @@ public static class CertificateKeys
     public const string EcdsaP384 = "ECDSA-P384";
     public const string EcdsaP256 = "ECDSA-P256";
     public const string Rsa2048 = "RSA-2048";
+    public const string Rsa3072 = "RSA-3072";
+    public const string Rsa4096 = "RSA-4096";
 
     /// <summary>The keys UdapEd makes, the one it would rather make first.</summary>
-    public static readonly IReadOnlyList<string> Preferred = [EcdsaP384, EcdsaP256, Rsa2048];
+    public static readonly IReadOnlyList<string> Preferred = [EcdsaP384, EcdsaP256, Rsa2048, Rsa3072, Rsa4096];
 
     /// <summary>
     /// The key to make for a profile: the first of <see cref="Preferred"/> that the profile names among its
@@ -50,6 +52,8 @@ public static class CertificateKeys
         EcdsaP384 => ECDsa.Create(ECCurve.NamedCurves.nistP384),
         EcdsaP256 => ECDsa.Create(ECCurve.NamedCurves.nistP256),
         Rsa2048 => RSA.Create(2048),
+        Rsa3072 => RSA.Create(3072),
+        Rsa4096 => RSA.Create(4096),
         _ => throw new ArgumentOutOfRangeException(nameof(algorithm), algorithm, "UdapEd does not make this kind of key.")
     };
 
