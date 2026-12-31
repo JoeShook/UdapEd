@@ -142,9 +142,11 @@
     </MudCard>
 
     @* Asked before a certificate is revoked. It is a component, not a message from the dialog service, so its
-       buttons can be found by a test. *@
-    <MudMessageBox @ref="_confirmRevoke" Title="@($"Revoke \"{_revoking?.Label}\"?")" CancelText="Keep">
+       buttons can be found by a test. The certificate's name is in the content, not the title: the content is
+       rendered when the dialog opens. In the title the name came out empty. *@
+    <MudMessageBox @ref="_confirmRevoke" Title="Revoke this certificate?" CancelText="Keep">
         <MessageContent>
+            <b class="d-block mb-2" style="overflow-wrap: anywhere;" data-testid="my-certificate-revoke-name">@_revoking?.Label</b>
             <span data-testid="my-certificate-revoke-question">Servers that check revocation stop trusting the certificate. This cannot be undone. Its private key is kept: you can still use and download the certificate, to show a server refusing it, until you delete it.</span>
         </MessageContent>
         <YesButton>
@@ -152,8 +154,9 @@
         </YesButton>
     </MudMessageBox>
 
-    <MudMessageBox @ref="_confirmRenew" Title="@($"Renew \"{_renewing?.Label}\"?")" CancelText="Keep">
+    <MudMessageBox @ref="_confirmRenew" Title="Renew this certificate?" CancelText="Keep">
         <MessageContent>
+            <b class="d-block mb-2" style="overflow-wrap: anywhere;" data-testid="my-certificate-renew-name">@_renewing?.Label</b>
             <span data-testid="my-certificate-renew-question">A new certificate and a new private key take this one's place, under the same name. This one is revoked and its key destroyed: download it first if you still want it. Where you registered with it, register again with the new one.</span>
         </MessageContent>
         <YesButton>
@@ -161,8 +164,9 @@
         </YesButton>
     </MudMessageBox>
 
-    <MudMessageBox @ref="_confirmDelete" Title="@($"Delete \"{_deleting?.Label}\"?")" CancelText="Keep">
+    <MudMessageBox @ref="_confirmDelete" Title="Delete this certificate?" CancelText="Keep">
         <MessageContent>
+            <b class="d-block mb-2" style="overflow-wrap: anywhere;" data-testid="my-certificate-delete-name">@_deleting?.Label</b>
             <span data-testid="my-certificate-delete-question">The certificate leaves your list and its private key is destroyed. This cannot be undone. Download it first if you still want it.</span>
         </MessageContent>
         <YesButton>
@@ -170,8 +174,9 @@
         </YesButton>
     </MudMessageBox>
 
-    <MudMessageBox @ref="_confirmDeleteSet" Title="@($"Delete the set \"{_deletingSet?.Name}\"?")" CancelText="Keep">
+    <MudMessageBox @ref="_confirmDeleteSet" Title="Delete this set?" CancelText="Keep">
         <MessageContent>
+            <b class="d-block mb-2" style="overflow-wrap: anywhere;" data-testid="certificate-set-delete-name">@_deletingSet?.Name</b>
             <span data-testid="certificate-set-delete-question">Every certificate of the set that is still good is revoked, all of them leave your list and their private keys are destroyed. This cannot be undone. Download the set first if you still want it.</span>
         </MessageContent>
         <YesButton>
