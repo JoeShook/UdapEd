@@ -71,21 +71,34 @@ public class ClientRegistrations
         }
     }
 
-    public void CancelRegistration(RegistrationDocument? resultModelResult)
+    /// <summary>
+    /// Forgets every client kept for a name at a server, after that server accepted a cancellation. The name and
+    /// the server come from the statement that was sent: the server's answer need not repeat them.
+    /// </summary>
+    /// <returns>How many registrations were forgotten.</returns>
+    public int CancelRegistration(UdapDynamicClientRegistrationDocument? cancelled)
     {
-        if (resultModelResult != null)
+        if (cancelled is not { Issuer: not null, Audience: not null })
         {
-            var clients = Registrations.Where(r =>
-                    r.Value != null &&
-                    resultModelResult.Issuer == r.Value.SubjAltName &&
-                    resultModelResult.Audience == r.Value.AuthServer)
-                .ToList();
-
-            foreach (var client in clients)
-            {
-                Registrations.Remove(client.Key);
-            }
+            return 0;
         }
+
+        var clients = Registrations
+            .Where(r => r.Value != null && r.Value.SubjAltName == cancelled.Issuer && r.Value.AuthServer == cancelled.Audience)
+            .Select(r => r.Key)
+            .ToList();
+
+        foreach (var client in clients)
+        {
+            Registrations.Remove(client);
+        }
+
+        if (SelectedRegistration != null && clients.Contains(SelectedRegistration.ClientId))
+        {
+            SelectedRegistration = null;
+        }
+
+        return clients.Count;
     }
 }
 
