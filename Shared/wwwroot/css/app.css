@@ -1345,6 +1345,10 @@ a.udaped-learn-card:focus-visible {
         flex-direction: column;
     }
 
+    .udaped-learn-card.is-featured .udaped-learn-card-picture {
+        flex: 0 0 auto;
+    }
+
     .udaped-learn-layout {
         grid-template-columns: 1fr;
     }
