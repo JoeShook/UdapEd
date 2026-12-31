@@ -33,6 +33,22 @@ public class LearnCatalogTests
         video.Links.ShouldHaveSingleItem().Href.ShouldBe("udapConsumer");
     }
 
+    [Fact]
+    public void AVideoWithNoAddress_IsPlanned_AndTheFeaturedOneComesFirst()
+    {
+        var videos = LearnCatalog.Parse("""
+            { "videos": [
+                { "id": "planned-featured", "title": "Not made yet", "featured": true },
+                { "id": "first", "title": "First", "url": "https://media.example/1.mp4" },
+                { "id": "planned", "title": "Planned" },
+                { "id": "featured", "title": "Featured", "url": "https://media.example/2.mp4", "featured": true }
+            ] }
+            """)!.InOrder();
+
+        videos.Select(video => video.Id).ShouldBe(["featured", "planned-featured", "first", "planned"]);
+        videos.Where(video => video.Ready).Select(video => video.Id).ShouldBe(["featured", "first"]);
+    }
+
     [Theory]
     [InlineData(59, "0:59")]
     [InlineData(600, "10:00")]

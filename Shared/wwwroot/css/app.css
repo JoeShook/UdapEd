@@ -1257,7 +1257,94 @@ textarea.pre {
     color: var(--mud-palette-primary);
 }
 
+/* Learn page: one card a video. The featured one spans the row with its picture beside its text. */
+.udaped-learn-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 20px;
+}
+
+.udaped-learn-card {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 8px;
+    background: var(--mud-palette-surface);
+    color: inherit;
+    text-decoration: none;
+    transition: box-shadow 120ms ease, border-color 120ms ease;
+}
+
+a.udaped-learn-card:hover,
+a.udaped-learn-card:focus-visible {
+    border-color: var(--mud-palette-primary);
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--mud-palette-primary) 22%, transparent);
+    outline: none;
+}
+
+.udaped-learn-card.is-planned {
+    opacity: 0.72;
+}
+
+.udaped-learn-card.is-featured {
+    grid-column: 1 / -1;
+    flex-direction: row;
+}
+
+.udaped-learn-card-picture {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 16 / 9;
+    background: var(--udaped-tint-primary);
+    color: var(--mud-palette-primary);
+}
+
+.udaped-learn-card.is-featured .udaped-learn-card-picture {
+    flex: 0 0 55%;
+}
+
+.udaped-learn-card-picture img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.udaped-learn-card-length {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.75);
+    color: #fff;
+    font-size: 0.75rem;
+    font-family: monospace;
+}
+
+.udaped-learn-card-text {
+    padding: 12px 14px 16px;
+}
+
+.udaped-learn-card-summary {
+    margin-top: 4px;
+    color: var(--mud-palette-text-secondary);
+}
+
+.udaped-learn-card:not(.is-featured) .udaped-learn-card-summary {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    overflow: hidden;
+}
+
 @media (max-width: 960px) {
+    .udaped-learn-card.is-featured {
+        flex-direction: column;
+    }
+
     .udaped-learn-layout {
         grid-template-columns: 1fr;
     }

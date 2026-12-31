@@ -24,6 +24,9 @@ public sealed class LearnCatalog
     [JsonPropertyName("videos")]
     public List<LearnVideo> Videos { get; set; } = [];
 
+    /// <summary>The featured video first, then the rest in the order the list gives them.</summary>
+    public List<LearnVideo> InOrder() => [.. Videos.OrderByDescending(video => video.Featured && video.Ready)];
+
     public static LearnCatalog? Parse(string json) =>
         JsonSerializer.Deserialize<LearnCatalog>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
 }
@@ -40,8 +43,16 @@ public sealed class LearnVideo
     [JsonPropertyName("summary")]
     public string? Summary { get; set; }
 
+    /// <summary>Empty while the video is planned and not yet made: the page shows it as coming soon.</summary>
     [JsonPropertyName("url")]
     public string Url { get; set; } = string.Empty;
+
+    /// <summary>Shown first and larger. The first ready video marked this way wins.</summary>
+    [JsonPropertyName("featured")]
+    public bool Featured { get; set; }
+
+    [JsonIgnore]
+    public bool Ready => !string.IsNullOrEmpty(Url);
 
     /// <summary>A still shown before the video plays.</summary>
     [JsonPropertyName("poster")]
