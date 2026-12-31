@@ -47,7 +47,7 @@
                                 <div class="d-flex align-center mb-1">
                                     <MudText Typo="Typo.overline">@kind.Profile</MudText>
                                     <MudSpacer />
-                                    @if (!kind.Available)
+                                    @if (!Offered(kind))
                                     {
                                         <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">Not yet available</MudChip>
                                     }
@@ -282,6 +282,18 @@
                     break;
 
                 default:
+                    @* A community this UdapEd has no generator of its own for: its certificates come from the
+                       certificate service, once this UdapEd is set to order them there. *@
+                    @if (OrdersFrom is { Count: > 0 } domains)
+                    {
+                        <CertificateOrderPanel TrustDomains="domains" Title="@($"{Selected.Profile}: {Selected.Title}")">
+                            <MudText Typo="Typo.body2">
+                                Client certificates of the community <code>@Selected.Community</code>, with the subject alternative name you choose.
+                                The whole chain, from the trust anchor to your certificate, is signed with ML-DSA, and so is everything you sign with it.
+                            </MudText>
+                        </CertificateOrderPanel>
+                        break;
+                    }
                     <MudCard Class="mb-4">
                         <MudCardHeader>
                             <CardHeaderContent>

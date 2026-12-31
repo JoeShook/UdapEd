@@ -114,6 +114,7 @@ public partial class AccountCertificateTests
     [InlineData(CertificateKeys.Rsa2048)]
     [InlineData(CertificateKeys.EcdsaP256)]
     [InlineData(CertificateKeys.EcdsaP384)]
+    [MlDsaInlineData(CertificateKeys.MlDsa87)]
     public async Task AnUploadedCertificateIsKeptThenUsedAndDownloadedLikeTheOthers(string keyAlgorithm)
     {
         var server = await ConnectedServer();

@@ -94,15 +94,9 @@
                                          AdornmentIcon="@Icons.Material.Outlined.ArrowDropDown"
                                          AdornmentColor="Color.Primary"
                                          Variant="Variant.Outlined">
-                                  @if (AppState.UdapClientCertificateInfo?.PublicKeyAlgorithm == "RS")
+                                  @foreach (var algorithm in SigningAlgorithmChoices.For(AppState.UdapClientCertificateInfo))
                                   {
-                                      <MudSelectItem Value="UdapConstants.SupportedAlgorithm.RS256">@UdapConstants.SupportedAlgorithm.RS256</MudSelectItem>
-                                      <MudSelectItem Value="UdapConstants.SupportedAlgorithm.RS384">@UdapConstants.SupportedAlgorithm.RS384</MudSelectItem>
-                                  }
-                                  @if (AppState.UdapClientCertificateInfo?.PublicKeyAlgorithm == "ES")
-                                  {
-                                      <MudSelectItem Value="UdapConstants.SupportedAlgorithm.ES256">@UdapConstants.SupportedAlgorithm.ES256</MudSelectItem>
-                                      <MudSelectItem Value="UdapConstants.SupportedAlgorithm.ES384">@UdapConstants.SupportedAlgorithm.ES384</MudSelectItem>
+                                      <MudSelectItem Value="@algorithm">@algorithm</MudSelectItem>
                                   }
                               </MudSelect>
                           </MudItem>
@@ -405,15 +399,9 @@
                                          AdornmentIcon="@Icons.Material.Outlined.ArrowDropDown"
                                          AdornmentColor="Color.Primary"
                                          Variant="Variant.Outlined">
-                                  @if (AppState.UdapClientCertificateInfo?.PublicKeyAlgorithm == "RS")
+                                  @foreach (var algorithm in SigningAlgorithmChoices.For(AppState.UdapClientCertificateInfo))
                                   {
-                                      <MudSelectItem Value="UdapConstants.SupportedAlgorithm.RS256">@UdapConstants.SupportedAlgorithm.RS256</MudSelectItem>
-                                      <MudSelectItem Value="UdapConstants.SupportedAlgorithm.RS384">@UdapConstants.SupportedAlgorithm.RS384</MudSelectItem>
-                                  }
-                                  @if (AppState.UdapClientCertificateInfo?.PublicKeyAlgorithm == "ES")
-                                  {
-                                      <MudSelectItem Value="UdapConstants.SupportedAlgorithm.ES256">@UdapConstants.SupportedAlgorithm.ES256</MudSelectItem>
-                                      <MudSelectItem Value="UdapConstants.SupportedAlgorithm.ES384">@UdapConstants.SupportedAlgorithm.ES384</MudSelectItem>
+                                      <MudSelectItem Value="@algorithm">@algorithm</MudSelectItem>
                                   }
                               </MudSelect>
                           </MudItem>

@@ -25,6 +25,8 @@ using UdapEd.Server.Certificates;
 using UdapEd.Server.Sigyll;
 using UdapEd.Shared.Model;
 
+#pragma warning disable SYSLIB5006 // ML-DSA is marked experimental in .NET 10
+
 namespace UdapEd.Server.Tests;
 
 /// <summary>
@@ -982,7 +984,11 @@ public class AccountCertificateChoiceTests
     // A profile names the keys Sigyll would make. One that names none, or none UdapEd makes, still takes a signing request.
     [InlineData(new string[0], CertificateKeys.EcdsaP384)]
     [InlineData(new[] { "RSA-4096", "RSA-3072" }, CertificateKeys.Rsa3072)]
-    [InlineData(new[] { "ML-DSA-65", "ECDSA-P521" }, CertificateKeys.EcdsaP384)]
+    [InlineData(new[] { "SLH-DSA-SHA2-128S", "ECDSA-P521" }, CertificateKeys.EcdsaP384)]
+    // A post-quantum key is made only for a profile that allows nothing else UdapEd makes.
+    [InlineData(new[] { "ML-DSA-87", "RSA-2048" }, CertificateKeys.Rsa2048)]
+    [MlDsaInlineData(new[] { "ML-DSA-65", "ECDSA-P521" }, CertificateKeys.MlDsa65)]
+    [MlDsaInlineData(new[] { "ML-DSA-44", "ML-DSA-87" }, CertificateKeys.MlDsa87)]
     [InlineData(null, CertificateKeys.EcdsaP384)]
     public void TheKeyIsTheStrongestTheProfileNamesThatUdapEdMakes(string[]? profileAlgorithms, string expected) =>
         CertificateKeys.Choose(profileAlgorithms).ShouldBe(expected);
@@ -996,21 +1002,59 @@ public class AccountCertificateChoiceTests
     public void EveryKeyThatCanBeChosenCanBeMadeAndAskedFor(string algorithm, int size)
     {
         using var key = CertificateKeys.Create(algorithm);
-        key.KeySize.ShouldBe(size);
 
         // A name without a path stays as written: no slash is added to it.
         var request = CertificateRequest.LoadSigningRequestPem(
             CertificateKeys.SigningRequestPem(key, "A, \"quoted\" name", "https://udaped.example"),
             HashAlgorithmName.SHA256, CertificateRequestLoadOptions.UnsafeLoadCertificateExtensions);
 
+        using var publicKey = (AsymmetricAlgorithm?)request.PublicKey.GetRSAPublicKey() ?? request.PublicKey.GetECDsaPublicKey();
+        publicKey.ShouldNotBeNull().KeySize.ShouldBe(size);
         request.SubjectName.EnumerateRelativeDistinguishedNames().ShouldHaveSingleItem().GetSingleElementValue().ShouldBe("A, \"quoted\" name");
         var names = request.CertificateExtensions.OfType<X509SubjectAlternativeNameExtension>().ShouldHaveSingleItem();
         System.Text.Encoding.ASCII.GetString(names.RawData).ShouldEndWith("https://udaped.example");
     }
 
+    [Theory]
+    [MlDsaInlineData(CertificateKeys.MlDsa87)]
+    [MlDsaInlineData(CertificateKeys.MlDsa65)]
+    [MlDsaInlineData(CertificateKeys.MlDsa44)]
+    public void EveryPostQuantumKeyCanBeMadeKeptAndAskedFor(string algorithm)
+    {
+        using var key = CertificateKeys.Create(algorithm);
+
+        // Loading the request checks its signature against the public key inside it.
+        var request = CertificateRequest.LoadSigningRequestPem(
+            CertificateKeys.SigningRequestPem(key, "Mine", "https://udaped.example"), HashAlgorithmName.SHA256);
+        using var asked = request.PublicKey.GetMLDsaPublicKey().ShouldNotBeNull();
+        using var kept = MLDsa.ImportFromPem(key.Pkcs8Pem());
+
+        asked.Algorithm.Name.ShouldBe(algorithm);
+        request.PublicKey.ExportSubjectPublicKeyInfo().ShouldBe(key.SubjectPublicKeyInfo());
+        kept.ExportSubjectPublicKeyInfo().ShouldBe(key.SubjectPublicKeyInfo());
+    }
+
+    [Theory]
+    [InlineData("ECDSA-P521")]
+    [InlineData("SLH-DSA-SHA2-128S")]
+    public void AKeyUdapEdDoesNotMakeIsRefused(string algorithm) =>
+        Should.Throw<ArgumentOutOfRangeException>(() => CertificateKeys.Create(algorithm));
+
+    /// <summary>The same on every platform: the post-quantum keys are the last choices where it makes them, and no choice where it does not.</summary>
     [Fact]
-    public void AKeyUdapEdDoesNotMakeIsRefused() =>
-        Should.Throw<ArgumentOutOfRangeException>(() => CertificateKeys.Create("ML-DSA-65"));
+    public void ThePostQuantumKeysAreTheLastChoicesAndOnlyWhereThePlatformMakesThem()
+    {
+        string[] classical =
+            [CertificateKeys.EcdsaP384, CertificateKeys.EcdsaP256, CertificateKeys.Rsa2048, CertificateKeys.Rsa3072, CertificateKeys.Rsa4096];
+        string[] postQuantum = [CertificateKeys.MlDsa87, CertificateKeys.MlDsa65, CertificateKeys.MlDsa44];
+
+        CertificateKeys.Preferred.ShouldBe(MLDsa.IsSupported ? [.. classical, .. postQuantum] : classical);
+
+        if (!MLDsa.IsSupported)
+        {
+            postQuantum.ShouldAllBe(algorithm => Record.Exception(() => CertificateKeys.Create(algorithm)) is ArgumentOutOfRangeException);
+        }
+    }
 
     [Theory]
     [InlineData("https://udaped.fhirlabs.net/client/", "My laptop", "https://udaped.fhirlabs.net/client/my-laptop")]

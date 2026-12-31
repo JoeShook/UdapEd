@@ -118,6 +118,7 @@ public partial class AccountCertificateTests
     [Theory]
     [InlineData(CertificateKeys.EcdsaP384)]
     [InlineData(CertificateKeys.Rsa2048)]
+    [MlDsaInlineData(CertificateKeys.MlDsa87)]
     public async Task ARenewedCertificateTakesTheOldOnesPlaceWithAKeyOfItsOwn(string algorithm)
     {
         _sigyll.AllowedKeys[(Domain, Profile)] = [algorithm];

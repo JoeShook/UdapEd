@@ -33,12 +33,12 @@ public sealed class CertificateExporter
 
     /// <summary>
     /// The certificate, its private key and its issuers as a PKCS #12, encrypted with AES-256 under a key made
-    /// from the password with PBKDF2 and SHA-256. RSA and ECDSA keys are packaged alike.
+    /// from the password with PBKDF2 and SHA-256. RSA, ECDSA and ML-DSA keys are packaged alike.
     /// </summary>
     /// <param name="chainPem">The issuers, issuer first; may be empty.</param>
     public byte[] Pkcs12(string certificatePem, string chainPem, string privateKeyPem, string password)
     {
-        var bundle = new X509Certificate2Collection(X509Certificate2.CreateFromPem(certificatePem, privateKeyPem));
+        var bundle = new X509Certificate2Collection(CertificateKeys.WithPrivateKey(certificatePem, privateKeyPem));
 
         try
         {
