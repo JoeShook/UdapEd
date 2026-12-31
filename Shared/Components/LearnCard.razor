@@ -1,0 +1,59 @@
+@using UdapEd.Shared.Model
+
+@* One video on the Learn page. A video that is ready opens on its own page; one still being made says so. *@
+@if (Video.Ready)
+{
+    <a class="@Class" href="@($"learn?v={Uri.EscapeDataString(Video.Id)}")" data-testid="@($"learn-card-{Video.Id}")">
+        @Body
+    </a>
+}
+else
+{
+    <div class="@Class" aria-disabled="true" data-testid="@($"learn-card-{Video.Id}")">
+        @Body
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public LearnVideo Video { get; set; } = default!;
+
+    /// <summary>Shown across the top of the page, with its picture beside its text.</summary>
+    [Parameter]
+    public bool Featured { get; set; }
+
+    private string Class =>
+        $"udaped-learn-card{(Featured ? " is-featured" : null)}{(Video.Ready ? null : " is-planned")}";
+
+    private RenderFragment Body => @<text>
+        <div class="udaped-learn-card-picture">
+            @if (!string.IsNullOrEmpty(Video.Poster))
+            {
+                <img src="@Video.Poster" alt="" loading="lazy" />
+            }
+            else
+            {
+                <MudIcon Icon="@Icons.Material.Outlined.Movie" Size="Size.Large" />
+            }
+            @if (Video.Ready)
+            {
+                <span class="udaped-learn-card-length">@Video.Length</span>
+            }
+        </div>
+        <div class="udaped-learn-card-text">
+            @if (Featured)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Class="ml-0 mb-1">Featured</MudChip>
+            }
+            else if (!Video.Ready)
+            {
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ml-0 mb-1">Coming soon</MudChip>
+            }
+            <MudText Typo="@(Featured ? Typo.h5 : Typo.subtitle1)">@Video.Title</MudText>
+            @if (!string.IsNullOrEmpty(Video.Summary))
+            {
+                <MudText Typo="Typo.body2" Class="udaped-learn-card-summary">@Video.Summary</MudText>
+            }
+        </div>
+    </text>;
+}
