@@ -88,13 +88,13 @@
            <MudMenu AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" Dense="true"
                     Class="udaped-account" data-testid="toolbar-account">
                <ActivatorContent>
-                   <MudButton Variant="Variant.Text" Color="Color.Inherit" aria-label="Account menu" OnClick="@context.ToggleAsync"
-                              StartIcon="@Icons.Material.Outlined.AccountCircle" EndIcon="@Icons.Material.Filled.ArrowDropDown">
-                       <span class="udaped-appbar-label">@_account.DisplayName.TrimForDisplay(24, "...")</span>
-                   </MudButton>
+                   @* Only the icon: who is signed in is one click away, and stays off the screen until asked for. *@
+                   <MudIconButton Icon="@Icons.Material.Filled.AccountCircle" Color="Color.Inherit" aria-label="Account menu"
+                                  OnClick="@context.ToggleAsync" />
                </ActivatorContent>
                <ChildContent>
-                   @if (!string.IsNullOrEmpty(_account.Email))
+                   <MudMenuItem Disabled="true" data-testid="toolbar-account-name">@_account.DisplayName</MudMenuItem>
+                   @if (!string.IsNullOrEmpty(_account.Email) && _account.Email != _account.DisplayName)
                    {
                        <MudMenuItem Disabled="true">@_account.Email</MudMenuItem>
                    }
