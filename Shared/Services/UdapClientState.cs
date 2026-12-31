@@ -74,7 +74,6 @@ public class UdapClientState : IAppState
     
     public ClientSecureMode ClientMode { get; set; }
 
-    public LaunchContext? LaunchContext { get; set; }
 
     public ClientStatus Status
     {

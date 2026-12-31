@@ -32,7 +32,6 @@ public class PatientSearchModel
 
     public string? Bundle { get; set; }
 
-    public LaunchContext? LaunchContext { get; set; }
 }
 
 public class PatientMatchModel

@@ -45,10 +45,6 @@ internal class FhirService : IFhirService
         {
             _fhirClient.Settings.PreferredFormat = ResourceFormat.Json;
 
-            if (model.LaunchContext != null && !model.LaunchContext.Patient.IsNullOrEmpty())
-            {
-                _fhirClient.RequestHeaders?.Add("X-Authorization-Patient", model.LaunchContext.Patient);
-            }
 
             if (model.GetResource)
             {
