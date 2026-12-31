@@ -83,24 +83,6 @@
                                              Striped="true">
                                     <Columns>
                                         <HierarchyColumn T="ClientRegistration"></HierarchyColumn>
-                                        <TemplateColumn T="ClientRegistration" Title="Active">
-                                            <CellTemplate>
-                                                @if (context.Item is { } client)
-                                                {
-                                                    var active = IsActiveClient(client);
-
-                                                    <MudTooltip Text="@(active ? "The client UdapEd acts as" : "Act as this client")">
-                                                        <MudIconButton Icon="@(active ? Icons.Material.Filled.RadioButtonChecked : Icons.Material.Filled.RadioButtonUnchecked)"
-                                                                       Color="@(active ? Color.Primary : Color.Default)"
-                                                                       Size="Size.Small"
-                                                                       aria-label="@(active ? "Active client" : "Make this the active client")"
-                                                                       aria-pressed="@(active ? "true" : "false")"
-                                                                       data-testid="registered-client-select"
-                                                                       OnClick="@(() => SelectClient(client))" />
-                                                    </MudTooltip>
-                                                }
-                                            </CellTemplate>
-                                        </TemplateColumn>
                                         <PropertyColumn Property="x => x.SubjAltName" Title="Subject Alt Name (URI)" />
                                         <PropertyColumn Property="x => x.ClientId" Title="Client ID" />
                                         <PropertyColumn Property="x => x.GrantType" Title="Grant Type" />

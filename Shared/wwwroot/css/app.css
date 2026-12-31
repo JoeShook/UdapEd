@@ -681,8 +681,7 @@ textarea.pre {
   }
 
   50% {
-    background-color: yellow;
-    tex
+    background-color: color-mix(in srgb, var(--mud-palette-warning, #B7791F) 45%, transparent);
   }
 
   100% {
@@ -692,6 +691,13 @@ textarea.pre {
 
 .blink {
   animation: blink 1s linear 5;
+}
+
+/* A token page the active registered client can be used on. Same warning tint as .udaped-highlight, so it reads
+   in light and dark mode, with a bar on the left so it does not depend on colour alone. */
+.mud-nav-link.udaped-nav-usable {
+  background-color: color-mix(in srgb, var(--mud-palette-warning, #B7791F) 16%, transparent);
+  box-shadow: inset 3px 0 0 var(--mud-palette-warning, #B7791F);
 }
 
 .expandable {

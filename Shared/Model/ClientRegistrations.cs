@@ -72,24 +72,6 @@ public class ClientRegistrations
     }
 
     /// <summary>
-    /// Makes a kept client the selected one: the client the app acts as.
-    /// </summary>
-    /// <returns>True when the selection changed; false when the client is not kept or is already selected.</returns>
-    public bool Select(string clientId)
-    {
-        if (!Registrations.TryGetValue(clientId, out var registration) ||
-            registration == null ||
-            SelectedRegistration?.ClientId == clientId)
-        {
-            return false;
-        }
-
-        SelectedRegistration = registration;
-
-        return true;
-    }
-
-    /// <summary>
     /// Forgets every client kept for a name at a server, after that server accepted a cancellation. The name and
     /// the server come from the statement that was sent: the server's answer need not repeat them.
     /// </summary>
