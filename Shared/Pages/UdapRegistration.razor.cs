@@ -983,8 +983,11 @@ public partial class UdapRegistration : IAsyncDisposable
             }
 
             if (_cancelRegistration)
-            { // cancel registration
-                AppState.ClientRegistrations?.CancelRegistration(resultModel.Result);
+            {
+                if (AppState.ClientRegistrations?.CancelRegistration(_udapDcrDocument) > 0)
+                {
+                    await AppState.SetPropertyAsync(this, nameof(AppState.ClientRegistrations), AppState.ClientRegistrations);
+                }
             }
             else if (AppState is { BaseUrl: not null, ClientRegistrations: not null })
             {
