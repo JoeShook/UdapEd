@@ -139,6 +139,15 @@ public class MyCertificateDownload
     public string Password { get; set; } = string.Empty;
 }
 
+/// <summary>
+/// A request to keep the certificate file the person last uploaded in this browser session among their own.
+/// </summary>
+public class MyCertificateKeep
+{
+    /// <summary>The password that opens the file. The server uses it once and does not keep it.</summary>
+    public string Password { get; set; } = string.Empty;
+}
+
 /// <summary>A file the server made for the person, ready to be saved by the browser.</summary>
 public sealed record DownloadedFile(string FileName, string ContentType, byte[] Content);
 
@@ -204,6 +213,13 @@ public class MyCertificate
     /// <summary>Every name the certificate carries. <see cref="SubjectAltName"/> is the first of them.</summary>
     public List<CertificateName> SubjectAltNames { get; set; } = [];
 
+    /// <summary>
+    /// True for a certificate the person uploaded and had kept. Nothing here issued it: <see cref="Profile"/>
+    /// is empty, <see cref="TrustDomain"/> is too unless its issuer is one of the person's other certificates',
+    /// and it can be neither renewed nor revoked.
+    /// </summary>
+    public bool Uploaded { get; set; }
+
     /// <summary>The set the certificate is part of, and what the person called that set; null for one asked for on its own.</summary>
     public Guid? SetId { get; set; }
 
@@ -256,11 +272,19 @@ public class MyCertificate
 
     /// <summary>
     /// False for a certificate from an authority nobody trusts: there is no one to revoke it, and no need to.
+    /// False too for one the person uploaded: it is not UdapEd's to revoke.
     /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool Revocable => FaultCode != UntrustedFault;
+    public bool Revocable => !Uploaded && FaultCode != UntrustedFault;
 
-    /// <summary>Only a certificate no one trusts can be deleted: expired, revoked, or never trusted at all.</summary>
+    /// <summary>True for a certificate the certificate service issued for UdapEd, which it can issue again.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Renewable => !Uploaded;
+
+    /// <summary>
+    /// Only a certificate UdapEd has nothing to take back for can be deleted: expired, revoked, never trusted
+    /// at all, or uploaded.
+    /// </summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool Deletable => State != Issued || !Revocable;
 

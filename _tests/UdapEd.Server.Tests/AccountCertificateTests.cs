@@ -75,7 +75,7 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
     /// <param name="readyMade">The recipe a person's ready-made certificates are made from; null for a server that is not set up for them.</param>
     private async Task<WebApplicationFactory<Program>> ConnectedServer(
         int? maxPerAccount = null, bool connect = true, int? maxSets = null, string? readyMade = null, int? renewalNoticeDays = null,
-        int? validityDays = null)
+        int? validityDays = null, int? maxUploadedPerAccount = null)
     {
         var factory = ServerFactory.Create(fixture.RuntimeConnectionString, accounts: true).WithWebHostBuilder(builder =>
         {
@@ -85,6 +85,11 @@ public partial class AccountCertificateTests(DatabaseFixture fixture) : IAsyncLi
             if (maxPerAccount is { } max)
             {
                 builder.UseSetting("AccountCertificates:MaxPerAccount", max.ToString());
+            }
+
+            if (maxUploadedPerAccount is { } maxUploaded)
+            {
+                builder.UseSetting("AccountCertificates:MaxUploadedPerAccount", maxUploaded.ToString());
             }
 
             if (maxSets is { } sets)

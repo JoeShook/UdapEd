@@ -28,11 +28,18 @@ public sealed record StoredAccountCertificate(
     public SetMembership? Set { get; init; }
 
     /// <summary>
-    /// True while someone could still trust it: in date, not revoked, and from an authority that is trusted.
-    /// Such a certificate is revoked before it is removed; any other has nothing to take back.
+    /// True for a certificate the person uploaded and asked to have kept. The certificate service did not
+    /// issue it for UdapEd, so it is neither renewed nor revoked here.
+    /// </summary>
+    public bool Uploaded { get; init; }
+
+    /// <summary>
+    /// True while someone could still trust it and UdapEd could take that back: in date, not revoked, and
+    /// issued here by an authority that is trusted. Such a certificate is revoked before it is removed; any
+    /// other has nothing to take back.
     /// </summary>
     public bool TrustedAt(DateTimeOffset now) =>
-        State != MyCertificate.Revoked && NotAfter > now && Set?.FaultCode != MyCertificate.UntrustedFault;
+        !Uploaded && State != MyCertificate.Revoked && NotAfter > now && Set?.FaultCode != MyCertificate.UntrustedFault;
 }
 
 /// <summary>A certificate's place in a set: which set, which of the recipe's certificates it is, and what is wrong with it on purpose.</summary>
@@ -67,7 +74,10 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
         "c.certificate_pem, c.chain_pem, c.vault_reference, c.state, c.created_at, c.revoked_at, c.subject_alt_names, " +
         "c.set_id, c.entry_label, c.expected_to_work, c.fault_code, c.fault_description, c.warning, " +
         "(SELECT s.name FROM udaped.account_certificate_set s WHERE s.id = c.set_id), c.entry_fingerprint, " +
-        "(SELECT s.recipe FROM udaped.account_certificate_set s WHERE s.id = c.set_id), c.entry_id";
+        "(SELECT s.recipe FROM udaped.account_certificate_set s WHERE s.id = c.set_id), c.entry_id, c.source";
+
+    private const string IssuedSource = "issued";
+    private const string UploadedSource = "uploaded";
 
     private static readonly JsonSerializerOptions Names = new(JsonSerializerDefaults.Web);
 
@@ -104,17 +114,31 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
 
     /// <summary>
     /// How many certificates the person asked for one at a time are issued and still good at <paramref name="now"/>.
-    /// The certificates of a set are not counted here; sets have a limit of their own.
+    /// The certificates of a set are not counted here; sets have a limit of their own. Neither are the ones the
+    /// person uploaded, which have a limit of their own.
     /// </summary>
     public async Task<int> CountLiveAsync(string issuer, string subject, DateTimeOffset now, CancellationToken token = default)
     {
         await using var command = database.Source.CreateCommand(
-            "SELECT count(*) FROM udaped.account_certificate WHERE issuer = $1 AND subject = $2 AND set_id IS NULL AND state = 'issued' AND not_after > $3");
+            "SELECT count(*) FROM udaped.account_certificate WHERE issuer = $1 AND subject = $2 AND set_id IS NULL AND source = 'issued' AND state = 'issued' AND not_after > $3");
         command.Parameters.AddWithValue(issuer);
         command.Parameters.AddWithValue(subject);
         command.Parameters.Add(Time(now));
 
         return (int)(long)(await command.ExecuteScalarAsync(token))!;
+    }
+
+    /// <summary>The certificate with this thumbprint that the person uploaded and kept; null when they kept none such.</summary>
+    public async Task<StoredAccountCertificate?> FindUploadedAsync(string issuer, string subject, string thumbprint, CancellationToken token = default)
+    {
+        await using var command = database.Source.CreateCommand(
+            $"SELECT {Columns} FROM udaped.account_certificate c WHERE c.issuer = $1 AND c.subject = $2 AND c.thumbprint = $3 AND c.source = 'uploaded'");
+        command.Parameters.AddWithValue(issuer);
+        command.Parameters.AddWithValue(subject);
+        command.Parameters.AddWithValue(thumbprint);
+        await using var reader = await command.ExecuteReaderAsync(token);
+
+        return await reader.ReadAsync(token) ? Read(reader) : null;
     }
 
     public async Task InsertAsync(string issuer, string subject, StoredAccountCertificate certificate, CancellationToken token = default)
@@ -167,8 +191,8 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
             INSERT INTO udaped.account_certificate
                 (id, issuer, subject, label, trust_domain, profile, subject_alt_name, serial_number, thumbprint, key_algorithm,
                  not_before, not_after, certificate_pem, chain_pem, vault_reference, created_at, state, revoked_at, subject_alt_names,
-                 set_id, entry_label, expected_to_work, fault_code, fault_description, warning, entry_fingerprint, entry_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
+                 set_id, entry_label, expected_to_work, fault_code, fault_description, warning, entry_fingerprint, entry_id, source)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28)
             """);
         command.Parameters.AddWithValue(certificate.Id);
         command.Parameters.AddWithValue(issuer);
@@ -188,8 +212,8 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
         command.Parameters.Add(Time(certificate.CreatedAt));
         command.Parameters.AddWithValue(certificate.State);
         command.Parameters.Add(Nullable(certificate.RevokedAt?.ToUniversalTime(), NpgsqlDbType.TimestampTz));
-        // A certificate asked for on its own carries the one name it was given.
-        IReadOnlyList<CertificateName> names = certificate.SubjectAltNames.Count > 0
+        // A certificate asked for on its own carries the one name it was given; an uploaded one may carry none.
+        IReadOnlyList<CertificateName> names = certificate.SubjectAltNames.Count > 0 || certificate.SubjectAltName.Length == 0
             ? certificate.SubjectAltNames
             : [new CertificateName(CertificateSetNames.Uri, certificate.SubjectAltName)];
         command.Parameters.Add(new NpgsqlParameter { Value = JsonSerializer.Serialize(names, Names), NpgsqlDbType = NpgsqlDbType.Jsonb });
@@ -201,6 +225,7 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
         command.Parameters.Add(Nullable(certificate.Set?.Warning, NpgsqlDbType.Text));
         command.Parameters.Add(Nullable(certificate.Set?.Fingerprint, NpgsqlDbType.Text));
         command.Parameters.Add(Nullable(certificate.Set?.EntryId, NpgsqlDbType.Text));
+        command.Parameters.AddWithValue(certificate.Uploaded ? UploadedSource : IssuedSource);
 
         return command;
     }
@@ -315,7 +340,8 @@ public sealed class AccountCertificateStore(UdapEdDataSource database)
             ? null
             : new SetMembership(
                 reader.GetGuid(17), Text(reader, 18) ?? string.Empty, reader.GetBoolean(19),
-                Text(reader, 20), Text(reader, 21), Text(reader, 22), Text(reader, 23)) { Fingerprint = Text(reader, 24), Recipe = Text(reader, 25), EntryId = Text(reader, 26) }
+                Text(reader, 20), Text(reader, 21), Text(reader, 22), Text(reader, 23)) { Fingerprint = Text(reader, 24), Recipe = Text(reader, 25), EntryId = Text(reader, 26) },
+        Uploaded = reader.GetString(27) == UploadedSource
     };
 
     internal static string? Text(NpgsqlDataReader reader, int column) => reader.IsDBNull(column) ? null : reader.GetString(column);

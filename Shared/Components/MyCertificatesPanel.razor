@@ -203,6 +203,11 @@ else if (_offer != null && Whole)
                         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" Class="ma-0"
                                  data-testid="@($"my-certificate-fault-{certificate.Id:N}")">Made to fail</MudChip>
                     }
+                    @if (certificate.Uploaded)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ma-0"
+                                 data-testid="@($"my-certificate-uploaded-{certificate.Id:N}")">Uploaded</MudChip>
+                    }
                     @if (certificate.Active)
                     {
                         <MudChip T="string" Size="Size.Small" Color="Color.Success" Class="ma-0"
@@ -230,7 +235,7 @@ else if (_offer != null && Whole)
                                      data-testid="@($"my-certificate-save-pem-{certificate.Id:N}")">Save .cer</MudMenuItem>
                         <MudMenuItem Icon="@Icons.Material.Filled.Download" OnClick="@(() => ToggleDownload(certificate))"
                                      data-testid="@($"my-certificate-download-{certificate.Id:N}")">Download with its key</MudMenuItem>
-                        @if (certificate.Renewal == null)
+                        @if (certificate.Renewal == null && certificate.Renewable)
                         {
                             <MudMenuItem Icon="@Icons.Material.Filled.Autorenew" OnClick="@(() => Renew(certificate))"
                                          data-testid="@($"my-certificate-renew-{certificate.Id:N}")">Renew</MudMenuItem>
@@ -301,7 +306,14 @@ else if (_offer != null && Whole)
                         <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;"><code>@name.Value</code></MudText>
                     }
                     <MudText Typo="Typo.body2" Class="mt-1" Style="overflow-wrap: anywhere;">
-                        @certificate.Profile in @certificate.TrustDomain, @certificate.KeyAlgorithm key.
+                        @if (certificate.Uploaded)
+                        {
+                            <text>Uploaded by you@(certificate.TrustDomain.Length > 0 ? $", filed with {certificate.TrustDomain} by its issuer's name" : null), @certificate.KeyAlgorithm key.</text>
+                        }
+                        else
+                        {
+                            <text>@certificate.Profile in @certificate.TrustDomain, @certificate.KeyAlgorithm key.</text>
+                        }
                         Valid @certificate.NotBefore.ToLocalTime().ToString("d") to @certificate.NotAfter.ToLocalTime().ToString("d").
                     </MudText>
                     <MudText Typo="Typo.caption" Class="d-block mt-1" Style="overflow-wrap: anywhere;">Serial number <code>@certificate.SerialNumber</code></MudText>
