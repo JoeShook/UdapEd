@@ -1089,20 +1089,6 @@ public partial class UdapRegistration : IAsyncDisposable
             return filtered?.Values;
         }
     }
-
-    private bool IsActiveClient(ClientRegistration client) =>
-        AppState.ClientRegistrations?.SelectedRegistration?.ClientId == client.ClientId;
-
-    /// <summary>
-    /// Makes a registered client the one UdapEd acts as on the token pages and in the toolbar.
-    /// </summary>
-    private async Task SelectClient(ClientRegistration client)
-    {
-        if (AppState.ClientRegistrations?.Select(client.ClientId) == true)
-        {
-            await AppState.SetPropertyAsync(this, nameof(AppState.ClientRegistrations), AppState.ClientRegistrations);
-        }
-    }
     
     private async Task SaveScopesToClient()
     {
