@@ -171,7 +171,6 @@ public partial class PatientSearch
             }
 
             _model.RowsPerPage = AppState.PatientSearchPref.RowsPerPage;
-            _model.LaunchContext = AppState.LaunchContext;
             if (_pager != null) { _model.PageDirection = _pager.PageDirection; }
 
             var result = await FhirService.SearchPatient(_model, ct);
@@ -335,16 +334,6 @@ public partial class PatientSearch
             new FhirJsonSerializer()
                 .SerializeToString(args.Item)
         );
-    }
-
-    private async Task SetLaunchContext(Patient patient)
-    {
-        var launchContext = new LaunchContext
-        {
-            Patient = patient.Id
-        };
-        
-        await AppState.SetPropertyAsync(this, nameof(AppState.LaunchContext), launchContext);
     }
 
     private async Task SetPatientContext(Patient patient)

@@ -221,16 +221,6 @@ public partial class PatientMatch
         );
     }
 
-    private async Task SetLaunchContext(Patient patient)
-    {
-        var launchContext = new LaunchContext
-        {
-            Patient = patient.Id
-        };
-        
-        await AppState.SetPropertyAsync(this, nameof(AppState.LaunchContext), launchContext);
-    }
-
     private async Task SetPatientContext(Patient patient)
     {
         AppState.FhirContext.CurrentPatient = patient;

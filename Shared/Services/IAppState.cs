@@ -54,7 +54,6 @@ public interface IAppState
 
     ClientSecureMode ClientMode { get; }
 
-    LaunchContext? LaunchContext { get; }
 
     ClientStatus Status { get; }
 
