@@ -35,6 +35,11 @@ public sealed partial class AccountCertificateService
             return null;
         }
 
+        if (stored.Uploaded)
+        {
+            throw new AccountCertificateException(NotIssuedHere("renew"), invalid: true);
+        }
+
         var vault = vaults.For(VaultPurpose);
 
         if (vault.Problem is { } problem)

@@ -58,6 +58,31 @@ public static class CertificateKeys
     };
 
     /// <summary>
+    /// What the key of a certificate is called here, such as RSA-2048 or ECDSA-P384, whether or not UdapEd
+    /// would make one like it. Null for a key that is neither RSA nor ECDSA.
+    /// </summary>
+    public static string? NameOf(X509Certificate2 certificate)
+    {
+        if (certificate.GetRSAPublicKey() is { } rsa)
+        {
+            using (rsa)
+            {
+                return $"RSA-{rsa.KeySize}";
+            }
+        }
+
+        if (certificate.GetECDsaPublicKey() is { } ecdsa)
+        {
+            using (ecdsa)
+            {
+                return $"ECDSA-P{ecdsa.KeySize}";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// The private key of a certificate that was opened from a PKCS #12 file, as PKCS #8 PEM: the form every
     /// key in the key vault has, whoever made it.
     /// </summary>

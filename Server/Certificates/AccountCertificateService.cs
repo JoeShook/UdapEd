@@ -348,6 +348,11 @@ public sealed partial class AccountCertificateService(
             return Shown(stored, now);
         }
 
+        if (stored.Uploaded)
+        {
+            throw new AccountCertificateException(NotIssuedHere("revoke"), invalid: true);
+        }
+
         try
         {
             // Sigyll first: a certificate recorded as revoked here that others still trust would be the worse mistake.
@@ -367,6 +372,7 @@ public sealed partial class AccountCertificateService(
     /// Removes a revoked or expired certificate of the person's for good: its key is destroyed in the vault and
     /// its record deleted. False when they have no such certificate. One that is issued and not expired is
     /// refused: it has to be revoked first, so that no certificate others still trust is left without a record.
+    /// One the person uploaded goes whenever they say: it was never UdapEd's to take back.
     /// </summary>
     public async Task<bool> DeleteAsync(CertificateOwner owner, Guid id, CancellationToken token = default)
     {
@@ -622,6 +628,7 @@ public sealed partial class AccountCertificateService(
         RevokedAt = stored.RevokedAt,
         CertificatePem = stored.CertificatePem,
         SubjectAltNames = [.. stored.SubjectAltNames],
+        Uploaded = stored.Uploaded,
         SetId = stored.Set?.SetId,
         SetName = stored.Set?.SetName,
         SetRecipe = stored.Set?.Recipe,
@@ -641,6 +648,8 @@ public sealed partial class AccountCertificateService(
     private static string? RenewalDue(StoredAccountCertificate stored, DateTimeOffset now, TimeSpan notice) => stored switch
     {
         { Set.ExpectedToWork: false } => null,
+        // Nothing here can renew it, so nothing is said about renewing it.
+        { Uploaded: true } => null,
         { State: MyCertificate.Revoked } => MyCertificate.Renewals.Revoked,
         _ when stored.NotAfter <= now => MyCertificate.Renewals.Expired,
         _ when stored.NotAfter - now <= notice => MyCertificate.Renewals.ExpiresSoon,

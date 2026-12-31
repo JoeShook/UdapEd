@@ -16,13 +16,24 @@
                 @foreach (var community in _communities)
                 {
                     @* The community, above everything of the person's in it. It is not a choice. *@
-                    <SelectChrome Class="udaped-cert-picker-community" data-testid="cert-mine-community">@community.TrustDomain</SelectChrome>
+                    <SelectChrome Class="udaped-cert-picker-community" data-testid="cert-mine-community">@community.Title</SelectChrome>
 
                     @if (community.Own.Count > 0)
                     {
                         <SelectChrome Class="udaped-cert-picker-group">Ordered by you</SelectChrome>
                         <SelectChrome Class="udaped-cert-picker-own" HoldsItems="true">
                             @foreach (var certificate in community.Own)
+                            {
+                                @Choice(certificate)
+                            }
+                        </SelectChrome>
+                    }
+
+                    @if (community.Uploaded.Count > 0)
+                    {
+                        <SelectChrome Class="udaped-cert-picker-group">Uploaded by you</SelectChrome>
+                        <SelectChrome Class="udaped-cert-picker-own" HoldsItems="true">
+                            @foreach (var certificate in community.Uploaded)
                             {
                                 @Choice(certificate)
                             }

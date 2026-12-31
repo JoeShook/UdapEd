@@ -116,6 +116,13 @@ public class MyCertificateService(HttpClient http) : IMyCertificateService
         }
     }
 
+    public async Task<MyCertificate> KeepUploadedAsync(string password)
+    {
+        using var response = await http.PostAsJsonAsync($"{Certificates}/keep-uploaded", new MyCertificateKeep { Password = password });
+
+        return await Read<MyCertificate>(response);
+    }
+
     /// <summary>The answer, or the server's own sentence about why there is none.</summary>
     private static async Task<T> Read<T>(HttpResponseMessage response) =>
         response.IsSuccessStatusCode ? (await response.Content.ReadFromJsonAsync<T>())! : throw await Refusal(response);

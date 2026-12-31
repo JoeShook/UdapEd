@@ -9,6 +9,7 @@
 
 using Microsoft.AspNetCore.Mvc;
 using UdapEd.Server.Certificates;
+using UdapEd.Shared;
 using UdapEd.Shared.Model;
 
 namespace UdapEd.Server.Controllers;
@@ -215,6 +216,53 @@ public class MyCertificatesController(ILogger<MyCertificatesController> logger) 
         }
 
         return renewed;
+    }
+
+    /// <summary>
+    /// Keeps the certificate file the person last uploaded in this browser session among their own, and makes
+    /// it the session's client certificate as one of theirs: it then leaves the session when they do.
+    /// </summary>
+    [HttpPost("keep-uploaded")]
+    public async Task<ActionResult<MyCertificate>> KeepUploaded([FromBody] MyCertificateKeep? request, CancellationToken token)
+    {
+        if (Who(out var certificates, out var owner) is { } refusal)
+        {
+            return refusal;
+        }
+
+        if (HttpContext.Session.GetString(UdapEdConstants.UDAP_CLIENT_CERTIFICATE) is not { } uploaded)
+        {
+            return BadRequest("Upload a certificate file first.");
+        }
+
+        byte[] file;
+
+        try
+        {
+            file = Convert.FromBase64String(uploaded);
+        }
+        catch (FormatException)
+        {
+            return BadRequest("The uploaded file could not be read.");
+        }
+
+        try
+        {
+            var kept = await certificates.KeepUploadedAsync(owner, file, request?.Password, token);
+
+            // The session signs with the very file that was kept, whatever it held a moment ago.
+            if (HttpContext.Session.ActivateClientCertificate(file, logger, request?.Password).CertLoaded != CertLoadedEnum.InvalidPassword)
+            {
+                HttpContext.Session.MarkClientCertificateFromAccount(kept.Id, owner.Issuer, owner.Subject);
+                kept.Active = true;
+            }
+
+            return kept;
+        }
+        catch (AccountCertificateException ex)
+        {
+            return Refused(ex);
+        }
     }
 
     /// <summary>Removes a revoked or expired certificate for good, with its key. One that is still good is refused.</summary>

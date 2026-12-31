@@ -42,6 +42,12 @@ public class AccountCertificateOptions
     /// </summary>
     public int MaxSetsPerAccount { get; set; } = 3;
 
+    /// <summary>
+    /// How many certificates one person may upload and have kept, whatever their dates say. They do not count
+    /// towards <see cref="MaxPerAccount"/>.
+    /// </summary>
+    public int MaxUploadedPerAccount { get; set; } = 10;
+
     /// <summary>The recipe a person's ready-made test certificates are made from. Left out, the fixed files are offered.</summary>
     public ReadyMadeOptions ReadyMade { get; set; } = new();
 

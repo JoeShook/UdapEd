@@ -30,6 +30,9 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
     /// <summary>True once it is known what the person has, a visitor included: until then nothing is said about having none.</summary>
     private bool _myCertificatesRead;
 
+    /// <summary>True when someone is signed in: only then can an uploaded certificate be kept.</summary>
+    private bool _signedIn;
+
     /// <summary>The same certificates as the list shows them: by trust domain, the person's own orders apart from each set.</summary>
     private List<Community> _communities = [];
 
@@ -88,6 +91,8 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
                 return;
             }
 
+            _signedIn = true;
+
             // Certificates asked for on their own come first, then each set's together. The sort keeps the
             // server's order, newest first, within each kind.
             var mine = await MyCertificates.ListAsync();
@@ -117,10 +122,15 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
     };
 
     /// <summary>A trust domain's certificates: the ones the person ordered, then each set made from a recipe.</summary>
-    private sealed record Community(string TrustDomain, List<MyCertificate> Own, List<Suite> Suites)
+    private sealed record Community(string TrustDomain, List<MyCertificate> Own, List<MyCertificate> Uploaded, List<Suite> Suites)
     {
-        public IEnumerable<MyCertificate> All => Own.Concat(Suites.SelectMany(suite => suite.Working.Concat(suite.Failing)));
+        /// <summary>The heading. An uploaded certificate from an issuer none of the person's others share has no trust domain.</summary>
+        public string Title => TrustDomain.Length > 0 ? TrustDomain : NoTrustDomain;
+
+        public IEnumerable<MyCertificate> All => Own.Concat(Uploaded).Concat(Suites.SelectMany(suite => suite.Working.Concat(suite.Failing)));
     }
+
+    private const string NoTrustDomain = "Other";
 
     /// <summary>A set made from a recipe: the certificates meant to work, and the ones made to be refused.</summary>
     private sealed record Suite(Guid Id, string Title, List<MyCertificate> Working, List<MyCertificate> Failing)
@@ -129,20 +139,21 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
     }
 
     /// <summary>
-    /// Certificates by trust domain, in the order the server first names each; within one, the person's own
-    /// orders by <see cref="Rank"/>, then each set. A set is called by its recipe, with the person's name for
+    /// Certificates by trust domain, in the order the server first names each, those without one last; within
+    /// one, the person's own orders by <see cref="Rank"/>, then their uploads, then each set. A set is called by its recipe, with the person's name for
     /// the set added only when two sets of a trust domain share a recipe.
     /// </summary>
     private static List<Community> Communities(IReadOnlyList<MyCertificate> mine) =>
     [
-        .. mine.GroupBy(certificate => certificate.TrustDomain).Select(domain =>
+        .. mine.GroupBy(certificate => certificate.TrustDomain).OrderBy(domain => domain.Key.Length == 0).Select(domain =>
         {
             var sets = domain.Where(certificate => certificate.SetId != null).GroupBy(certificate => certificate.SetId!.Value).ToList();
             var shared = sets.GroupBy(set => RecipeOf(set.First())).Where(same => same.Count() > 1).Select(same => same.Key).ToHashSet();
 
             return new Community(
                 domain.Key,
-                [.. domain.Where(certificate => certificate.SetId == null).OrderBy(Rank)],
+                [.. domain.Where(certificate => certificate.SetId == null && !certificate.Uploaded).OrderBy(Rank)],
+                [.. domain.Where(certificate => certificate.SetId == null && certificate.Uploaded).OrderBy(Rank)],
                 [.. sets.Select(set => new Suite(
                     set.Key,
                     shared.Contains(RecipeOf(set.First())) ? $"{RecipeOf(set.First())} · {set.First().SetName}" : RecipeOf(set.First()),
@@ -180,7 +191,10 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
     /// </summary>
     private string? Picked(MyCertificate? certificate) => certificate == null
         ? null
-        : $"{(_loadingMine ? "Loading" : "Loaded")} · {certificate.TrustDomain} · {(certificate.SetId == null ? "ordered by you" : RecipeOf(certificate))} · {KeyAndDates(certificate)}";
+        : $"{(_loadingMine ? "Loading" : "Loaded")} · {(certificate.TrustDomain.Length > 0 ? certificate.TrustDomain : NoTrustDomain)} · {Kind(certificate)} · {KeyAndDates(certificate)}";
+
+    private static string Kind(MyCertificate certificate) =>
+        certificate.SetId != null ? RecipeOf(certificate) : certificate.Uploaded ? "uploaded by you" : "ordered by you";
 
     /// <summary>
     /// What the closed dropdown puts before the name of a certificate a server should refuse. It comes first
@@ -347,9 +361,13 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
 
         //dialog
         var options = new DialogOptions { CloseOnEscapeKey = true };
-        var dialog = await DialogService.ShowAsync<Password_Dialog>("Certificate Password", options);
+        // Only someone signed in has anywhere to keep it.
+        var keep = _signedIn ? new KeepChoice() : null;
+        var dialog = await DialogService.ShowAsync<Password_Dialog>(
+            "Certificate Password", new DialogParameters<Password_Dialog> { { asked => asked.Keep, keep } }, options);
         var result = await dialog.Result;
-        var certViewModel = await RegisterService.ValidateCertificate(result.Data?.ToString() ?? "");
+        var password = result?.Data?.ToString() ?? "";
+        var certViewModel = await RegisterService.ValidateCertificate(password);
         // A wrong password leaves the session's certificate as it was.
         if (certViewModel?.CertLoaded == CertLoadedEnum.InvalidPassword)
         {
@@ -362,6 +380,32 @@ public partial class ClientCertLoader: ComponentBase, IDisposable
 
         SetLoaded(certViewModel?.CertLoaded, commit: false);
         await ApplyLoadedCertificate(certViewModel);
+
+        if (keep is { Keep: true } && result is { Canceled: false } && certViewModel?.CertLoaded is CertLoadedEnum.Positive or CertLoadedEnum.Expired)
+        {
+            await KeepUploaded(password);
+        }
+    }
+
+    /// <summary>
+    /// Keeps the file just loaded among the person's own; the list then names it as the one in use. When it
+    /// cannot be kept it stays loaded for the session, and the person is told why it was not kept.
+    /// </summary>
+    private async Task KeepUploaded(string password)
+    {
+        try
+        {
+            await MyCertificates.KeepUploadedAsync(password);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or NotSupportedException)
+        {
+            Snackbar.Add($"The certificate is loaded for this session and was not kept. {ex.Message}", Severity.Warning);
+            return;
+        }
+
+        await LoadMyCertificates();
+        Snackbar.Add("Kept in My certificates.", Severity.Success);
+        StateHasChanged();
     }
 
     private async void RunTimer()
