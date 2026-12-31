@@ -83,6 +83,9 @@ public partial class Certificates
             "Community name to come", ["ML-DSA-87"], Available: false)
     ];
 
+    /// <summary>Whether the card hands out certificates here: by a generator of its own, or by ordering them from the certificate service.</summary>
+    private bool Offered(CertificateKind kind) => kind.Available || _layout.TrustDomainsOf(kind.Key).Count > 0;
+
     private const string MineKey = "mine";
     private const string ReadyMadeKey = "ready-made";
     private const string PortalKey = "own-access";

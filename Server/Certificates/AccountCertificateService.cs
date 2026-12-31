@@ -202,7 +202,7 @@ public sealed partial class AccountCertificateService(
             Csr = CertificateKeys.SigningRequestPem(key, label, subjectAltNames)
         };
 
-        var reference = await vault.StoreAsync(key.ExportPkcs8PrivateKeyPem(), token);
+        var reference = await vault.StoreAsync(key.Pkcs8Pem(), token);
         string? issuedSerial = null;
 
         if (mechanics != null)
@@ -529,7 +529,7 @@ public sealed partial class AccountCertificateService(
     /// just made is refused: recording it would leave a certificate nobody can sign with.
     /// </summary>
     private static StoredAccountCertificate Recorded(
-        Guid id, string label, string trustDomain, string profile, string subjectAltName, string algorithm, AsymmetricAlgorithm key,
+        Guid id, string label, string trustDomain, string profile, string subjectAltName, string algorithm, CertificateKey key,
         SigyllCertificate issued, string reference, DateTimeOffset now)
     {
         X509Certificate2 certificate;
@@ -545,7 +545,7 @@ public sealed partial class AccountCertificateService(
 
         using (certificate)
         {
-            if (!certificate.PublicKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(key.ExportSubjectPublicKeyInfo()))
+            if (!certificate.PublicKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(key.SubjectPublicKeyInfo()))
             {
                 throw new AccountCertificateException("Sigyll answered the order with a certificate for a different key.");
             }

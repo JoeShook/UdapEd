@@ -17,6 +17,8 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
+#pragma warning disable SYSLIB5006 // ML-DSA is marked experimental in .NET 10
+
 namespace UdapEd.Server.Tests;
 
 /// <summary>A clock a test moves by hand.</summary>
@@ -1047,17 +1049,9 @@ public sealed class TestCertificateAuthority : IDisposable
         string commonName, IEnumerable<(string Type, string Value)> subjectAltNames, DateTimeOffset notBefore, DateTimeOffset notAfter, string keyAlgorithm,
         X509Certificate2 issuer, ECDsa issuerKey)
     {
-        using AsymmetricAlgorithm key = keyAlgorithm switch
-        {
-            "RSA-2048" => RSA.Create(2048),
-            "ECDSA-P256" => ECDsa.Create(ECCurve.NamedCurves.nistP256),
-            "ECDSA-P384" => ECDsa.Create(ECCurve.NamedCurves.nistP384),
-            _ => throw new ArgumentOutOfRangeException(nameof(keyAlgorithm), keyAlgorithm, "The fake Sigyll does not make this kind of key.")
-        };
-
-        var request = key is RSA rsaKey
-            ? new CertificateRequest($"CN={commonName}", rsaKey, HashAlgorithmName.SHA384, RSASignaturePadding.Pkcs1)
-            : new CertificateRequest($"CN={commonName}", (ECDsa)key, HashAlgorithmName.SHA384);
+        using var key = TestKeys.New(keyAlgorithm);
+        // The hash is for the issuer's signature: the key may be of a kind that has none of its own.
+        var request = new CertificateRequest(new X500DistinguishedName($"CN={commonName}"), TestKeys.Public(key), HashAlgorithmName.SHA384);
         var names = new SubjectAlternativeNameBuilder();
 
         foreach (var (type, value) in subjectAltNames)
@@ -1079,7 +1073,7 @@ public sealed class TestCertificateAuthority : IDisposable
 
         using var signed = request.Create(issuer.SubjectName, X509SignatureGenerator.CreateForECDsa(issuerKey), notBefore, notAfter, Serial());
 
-        return key is RSA rsa ? signed.CopyWithPrivateKey(rsa) : signed.CopyWithPrivateKey((ECDsa)key);
+        return signed.With(key);
     }
 
     /// <summary>The certificate's key as Sigyll names it.</summary>
@@ -1094,7 +1088,14 @@ public sealed class TestCertificateAuthority : IDisposable
 
         using var rsa = certificate.GetRSAPublicKey();
 
-        return $"RSA-{rsa!.KeySize}";
+        if (rsa != null)
+        {
+            return $"RSA-{rsa.KeySize}";
+        }
+
+        using var mlDsa = certificate.GetMLDsaPublicKey();
+
+        return mlDsa!.Algorithm.Name;
     }
 
     public void Dispose()

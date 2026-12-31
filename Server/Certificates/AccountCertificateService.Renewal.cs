@@ -61,7 +61,7 @@ public sealed partial class AccountCertificateService
                 // Asked for on its own: the key is made here, as it was the first time, and is in the vault before Sigyll is asked.
                 using var key = CertificateKeys.Create(stored.KeyAlgorithm);
                 renewal.Csr = CertificateKeys.SigningRequestPem(key, stored.Label, UriNamesOf(stored));
-                reference = await vault.StoreAsync(key.ExportPkcs8PrivateKeyPem(), token);
+                reference = await vault.StoreAsync(key.Pkcs8Pem(), token);
 
                 var issued = await sigyll.RenewCertificateAsync(stored.SerialNumber, renewal, idempotencyKey, token);
                 issuedSerial = issued.SerialNumber;

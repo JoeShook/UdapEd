@@ -9,11 +9,14 @@
 
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Shouldly;
 using UdapEd.Server.Certificates;
 using UdapEd.Shared.Model;
+
+#pragma warning disable SYSLIB5006 // ML-DSA is marked experimental in .NET 10
 
 namespace UdapEd.Server.Tests;
 
@@ -43,6 +46,9 @@ public partial class AccountCertificateTests
     [InlineData(CertificateKeys.Rsa2048)]
     [InlineData(CertificateKeys.EcdsaP256)]
     [InlineData(CertificateKeys.EcdsaP384)]
+    [MlDsaInlineData(CertificateKeys.MlDsa87)]
+    [MlDsaInlineData(CertificateKeys.MlDsa65)]
+    [MlDsaInlineData(CertificateKeys.MlDsa44)]
     public async Task AProfileNarrowedToOneKeyIsOfferedAndOrderedWithThatKey(string only)
     {
         _sigyll.AllowedKeys[(Domain, Profile)] = [only];
@@ -112,13 +118,26 @@ public partial class AccountCertificateTests
     [Fact]
     public async Task AProfileThatAllowsNoKeyUdapEdMakesIsNotOffered()
     {
-        const string postQuantum = "Post-quantum client";
-        _sigyll.Grants.Add((Domain, postQuantum));
-        _sigyll.AllowedKeys[(Domain, postQuantum)] = ["ML-DSA-65"];
+        const string other = "Client with another key";
+        _sigyll.Grants.Add((Domain, other));
+        _sigyll.AllowedKeys[(Domain, other)] = [NotMadeKey];
         var server = await ConnectedServer();
         using var person = server.SignedIn(Person());
 
         (await Offered(person)).Profiles.Select(profile => profile.Profile).ShouldBe([Profile]);
+    }
+
+    [Fact]
+    public async Task AProfileThatAllowsOnlyAPostQuantumKeyIsOfferedExactlyWhereThePlatformMakesOne()
+    {
+        const string postQuantum = "Post-quantum client";
+        _sigyll.Grants.Add((Domain, postQuantum));
+        _sigyll.AllowedKeys[(Domain, postQuantum)] = [CertificateKeys.MlDsa87];
+        var server = await ConnectedServer();
+        using var person = server.SignedIn(Person());
+
+        (await Offered(person)).Profiles.Select(profile => profile.Profile)
+            .ShouldBe(MLDsa.IsSupported ? [Profile, postQuantum] : [Profile], ignoreOrder: true);
     }
 
     [Theory]

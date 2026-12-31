@@ -28,31 +28,27 @@ public class CertificateExporterTests
     private static (string CertificatePem, string KeyPem, X509Certificate2 Issuer) Issued(string kind)
     {
         // An authority signs with a key of the same family as the one it certifies here.
-        using var issuerRsa = kind == "RSA-2048" ? RSA.Create(2048) : null;
-        using var issuerEcdsa = issuerRsa == null ? ECDsa.Create(ECCurve.NamedCurves.nistP384) : null;
-        var authority = issuerRsa != null
-            ? new CertificateRequest("CN=Test authority", issuerRsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
-            : new CertificateRequest("CN=Test authority", issuerEcdsa!, HashAlgorithmName.SHA384);
+        using var issuerKey = TestKeys.New(kind == CertificateKeys.EcdsaP256 ? CertificateKeys.EcdsaP384 : kind);
+        var authority = TestKeys.Request("CN=Test authority", issuerKey);
         authority.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
         var now = DateTimeOffset.UtcNow;
         using var signing = authority.CreateSelfSigned(now.AddDays(-1), now.AddDays(30));
         var issuer = X509CertificateLoader.LoadCertificate(signing.RawData);
 
-        using var rsa = kind == "RSA-2048" ? RSA.Create(2048) : null;
-        using var ecdsa = rsa == null ? ECDsa.Create(kind == "P-256" ? ECCurve.NamedCurves.nistP256 : ECCurve.NamedCurves.nistP384) : null;
+        using var key = TestKeys.New(kind);
+        using var certificate = TestKeys.Request("CN=Test client", key).Create(
+            issuer.SubjectName, TestKeys.Signer(issuerKey), now.AddDays(-1), now.AddDays(20), RandomNumberGenerator.GetBytes(12));
 
-        var request = rsa != null
-            ? new CertificateRequest("CN=Test client", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
-            : new CertificateRequest("CN=Test client", ecdsa!, HashAlgorithmName.SHA384);
-        using var certificate = request.Create(signing, now.AddDays(-1), now.AddDays(20), RandomNumberGenerator.GetBytes(12));
-
-        return (certificate.ExportCertificatePem(), rsa?.ExportPkcs8PrivateKeyPem() ?? ecdsa!.ExportPkcs8PrivateKeyPem(), issuer);
+        return (certificate.ExportCertificatePem(), TestKeys.Pem(key), issuer);
     }
 
     [Theory]
-    [InlineData("P-256")]
-    [InlineData("P-384")]
-    [InlineData("RSA-2048")]
+    [InlineData(CertificateKeys.EcdsaP256)]
+    [InlineData(CertificateKeys.EcdsaP384)]
+    [InlineData(CertificateKeys.Rsa2048)]
+    [MlDsaInlineData(CertificateKeys.MlDsa87)]
+    [MlDsaInlineData(CertificateKeys.MlDsa65)]
+    [MlDsaInlineData(CertificateKeys.MlDsa44)]
     public void TheFileOpensWithThePasswordAndHoldsTheKeyAndTheIssuers(string kind)
     {
         var (certificatePem, keyPem, issuer) = Issued(kind);
@@ -72,7 +68,7 @@ public class CertificateExporterTests
     [Fact]
     public void ACertificateWithNoIssuersOnRecordIsPackagedAlone()
     {
-        var (certificatePem, keyPem, issuer) = Issued("P-384");
+        var (certificatePem, keyPem, issuer) = Issued(CertificateKeys.EcdsaP384);
         issuer.Dispose();
 
         var file = CertificateExporter.Pkcs12File("My laptop", _exporter.Pkcs12(certificatePem, string.Empty, keyPem, Password));
@@ -83,9 +79,12 @@ public class CertificateExporterTests
     }
 
     [Theory]
-    [InlineData("P-256")]
-    [InlineData("P-384")]
-    [InlineData("RSA-2048")]
+    [InlineData(CertificateKeys.EcdsaP256)]
+    [InlineData(CertificateKeys.EcdsaP384)]
+    [InlineData(CertificateKeys.Rsa2048)]
+    [MlDsaInlineData(CertificateKeys.MlDsa87)]
+    [MlDsaInlineData(CertificateKeys.MlDsa65)]
+    [MlDsaInlineData(CertificateKeys.MlDsa44)]
     public void TheKeyOfAFileMadeElsewhereComesOutAsTheVaultKeepsKeysAndGoesBackIntoAFile(string kind)
     {
         var (certificatePem, keyPem, issuer) = Issued(kind);

@@ -15,7 +15,7 @@ using UdapEd.Shared.Model;
 
 namespace UdapEd.Server.Tests;
 
-/// <summary>Signing requests and certificates read apart into what a person is shown, for both kinds of key UdapEd makes.</summary>
+/// <summary>Signing requests and certificates read apart into what a person is shown, for each kind of key UdapEd makes.</summary>
 public class CertificateDescriberTests
 {
     private const string Name = "https://udaped.example/client/0123456789abcdef";
@@ -26,6 +26,9 @@ public class CertificateDescriberTests
     [InlineData(CertificateKeys.EcdsaP384, "ECDSA, curve P-384", "ECDSA with SHA-384")]
     [InlineData(CertificateKeys.EcdsaP256, "ECDSA, curve P-256", "ECDSA with SHA-256")]
     [InlineData(CertificateKeys.Rsa2048, "RSA, 2048 bits", "RSA with SHA-256 (PKCS #1 v1.5)")]
+    [MlDsaInlineData(CertificateKeys.MlDsa87, "ML-DSA-87", "ML-DSA-87")]
+    [MlDsaInlineData(CertificateKeys.MlDsa65, "ML-DSA-65", "ML-DSA-65")]
+    [MlDsaInlineData(CertificateKeys.MlDsa44, "ML-DSA-44", "ML-DSA-44")]
     public void ASigningRequestIsReadApart(string algorithm, string key, string signature)
     {
         using var pair = CertificateKeys.Create(algorithm);
@@ -42,10 +45,12 @@ public class CertificateDescriberTests
         System.Text.Json.JsonSerializer.Serialize(shown).ShouldNotContain("PRIVATE KEY", Case.Sensitive);
     }
 
-    [Fact]
-    public void ASigningRequestThatWasChangedAfterItWasSignedIsRefused()
+    [Theory]
+    [InlineData(CertificateKeys.EcdsaP256)]
+    [MlDsaInlineData(CertificateKeys.MlDsa87)]
+    public void ASigningRequestThatWasChangedAfterItWasSignedIsRefused(string algorithm)
     {
-        using var pair = CertificateKeys.Create(CertificateKeys.EcdsaP256);
+        using var pair = CertificateKeys.Create(algorithm);
         var pem = CertificateKeys.SigningRequestPem(pair, "Mine", Name);
         var der = Convert.FromBase64String(pem[PemEncoding.Find(pem).Base64Data]);
         // The first letter of the common name, well inside what the signature covers.
@@ -100,6 +105,17 @@ public class CertificateDescriberTests
 
         // And a certificate that came without one has none.
         CertificateDescriber.Certificate(certificate.ExportCertificatePem(), null).Chain.ShouldBeEmpty();
+    }
+
+    [MlDsaFact]
+    public void AnMlDsaCertificateIsReadApart()
+    {
+        using var certificate = TestKeys.SelfSigned(CertificateKeys.MlDsa87);
+
+        var shown = CertificateDescriber.Certificate(certificate.ExportCertificatePem(), null);
+
+        Value(shown.Fields, "Public key").ShouldBe("ML-DSA-87");
+        Value(shown.Fields, "Signature algorithm").ShouldBe("ML-DSA-87");
     }
 
     [Fact]

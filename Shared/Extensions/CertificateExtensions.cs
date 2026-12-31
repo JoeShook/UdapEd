@@ -20,6 +20,17 @@ namespace UdapEd.Shared.Extensions;
 
 public static class CertificateExtensions
 {
+    /// <summary>What <see cref="GetPublicKeyAlgorithm"/> calls an ML-DSA key, next to "RS" and "ES".</summary>
+    public const string MlDsa = "ML";
+
+    // ML-DSA (FIPS 204) by the object identifier of the key. A key of one parameter set signs with that set only.
+    private static readonly Dictionary<string, string> MlDsaByOid = new(StringComparer.Ordinal)
+    {
+        ["2.16.840.1.101.3.4.3.17"] = UdapConstants.SupportedAlgorithm.MLDSA44,
+        ["2.16.840.1.101.3.4.3.18"] = UdapConstants.SupportedAlgorithm.MLDSA65,
+        ["2.16.840.1.101.3.4.3.19"] = UdapConstants.SupportedAlgorithm.MLDSA87
+    };
+
     public static string GetPublicKeyAlgorithm(this X509Certificate2 certificate)
     {
         string keyAlgOid = certificate.GetKeyAlgorithm();
@@ -35,13 +46,19 @@ public static class CertificateExtensions
             return "ES";
         }
 
+        if (oid.Value != null && MlDsaByOid.ContainsKey(oid.Value))
+        {
+            return MlDsa;
+        }
+
         return "";
     }
 
     /// <summary>
     /// The JWS algorithm that fits the certificate's key, for a page to start with: RS256 for an RSA key, and
     /// for an elliptic curve key the one of its curve (ES256 for P-256, ES384 for P-384), since a curve signs
-    /// with one algorithm only. Null for a key this tool has no algorithm for.
+    /// with one algorithm only, and for an ML-DSA key the one of its parameter set. Null for a key this tool
+    /// has no algorithm for.
     /// </summary>
     public static string? GetDefaultSigningAlgorithm(this X509Certificate2 certificate)
     {
@@ -60,6 +77,9 @@ public static class CertificateExtensions
                         _ => null
                     };
                 }
+
+            case MlDsa:
+                return MlDsaByOid.GetValueOrDefault(certificate.GetKeyAlgorithm());
 
             default:
                 return null;

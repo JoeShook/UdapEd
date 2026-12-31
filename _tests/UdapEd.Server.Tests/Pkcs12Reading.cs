@@ -13,6 +13,8 @@ using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
 using Shouldly;
 
+#pragma warning disable SYSLIB5006 // ML-DSA is marked experimental in .NET 10
+
 namespace UdapEd.Server.Tests;
 
 /// <summary>What the tests ask of a PKCS #12 file a person was given: that it opens, and how it was protected.</summary>
@@ -45,12 +47,18 @@ internal static class Pkcs12Reading
             using var verifier = expected.GetECDsaPublicKey()!;
             verifier.VerifyData(data, signer.SignData(data, HashAlgorithmName.SHA384), HashAlgorithmName.SHA384).ShouldBeTrue();
         }
-        else
+        else if (withKey.GetRSAPrivateKey() is { } rsa)
         {
-            using var signer = withKey.GetRSAPrivateKey().ShouldNotBeNull();
+            using var signer = rsa;
             using var verifier = expected.GetRSAPublicKey()!;
             verifier.VerifyData(data, signer.SignData(data, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
                 .ShouldBeTrue();
+        }
+        else
+        {
+            using var signer = withKey.GetMLDsaPrivateKey().ShouldNotBeNull();
+            using var verifier = expected.GetMLDsaPublicKey()!;
+            verifier.VerifyData(data, signer.SignData(data)).ShouldBeTrue();
         }
 
         opened.Where(c => !c.HasPrivateKey).Select(c => c.Thumbprint).ShouldBe(issuers.Select(i => i.Thumbprint), ignoreOrder: true);

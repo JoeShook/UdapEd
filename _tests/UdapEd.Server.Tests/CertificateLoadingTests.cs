@@ -232,7 +232,7 @@ public sealed class CertificateLoadingTests : IDisposable
         var names = JsonDocument.Parse("""[{"type":"uri","value":"https://client.example/app"}]""").RootElement;
         using var issued = _authority.Issue(
             CertificateKeys.SigningRequestPem(key, "A client", "https://client.example/app"), names, DateTimeOffset.UtcNow)!;
-        using var withKey = issued.CopyWithPrivateKey((ECDsa)key);
+        using var withKey = CertificateKeys.WithPrivateKey(issued.ExportCertificatePem(), key.Pkcs8Pem());
         var file = new X509Certificate2Collection(withKey);
 
         if (issuerInTheFile)

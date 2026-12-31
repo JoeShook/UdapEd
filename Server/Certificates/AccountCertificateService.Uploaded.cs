@@ -112,7 +112,7 @@ public sealed partial class AccountCertificateService
         using var certificate = X509Certificate2.CreateFromPem(opened.CertificatePem);
 
         var algorithm = CertificateKeys.NameOf(certificate)
-                        ?? throw new AccountCertificateException("UdapEd keeps certificates with an RSA or an ECDSA key only.", invalid: true);
+                        ?? throw new AccountCertificateException("UdapEd keeps certificates with an RSA, an ECDSA or an ML-DSA key only.", invalid: true);
         var uris = certificate
             .GetSubjectAltNames(name => name.TagNo == (int)X509Extensions.GeneralNameType.URI)
             .Select(name => name.Item2)

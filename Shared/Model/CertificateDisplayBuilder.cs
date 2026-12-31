@@ -4,6 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Security.Cryptography;
 using System.Text;
 using Udap.Util.Extensions;
+using UdapEd.Shared.Extensions;
 using X509Extensions = Org.BouncyCastle.Asn1.X509.X509Extensions;
 using System;
 using System.Numerics;
@@ -90,6 +91,12 @@ public class CertificateDisplayBuilder
     {
         string keyAlgOid = cert.GetKeyAlgorithm();
         var oid = new Oid(keyAlgOid);
+
+        // An ML-DSA key has no size to tell: its parameter set is its name.
+        if (cert.GetPublicKeyAlgorithm() == CertificateExtensions.MlDsa)
+        {
+            return cert.GetDefaultSigningAlgorithm() ?? keyAlgOid;
+        }
 
         var key = cert.GetRSAPublicKey() as AsymmetricAlgorithm ?? cert.GetECDsaPublicKey();
         return $"{oid.FriendlyName} ({key?.KeySize})";
