@@ -290,6 +290,10 @@
                             <MudText Typo="Typo.body2">
                                 Client certificates of the community <code>@Selected.Community</code>, with the subject alternative name you choose.
                                 The whole chain, from the trust anchor to your certificate, is signed with ML-DSA, and so is everything you sign with it.
+                                @if (Selected.Anchor != null)
+                                {
+                                    <span data-testid="certificate-kind-anchor">Trust Anchor: <a href="@Selected.Anchor" target="_blank">@Selected.AnchorName</a></span>
+                                }
                             </MudText>
                         </CertificateOrderPanel>
                         break;
@@ -309,6 +313,12 @@
                             <MudText Typo="Typo.body2">
                                 Community: <code>@Selected.Community</code>
                             </MudText>
+                            @if (Selected.Anchor != null)
+                            {
+                                <MudText Typo="Typo.body2" Class="mt-2" data-testid="certificate-kind-anchor">
+                                    Trust Anchor: <a href="@Selected.Anchor" target="_blank">@Selected.AnchorName</a>
+                                </MudText>
+                            }
                             <MudText Typo="Typo.body2" Class="mt-2">
                                 A post-quantum community is its own community with its own trust anchor. The whole chain, from the anchor to the client certificate, is signed with ML-DSA, so a server trusts it by loading that anchor, the same way it trusts any other community.
                             </MudText>
