@@ -36,7 +36,7 @@
                         {
                             <span> Its own issuer is <code>@authority.Issuer</code>.</span>
                         }
-                        <span> Valid until @authority.ValidUntil.</span>
+                        <span title="@(authority.ValidUntilTime is { } until ? LocalTimeText.ForReader(until) : null)"> Valid until @authority.ValidUntil@(authority.ValidUntilTime is { } moment ? $" ({LocalTimeText.FromNow(moment, DateTimeOffset.UtcNow)})" : null).</span>
                     </div>
                 </li>
             }

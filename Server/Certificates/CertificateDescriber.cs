@@ -113,7 +113,8 @@ public static class CertificateDescriber
                     Issued = below.SubjectName.Name,
                     Linked = Issued(authority, below),
                     Root = authority.SubjectName.RawData.AsSpan().SequenceEqual(authority.IssuerName.RawData),
-                    ValidUntil = Date(authority.NotAfter)
+                    ValidUntil = Date(authority.NotAfter),
+                    ValidUntilTime = authority.NotAfter.ToUniversalTime()
                 });
 
                 below = authority;
@@ -147,8 +148,8 @@ public static class CertificateDescriber
             Field("Subject", certificate.SubjectName.Name),
             Field("Issuer", certificate.IssuerName.Name),
             Field("Serial number", certificate.SerialNumber),
-            Field("Valid from", Date(certificate.NotBefore)),
-            Field("Valid until", Date(certificate.NotAfter)),
+            Moment("Valid from", certificate.NotBefore),
+            Moment("Valid until", certificate.NotAfter),
             Field("Subject alternative name", names == null ? NotThere : Lines(GeneralNames(names.RawData))),
             Field("Public key", Key(certificate.PublicKey)),
             Field("Signature algorithm", SignatureAlgorithm(certificate.SignatureAlgorithm.Value)),
@@ -298,4 +299,7 @@ public static class CertificateDescriber
     private static string Date(DateTime local) => local.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture);
 
     private static SigyllField Field(string name, string value) => new() { Name = name, Value = value };
+
+    /// <summary>A time as the certificate states it, in UTC, with the moment itself for a page to say in the reader's time.</summary>
+    private static SigyllField Moment(string name, DateTime local) => new() { Name = name, Value = Date(local), Time = local.ToUniversalTime() };
 }

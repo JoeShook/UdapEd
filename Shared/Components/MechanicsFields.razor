@@ -3,7 +3,14 @@
     @foreach (var field in Fields)
     {
         <dt>@field.Name</dt>
-        <dd>@field.Value</dd>
+        <dd>
+            @field.Value
+            @if (field.Time is { } time)
+            {
+                @* What the document says stays first; the reader's own time and how far off it is go beside it. *@
+                <div class="mud-text-secondary" data-testid="mechanics-field-local-time">@LocalTimeText.ForReader(time)</div>
+            }
+        </dd>
     }
 </dl>
 
