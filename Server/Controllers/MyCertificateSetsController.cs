@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using UdapEd.Server.Tracking;
 using Microsoft.AspNetCore.Mvc;
 using UdapEd.Server.Certificates;
 using UdapEd.Shared.Model;
@@ -91,6 +92,7 @@ public class MyCertificateSetsController : ControllerBase
     }
 
     [HttpPost]
+    [NotesActivity(ActivityKinds.Certificate, "test suite")]
     public async Task<ActionResult<MyCertificateSet>> Run([FromBody] CertificateSetRequest request, CancellationToken token)
     {
         if (Who(out var sets, out var owner) is { } refusal)
@@ -110,6 +112,7 @@ public class MyCertificateSetsController : ControllerBase
 
     /// <summary>Has the certificate service make what the set's recipe makes and the set has no certificate of, and adds it to the set.</summary>
     [HttpPost("{id:guid}/add-new")]
+    [NotesActivity(ActivityKinds.Certificate, "test suite additions")]
     public async Task<ActionResult<MyCertificateSet>> AddNew(Guid id, CancellationToken token)
     {
         if (Who(out var sets, out var owner) is { } refusal)
@@ -140,6 +143,7 @@ public class MyCertificateSetsController : ControllerBase
     /// each is. The password comes in the body and the keys leave only in the files: neither is logged or kept.
     /// </summary>
     [HttpPost("{id:guid}/download")]
+    [NotesActivity(ActivityKinds.Certificate, "test suite download")]
     public async Task<IActionResult> Download(Guid id, [FromBody] MyCertificateDownload? request, CancellationToken token)
     {
         if (Who(out var sets, out var owner) is { } refusal)

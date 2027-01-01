@@ -51,6 +51,18 @@
 
         <MudDivider Class="my-2" />
         <MudNavLink Icon="@Icons.Material.Filled.Settings" Href="/settings" title="Settings">Settings</MudNavLink>
+
+        @* For administrators of this UdapEd only. The server refuses everyone else whatever the menu shows. *@
+        @if (_isAdmin)
+        {
+            <MudDivider Class="my-2" />
+            <MudNavGroup Title="Admin" Expanded="true" data-testid="nav-admin">
+                <MudNavLink Href="admin/activity" Icon="@Icons.Material.Filled.Insights" IconColor="Color.Inherit" title="Activity: what people do in UdapEd" data-testid="nav-admin-activity">Activity</MudNavLink>
+                <MudNavLink Href="admin/sigyll-client" Icon="@Icons.Material.Filled.Key" IconColor="Color.Inherit" title="Sigyll API client key" data-testid="nav-admin-sigyll">Sigyll API key</MudNavLink>
+                <MudNavLink Href="admin/sign-in-provider" Icon="@Icons.Material.Filled.Login" IconColor="Color.Inherit" title="Sign-in provider" data-testid="nav-admin-accounts">Sign-in provider</MudNavLink>
+                <MudNavLink Href="account/administration" ForceLoad="true" Icon="@Icons.Material.Filled.ManageAccounts" IconColor="Color.Inherit" title="Manage accounts and apps, at the accounts server" data-testid="nav-admin-users">Accounts and apps</MudNavLink>
+            </MudNavGroup>
+        }
     
         </MudNavMenu>
 </MudPaper>
@@ -68,16 +80,26 @@
 {
     [Inject] AppSharedState AppSharedState { get; set; } = null!;
     [Inject] IInfrastructure Infrastructure { get; set; } = null!;
+    [Inject] IAccountService AccountService { get; set; } = null!;
     [CascadingParameter] CascadingAppState? AppState { get; set; }
 
     // Hidden until the host answers, so the hosted deployment never flashes these menus.
     private bool _showLocalOnlyTools;
+    private bool _isAdmin;
 
     protected override async Task OnInitializedAsync()
     {
         AppSharedState.OnChange += AppSharedStateChanged;
+        AccountService.Changed += AccountChanged;
         _showLocalOnlyTools = !await Infrastructure.IsHostedDeployment();
+        _isAdmin = (await AccountService.GetAccountAsync()).IsAdmin;
     }
+
+    private void AccountChanged() => _ = InvokeAsync(async () =>
+    {
+        _isAdmin = (await AccountService.GetAccountAsync()).IsAdmin;
+        StateHasChanged();
+    });
 
     /// <summary>
     /// A token page stays marked while the active registered client can be used on it, and blinks while the
@@ -134,5 +156,6 @@
     public void Dispose()
     {
         AppSharedState.OnChange -= AppSharedStateChanged;
+        AccountService.Changed -= AccountChanged;
     }
 }

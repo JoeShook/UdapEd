@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using UdapEd.Server.Tracking;
 using System.Net;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
@@ -257,6 +258,7 @@ public class AccessController : Controller
         }
 
         var tokenResponse = await _httpClient.UdapRequestClientCredentialsTokenAsync(tokenRequest);
+        HttpContext.RecordActivity(ActivityKinds.Token, !tokenResponse.IsError, tokenRequest.Address, "client_credentials");
 
         var tokenResponseModel = new TokenResponseModel
         {
@@ -309,6 +311,7 @@ public class AccessController : Controller
         }
 
         var tokenResponse = await _httpClient.ExchangeCodeForTokenResponse(tokenRequest);
+        HttpContext.RecordActivity(ActivityKinds.Token, !tokenResponse.IsError, tokenRequest.Address, "authorization_code");
 
         var tokenResponseModel = new TokenResponseModel
         {

@@ -7,6 +7,8 @@
 // */
 #endregion
 
+using UdapEd.Server.Tracking;
+using UdapEd.Shared.Model;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -134,6 +136,7 @@ public static class AccountSetup
                 context.Properties!.StoreTokens(string.IsNullOrEmpty(idToken)
                     ? []
                     : [new AuthenticationToken { Name = "id_token", Value = idToken }]);
+                context.HttpContext.RecordActivity(context.Principal, ActivityKinds.SignIn, true);
                 return Task.CompletedTask;
             };
         });
