@@ -57,6 +57,7 @@ public class ActivityReport
     /// <summary>"hour" or "day": the width of one <see cref="Timeline"/> entry.</summary>
     public string Bucket { get; set; } = "day";
 
+    /// <summary>Every hour or UTC day of the period in order, those with no steps too.</summary>
     public List<ActivityBucket> Timeline { get; set; } = [];
 
     /// <summary>For each step of the journey, how many people and visitors got through it at least once.</summary>

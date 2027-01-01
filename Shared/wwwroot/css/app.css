@@ -1776,11 +1776,11 @@ a.udaped-learn-card:focus-visible {
 
 .udaped-activity-column {
     flex: 1 1 0;
-    min-width: 2px;
-    max-width: 28px;
+    min-width: 0;
     height: 100%;
     display: flex;
     flex-direction: column;
+    align-items: center;
     justify-content: flex-end;
     gap: 2px;
 }
@@ -1791,6 +1791,8 @@ a.udaped-learn-card:focus-visible {
 
 .udaped-activity-column span {
     display: block;
+    width: 100%;
+    max-width: 28px;
 }
 
 .udaped-activity-column span:first-child {
@@ -1815,4 +1817,38 @@ a.udaped-learn-card:focus-visible {
 
 .udaped-activity-clickable {
     cursor: pointer;
+}
+
+/* Long addresses and host names break anywhere; the label a phone shows before them does not. */
+.udaped-activity-text {
+    overflow-wrap: anywhere;
+}
+
+.udaped-activity-text::before {
+    white-space: nowrap;
+}
+
+/* The people who may need a hand: a chip as wide as the page at most, its text on more lines when it must. */
+.udaped-activity-hand .mud-alert-message {
+    min-width: 0;
+}
+
+.udaped-activity-hand .mud-chip {
+    max-width: 100%;
+    height: auto;
+    min-height: 24px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* Scrolled to when a person is picked: clear of the app bar. */
+.udaped-activity-recent {
+    scroll-margin-top: 72px;
+}
+
+@media (max-width: 599.98px) {
+    .udaped-activity-row {
+        grid-template-columns: 6.5rem 1fr auto;
+        gap: 8px;
+    }
 }

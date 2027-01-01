@@ -1,10 +1,11 @@
 @page "/admin/activity"
 @inject IAdminService Admin
 @inject IAccountService Accounts
+@inject IScrollManager Scroll
 
 @* What people do in UdapEd, for its administrators: how many, how far they get, where they get stuck, and
    which servers they test against. The server answers only an administrator; anyone else sees nothing here. *@
-<MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="mt-4 mb-6 udaped-activity" data-testid="admin-activity">
+<MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="mt-4 mb-6" data-testid="admin-activity">
     <div class="d-flex align-center flex-wrap gap-2 mb-3">
         <MudIcon Icon="@Icons.Material.Filled.Insights" Color="Color.Primary" />
         <MudText Typo="Typo.h5">Activity</MudText>
@@ -49,7 +50,10 @@
                         <div class="udaped-activity-row" title="@($"{ActivityKinds.Title(step.Kind)}: worked for {step.Reached}, never worked for {step.Stuck}")">
                             <span class="udaped-activity-label">@ActivityKinds.Title(step.Kind)</span>
                             <span class="udaped-activity-track">
-                                <span class="udaped-activity-bar udaped-activity-ok" style="@Width(step.Reached, JourneyMax)"></span>
+                                @if (step.Reached > 0)
+                                {
+                                    <span class="udaped-activity-bar udaped-activity-ok" style="@Width(step.Reached, JourneyMax)"></span>
+                                }
                                 @if (step.Stuck > 0)
                                 {
                                     <span class="udaped-activity-bar udaped-activity-bad" style="@Width(step.Stuck, JourneyMax)"></span>
@@ -72,8 +76,8 @@
             <MudItem xs="12" md="6">
                 <MudPaper Class="pa-4 udaped-activity-panel" data-testid="activity-timeline">
                     <MudText Typo="Typo.h6">When</MudText>
-                    <MudText Typo="Typo.caption" Class="d-block mb-3">Steps per @_report.Bucket, in your local time. The busiest had @TimelineMax.</MudText>
-                    @if (_report.Timeline.Count == 0)
+                    <MudText Typo="Typo.caption" Class="d-block mb-3">Steps per @(_report.Bucket == "hour" ? "hour, in your local time" : "day (UTC)"). The busiest had @TimelineMax.</MudText>
+                    @if (_report.Steps == 0)
                     {
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">Nothing in this period.</MudText>
                     }
@@ -107,7 +111,7 @@
             @if (NeedingHelp.Count > 0)
             {
                 <MudItem xs="12">
-                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.SupportAgent" data-testid="activity-stuck">
+                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.SupportAgent" Class="udaped-activity-hand" data-testid="activity-stuck">
                         <b>May need a hand:</b>
                         @foreach (var person in NeedingHelp)
                         {
@@ -132,11 +136,11 @@
                             <MudTh>Got through</MudTh>
                         </HeaderContent>
                         <RowTemplate>
-                            <MudTd DataLabel="Person" Style="overflow-wrap: anywhere">@context.Name</MudTd>
-                            <MudTd DataLabel="Last seen">@Ago(context.LastSeen)</MudTd>
+                            <MudTd DataLabel="Person" Class="udaped-activity-text">@context.Name</MudTd>
+                            <MudTd DataLabel="Last seen" Style="white-space: nowrap">@Ago(context.LastSeen)</MudTd>
                             <MudTd DataLabel="Steps" Style="text-align: right">@context.Steps</MudTd>
                             <MudTd DataLabel="Failed" Style="text-align: right">@context.Failed</MudTd>
-                            <MudTd DataLabel="Got through">
+                            <MudTd DataLabel="Got through" Style="white-space: nowrap">
                                 @foreach (var kind in ActivityKinds.Journey)
                                 {
                                     <MudTooltip Text="@JourneyTip(context, kind)">
@@ -159,7 +163,10 @@
                         <div class="udaped-activity-row" title="@($"{server.Host}: {server.Succeeded} worked, {server.Failed} failed, {server.Callers} callers")">
                             <span class="udaped-activity-label udaped-activity-host">@server.Host</span>
                             <span class="udaped-activity-track">
-                                <span class="udaped-activity-bar udaped-activity-ok" style="@Width(server.Succeeded, ServerMax)"></span>
+                                @if (server.Succeeded > 0)
+                                {
+                                    <span class="udaped-activity-bar udaped-activity-ok" style="@Width(server.Succeeded, ServerMax)"></span>
+                                }
                                 @if (server.Failed > 0)
                                 {
                                     <span class="udaped-activity-bar udaped-activity-bad" style="@Width(server.Failed, ServerMax)"></span>
@@ -176,7 +183,7 @@
             </MudItem>
 
             <MudItem xs="12">
-                <MudPaper Class="pa-4" data-testid="activity-recent">
+                <MudPaper id="activity-recent" Class="pa-4 udaped-activity-recent" data-testid="activity-recent">
                     <div class="d-flex align-center flex-wrap gap-2 mb-2">
                         <MudText Typo="Typo.h6">@(_person == null ? "Latest steps" : $"Latest steps of {_person.Name}")</MudText>
                         @if (_person != null)
@@ -197,15 +204,15 @@
                         </HeaderContent>
                         <RowTemplate>
                             <MudTd DataLabel="When">@context.OccurredAt.LocalDateTime.ToString("MMM d HH:mm:ss")</MudTd>
-                            <MudTd DataLabel="Who" Style="overflow-wrap: anywhere">@(context.SignedIn ? context.Email ?? "Signed in" : "Visitor")</MudTd>
+                            <MudTd DataLabel="Who" Class="udaped-activity-text">@(context.SignedIn ? context.Email ?? "Signed in" : "Visitor")</MudTd>
                             <MudTd DataLabel="Step">@ActivityKinds.Title(context.Kind)</MudTd>
                             <MudTd DataLabel="Result">
                                 <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="my-0"
                                          Icon="@(context.Succeeded ? Icons.Material.Filled.Check : Icons.Material.Filled.ErrorOutline)"
                                          Color="@(context.Succeeded ? Color.Success : Color.Error)">@(context.Succeeded ? "Worked" : "Failed")</MudChip>
                             </MudTd>
-                            <MudTd DataLabel="Server" Style="overflow-wrap: anywhere">@context.Target</MudTd>
-                            <MudTd DataLabel="Detail" Style="overflow-wrap: anywhere">@context.Detail</MudTd>
+                            <MudTd DataLabel="Server" Class="udaped-activity-text">@context.Target</MudTd>
+                            <MudTd DataLabel="Detail" Class="udaped-activity-text">@context.Detail</MudTd>
                         </RowTemplate>
                         <NoRecordsContent><MudText Typo="Typo.body2">Nothing to show.</MudText></NoRecordsContent>
                     </MudTable>
@@ -283,6 +290,9 @@
     {
         _person = person;
         _personSteps = await Admin.GetPersonActivityAsync(person.Issuer, person.Subject);
+
+        // The steps are at the foot of the page, out of sight on a small screen.
+        await Scroll.ScrollIntoViewAsync("#activity-recent", ScrollBehavior.Smooth);
     }
 
     private void ClosePerson()
@@ -298,7 +308,7 @@
         FormattableString.Invariant($"height: {Math.Max(2, 100.0 * value / TimelineMax):0.##}%");
 
     private string When(DateTimeOffset start) =>
-        start.LocalDateTime.ToString(_report!.Bucket == "hour" ? "MMM d HH:00" : "MMM d");
+        _report!.Bucket == "hour" ? start.LocalDateTime.ToString("MMM d HH:mm") : start.UtcDateTime.ToString("MMM d");
 
     private static string Ago(DateTimeOffset when)
     {

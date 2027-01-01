@@ -164,7 +164,6 @@
     // On the accounts server, where a person's password, passkeys and second step are kept.
     private void ManageAccount() => Nav.LeaveTo(Activity, "account/manage", "Opening your account.");
 
-    // On the accounts server, which asks for its own sign-in and second step.
     private void SignIn() =>
         Nav.LeaveTo(Activity, $"account/sign-in?returnUrl={Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri))}", "Opening sign-in.");
     bool _drawerOpen = true;

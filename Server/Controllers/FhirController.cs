@@ -354,7 +354,7 @@ public class FhirBaseController<T> : ControllerBase
     }
 
     [HttpPost("GetSearch")]
-    [NotesActivity(ActivityKinds.Data, "search", TargetSessionKey = UdapEdConstants.BASE_URL)]
+    [NotesActivity(ActivityKinds.Data, "search", TargetArgument = nameof(fullSearch))]
     public async Task<IActionResult> GetSearch([FromBody] string fullSearch)
     {
         try
@@ -400,7 +400,7 @@ public class FhirBaseController<T> : ControllerBase
     }
 
     [HttpPost("PostSearch")]
-    [NotesActivity(ActivityKinds.Data, "search", TargetSessionKey = UdapEdConstants.BASE_URL)]
+    [NotesActivity(ActivityKinds.Data, "search", TargetArgument = nameof(searchForm))]
     public async Task<IActionResult> PostSearch([FromBody] SearchForm searchForm)
     {
         try
@@ -453,7 +453,7 @@ public class FhirBaseController<T> : ControllerBase
     }
 
     [HttpPost("Get")]
-    [NotesActivity(ActivityKinds.Data, "read", TargetSessionKey = UdapEdConstants.BASE_URL)]
+    [NotesActivity(ActivityKinds.Data, "read", TargetArgument = nameof(resourcePath))]
     public async Task<IActionResult> Get([FromBody] string resourcePath)
     {
         try

@@ -508,9 +508,19 @@ public class RegisterController : Controller
             new MediaTypeHeaderValue("application/json"));
 
         //TODO: Centralize all registration in UdapClient.  See RegisterTieredClient
-        var response = await _httpClient.PostAsync(request.RegistrationEndpoint, content);
-        HttpContext.RecordActivity(ActivityKinds.Registration, response.IsSuccessStatusCode, request.RegistrationEndpoint);
+        HttpResponseMessage response;
+        try
+        {
+            response = await _httpClient.PostAsync(request.RegistrationEndpoint, content);
+        }
+        catch
+        {
+            // A server that does not answer is a registration that failed too.
+            HttpContext.RecordActivity(ActivityKinds.Registration, false, request.RegistrationEndpoint);
+            throw;
+        }
 
+        HttpContext.RecordActivity(ActivityKinds.Registration, response.IsSuccessStatusCode, request.RegistrationEndpoint);
 
         if (!response.IsSuccessStatusCode)
         {

@@ -14,6 +14,7 @@ using System.Threading.Channels;
 using Npgsql;
 using NpgsqlTypes;
 using UdapEd.Server.Data;
+using UdapEd.Shared.Model;
 
 namespace UdapEd.Server.Tracking;
 
@@ -71,8 +72,13 @@ public sealed class ActivityLog
             kind,
             succeeded,
             HostOf(target),
-            detail is { Length: > DetailLength } ? detail[..DetailLength] : detail));
+            detail == null ? null : Storable(detail)));
     }
+
+    // Some of it is typed by visitors, so it is made into text the database takes: PostgreSQL has no NUL character,
+    // and half of a character of two, which the cut can leave, cannot be encoded.
+    private static string Storable(string detail) =>
+        Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(detail.Length > DetailLength ? detail[..DetailLength] : detail)).Replace("\0", string.Empty);
 
     private static string VisitorMark(string session) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(session)), 0, 8);
@@ -155,8 +161,9 @@ public sealed class ActivityWriter(
                         await PruneAsync(stoppingToken);
                     }
                 }
-                catch (Exception ex) when (ex is NpgsqlException or TimeoutException or IOException)
+                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
                 {
+                    // Any failure: one that left this method would stop the whole server.
                     logger.LogWarning(ex, "Could not store {Count} activity rows; they are dropped", batch.Count);
                 }
 
@@ -222,11 +229,35 @@ public sealed class NotesActivityAttribute(string kind, string? detail = null) :
     /// <summary>The session entry that holds the address of the server the action calls, when it calls one.</summary>
     public string? TargetSessionKey { get; set; }
 
-    public override void OnResultExecuted(Microsoft.AspNetCore.Mvc.Filters.ResultExecutedContext context)
-    {
-        var http = context.HttpContext;
-        var target = TargetSessionKey == null ? null : http.Session.GetString(TargetSessionKey);
+    /// <summary>The argument that names the server the action calls, when the request does: an address or a <see cref="SearchForm"/>.</summary>
+    public string? TargetArgument { get; set; }
 
-        http.RecordActivity(kind, context.Exception == null && http.Response.StatusCode < 400, target, detail);
+    public override void OnActionExecuting(Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext context)
+    {
+        if (TargetArgument != null && context.ActionArguments.TryGetValue(TargetArgument, out var argument))
+        {
+            context.HttpContext.Items[typeof(NotesActivityAttribute)] = argument is SearchForm form ? form.Url : argument as string;
+        }
+    }
+
+    /// <summary>An action that throws has no result to execute, so its failure is noted here.</summary>
+    public override void OnActionExecuted(Microsoft.AspNetCore.Mvc.Filters.ActionExecutedContext context)
+    {
+        if (context.Exception != null && !context.ExceptionHandled)
+        {
+            Note(context.HttpContext, false);
+        }
+    }
+
+    public override void OnResultExecuted(Microsoft.AspNetCore.Mvc.Filters.ResultExecutedContext context) =>
+        Note(context.HttpContext, context.Exception == null && context.HttpContext.Response.StatusCode < 400);
+
+    private void Note(HttpContext http, bool succeeded)
+    {
+        var target = TargetSessionKey == null
+            ? http.Items[typeof(NotesActivityAttribute)] as string
+            : http.Session.GetString(TargetSessionKey);
+
+        http.RecordActivity(kind, succeeded, target, detail);
     }
 }

@@ -39,11 +39,15 @@ public sealed class ActivityReportStore(UdapEdDataSource database)
                    count(DISTINCT visitor) FILTER (WHERE issuer IS NULL)
             FROM udaped.activity_event WHERE occurred_at >= now() - make_interval(hours => $1)
             """);
+        // Every hour or UTC day of the period, the quiet ones too, so the columns are a true time scale.
         Add(batch, hours,
             $"""
-            SELECT date_trunc('{report.Bucket}', occurred_at), count(*) FILTER (WHERE succeeded), count(*) FILTER (WHERE NOT succeeded)
-            FROM udaped.activity_event WHERE occurred_at >= now() - make_interval(hours => $1)
-            GROUP BY 1 ORDER BY 1
+            SELECT start, count(id) FILTER (WHERE succeeded), count(id) FILTER (WHERE NOT succeeded)
+            FROM generate_series(date_trunc('{report.Bucket}', now() - make_interval(hours => $1), 'UTC'), now(),
+                                 interval '{(report.Bucket == "hour" ? 1 : 24)} hours') start
+            LEFT JOIN udaped.activity_event
+                   ON date_trunc('{report.Bucket}', occurred_at, 'UTC') = start AND occurred_at >= now() - make_interval(hours => $1)
+            GROUP BY start ORDER BY start
             """);
         Add(batch, hours,
             $"""
