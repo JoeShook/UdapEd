@@ -82,7 +82,7 @@ public partial class Certificates
             "udap://fhirlabs.net/", ["RSA", "ECDSA"]),
         new("ssraa-pqc", "SSRAA · post-quantum", "FhirLabs post-quantum community",
             "Client certificates signed with ML-DSA under a post-quantum certificate authority.",
-            "udap://pqc.fhirlabs", ["ML-DSA-87"], Available: false,
+            "udap://pqc.fhirlabs", ["ML-DSA"], Available: false,
             Anchor: "https://storage.googleapis.com/crl.fhircerts.net/certs/SureFhir-PQC-CA.cer"),
         new("tefca-pqc", "TEFCA mock · post-quantum", "Mock TEFCA post-quantum community",
             "The mock TEFCA server and client certificates, signed with ML-DSA under a post-quantum certificate authority.",

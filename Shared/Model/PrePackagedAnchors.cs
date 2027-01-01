@@ -23,5 +23,7 @@ public static class PrePackagedAnchors
             "DirectTrust validation root CA for TEFCA RCE environments"),
         new("TEFCA Mock CA", "https://storage.googleapis.com/crl.fhircerts.net/certs/TEFCA_Test_CA.cer",
             "Mock TEFCA root CA for local development and testing"),
+        new("FhirLabs PQC CA", "https://storage.googleapis.com/crl.fhircerts.net/certs/SureFhir-PQC-CA.cer",
+            "Root CA for the FhirLabs post-quantum community (udap://pqc.fhirlabs)"),
     };
 }

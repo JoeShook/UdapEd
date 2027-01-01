@@ -26,6 +26,17 @@
                       <MudText Typo="Typo.body2" Class="mud-text-secondary">
                           Query one of @(CommunityScenarios.HostFor(BaseUrl)?.Name ?? "this server")'s communities below.
                       </MudText>
+                      @* A community typed by hand that has no row yet still needs a way to be asked for. *@
+                      @if (TypedCommunityHasNoRow)
+                      {
+                          <MudButton Color="Color.Primary"
+                                     ButtonType="ButtonType.Button"
+                                     Variant="Variant.Outlined"
+                                     Size="Size.Small"
+                                     Disabled="@_isLoading"
+                                     OnClick="GetMetadata"
+                                     data-testid="discovery-query-typed">Query @Community</MudButton>
+                      }
                   }
               </MudStack>
               <CommunityScenarioPanel Scenarios="@Scenarios"
