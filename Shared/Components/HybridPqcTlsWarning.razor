@@ -1,0 +1,34 @@
+@using UdapEd.Shared.Extensions
+@inject IInfrastructure Infrastructure
+
+@* A post-quantum signature over a connection whose key exchange is not post-quantum is half the protection:
+   whoever records the traffic today can read it once the key exchange is broken. Said only where the switch
+   can be used, and asked of the server only once a post-quantum certificate is in use. *@
+@if (_warn)
+{
+    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Dense="true" Class="my-2" data-testid="hybrid-pqc-tls-warning">
+        This certificate signs with @(Certificate?.SigningAlgorithm ?? "ML-DSA"), but this session does not require post-quantum TLS,
+        so a call made with it may travel over a classical key exchange.
+        Enable "Require hybrid post-quantum TLS" in <MudLink Href="settings" Typo="Typo.body2" data-testid="hybrid-pqc-tls-settings">Settings</MudLink>.
+    </MudAlert>
+}
+
+@code {
+    /// <summary>The certificate the calls are signed with.</summary>
+    [Parameter] public CertificateStatusViewModel? Certificate { get; set; }
+
+    private OutboundTlsStatus? _tls;
+    private bool _warn;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Certificate?.PublicKeyAlgorithm != CertificateExtensions.MlDsa)
+        {
+            _warn = false;
+            return;
+        }
+
+        _tls ??= await Infrastructure.GetOutboundTlsStatus();
+        _warn = _tls is { SwitchAvailable: true, HybridRequired: false };
+    }
+}
