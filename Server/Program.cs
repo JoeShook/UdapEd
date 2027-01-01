@@ -7,6 +7,8 @@
 // */
 #endregion
 
+using UdapEd.Server.Tracking;
+using UdapEd.Shared.Model;
 using Hl7.Fhir.Rest;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.ResponseCompression;
@@ -311,6 +313,9 @@ if (hasDatabase)
 
     // A signed-in person's own client certificates are ordered from Sigyll and recorded in the database.
     builder.AddAccountCertificates();
+
+    // What people do is noted for the administrators' activity page.
+    builder.AddActivityLog();
 }
 
 // Signing in to UdapEd itself is optional too. Without the "Accounts" settings everyone is a visitor.

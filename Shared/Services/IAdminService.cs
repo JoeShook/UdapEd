@@ -40,6 +40,12 @@ public interface IAdminService
     /// in and nothing is changed, here or there.
     /// </summary>
     Task<SignInProviderCheck> VerifySignInProviderAsync();
+
+    /// <summary>What people did in UdapEd over the last <paramref name="hours"/> hours.</summary>
+    Task<ActivityReport> GetActivityAsync(int hours) => Task.FromResult(new ActivityReport());
+
+    /// <summary>One person's latest steps, newest first.</summary>
+    Task<List<ActivityStep>> GetPersonActivityAsync(string issuer, string subject) => Task.FromResult(new List<ActivityStep>());
 }
 
 public class NullAdminService : IAdminService

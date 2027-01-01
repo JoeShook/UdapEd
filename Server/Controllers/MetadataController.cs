@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using UdapEd.Server.Tracking;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Hl7.Fhir.Rest;
@@ -92,6 +93,9 @@ public class MetadataController : Controller
             if (!probe)
             {
                 HttpContext.Session.SetString(UdapEdConstants.BASE_URL, metadataUrl);
+
+                var trusted = _udapClient.UdapServerMetadata != null && result.Problems.Count == 0 && result.Untrusted.Count == 0 && result.TokenErrors.Count == 0;
+                HttpContext.RecordActivity(ActivityKinds.Discovery, trusted, metadataUrl, community);
             }
 
             return Ok(result);

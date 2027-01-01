@@ -10,6 +10,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using UdapEd.Server.Accounts;
+using UdapEd.Server.Tracking;
 using UdapEd.Server.Admin;
 using UdapEd.Shared.Model;
 
@@ -86,6 +87,22 @@ public class AdminController(IOptions<AccountOptions> options) : ControllerBase
 
         return await verifier.VerifyAsync($"{Request.Scheme}://{Request.Host}{Request.PathBase}/signin-oidc", token);
     }
+
+    /// <summary>The administrator asking, when this UdapEd keeps activity. Null for anyone else.</summary>
+    private ActivityReportStore? Activity =>
+        User.Identity?.IsAuthenticated == true && User.IsInRole(options.Value.AdminRole)
+            ? HttpContext.RequestServices.GetService<ActivityReportStore>()
+            : null;
+
+    /// <summary>What people did in the last <paramref name="hours"/> hours.</summary>
+    [HttpGet("activity")]
+    public async Task<ActionResult<ActivityReport>> GetActivity([FromQuery] int hours = 24 * 7, CancellationToken token = default) =>
+        Activity is { } activity ? await activity.GetAsync(hours, token) : NotFound();
+
+    /// <summary>One person's latest steps.</summary>
+    [HttpGet("activity/person")]
+    public async Task<ActionResult<List<ActivityStep>>> GetPersonActivity([FromQuery] string issuer, [FromQuery] string subject, CancellationToken token) =>
+        Activity is { } activity ? await activity.GetPersonAsync(issuer, subject, token) : NotFound();
 
     [HttpPost("{purpose}-keys/{keyId}/confirm")]
     public async Task<IActionResult> Confirm(string purpose, string keyId, CancellationToken token)

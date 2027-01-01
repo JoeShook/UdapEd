@@ -1,0 +1,340 @@
+@page "/admin/activity"
+@inject IAdminService Admin
+@inject IAccountService Accounts
+
+@* What people do in UdapEd, for its administrators: how many, how far they get, where they get stuck, and
+   which servers they test against. The server answers only an administrator; anyone else sees nothing here. *@
+<MudContainer MaxWidth="MaxWidth.ExtraExtraLarge" Class="mt-4 mb-6 udaped-activity" data-testid="admin-activity">
+    <div class="d-flex align-center flex-wrap gap-2 mb-3">
+        <MudIcon Icon="@Icons.Material.Filled.Insights" Color="Color.Primary" />
+        <MudText Typo="Typo.h5">Activity</MudText>
+        <MudSpacer />
+        <MudChipSet T="int" SelectedValue="_hours" SelectedValueChanged="Pick" Mandatory="true" Color="Color.Primary" Variant="Variant.Text" data-testid="activity-period">
+            @foreach (var (hours, label) in Periods)
+            {
+                <MudChip T="int" Value="hours" data-testid="@($"activity-period-{hours}")">@label</MudChip>
+            }
+        </MudChipSet>
+        <MudIconButton Icon="@Icons.Material.Filled.Refresh" aria-label="Read again" OnClick="Load" Disabled="_loading" data-testid="activity-refresh" />
+    </div>
+
+    @if (_report == null)
+    {
+        <MudProgressLinear Indeterminate="true" />
+    }
+    else if (!_report.Available)
+    {
+        <MudAlert Severity="Severity.Info" data-testid="activity-unavailable">
+            Activity is kept by a UdapEd with a database, and shown to its administrators only.
+        </MudAlert>
+    }
+    else
+    {
+        <MudGrid Spacing="3">
+            @* The headline numbers. *@
+            @Tile("People", _report.ActivePeople.ToString("N0"), "signed in and did something", "activity-people")
+            @Tile("Visitors", _report.ActiveVisitors.ToString("N0"), "browser sessions, not signed in", "activity-visitors")
+            @Tile("Steps", _report.Steps.ToString("N0"), "discovery, registration, tokens, data, certificates", "activity-steps")
+            @Tile("Failed", FailedShare, $"{_report.Failed:N0} steps a server refused or that went wrong", "activity-failed")
+
+            @* How far people get: each step of the journey, and how many never got through it. *@
+            <MudItem xs="12" md="6">
+                <MudPaper Class="pa-4 udaped-activity-panel" data-testid="activity-journey">
+                    <MudText Typo="Typo.h6">How far people get</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block mb-3">
+                        People and visitors for whom each step worked at least once, and those who tried it and never got through.
+                    </MudText>
+                    @foreach (var step in _report.Journey)
+                    {
+                        <div class="udaped-activity-row" title="@($"{ActivityKinds.Title(step.Kind)}: worked for {step.Reached}, never worked for {step.Stuck}")">
+                            <span class="udaped-activity-label">@ActivityKinds.Title(step.Kind)</span>
+                            <span class="udaped-activity-track">
+                                <span class="udaped-activity-bar udaped-activity-ok" style="@Width(step.Reached, JourneyMax)"></span>
+                                @if (step.Stuck > 0)
+                                {
+                                    <span class="udaped-activity-bar udaped-activity-bad" style="@Width(step.Stuck, JourneyMax)"></span>
+                                }
+                            </span>
+                            <span class="udaped-activity-value">
+                                @step.Reached
+                                @if (step.Stuck > 0)
+                                {
+                                    <span class="mud-text-secondary"> · @step.Stuck stuck</span>
+                                }
+                            </span>
+                        </div>
+                    }
+                    @Legend("Got through", "Tried, never got through")
+                </MudPaper>
+            </MudItem>
+
+            @* When: one column per hour or day. *@
+            <MudItem xs="12" md="6">
+                <MudPaper Class="pa-4 udaped-activity-panel" data-testid="activity-timeline">
+                    <MudText Typo="Typo.h6">When</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block mb-3">Steps per @_report.Bucket, in your local time. The busiest had @TimelineMax.</MudText>
+                    @if (_report.Timeline.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">Nothing in this period.</MudText>
+                    }
+                    else
+                    {
+                        <div class="udaped-activity-columns">
+                            @foreach (var bucket in _report.Timeline)
+                            {
+                                <div class="udaped-activity-column" title="@($"{When(bucket.Start)}: {bucket.Succeeded} worked, {bucket.Failed} failed")">
+                                    @if (bucket.Failed > 0)
+                                    {
+                                        <span class="udaped-activity-bad" style="@Height(bucket.Failed)"></span>
+                                    }
+                                    @if (bucket.Succeeded > 0)
+                                    {
+                                        <span class="udaped-activity-ok" style="@Height(bucket.Succeeded)"></span>
+                                    }
+                                </div>
+                            }
+                        </div>
+                        <div class="d-flex justify-space-between">
+                            <MudText Typo="Typo.caption">@When(_report.Timeline[0].Start)</MudText>
+                            <MudText Typo="Typo.caption">@When(_report.Timeline[^1].Start)</MudText>
+                        </div>
+                    }
+                    @Legend("Worked", "Failed")
+                </MudPaper>
+            </MudItem>
+
+            @* Who may need a hand: signed-in people with a step that never worked. *@
+            @if (NeedingHelp.Count > 0)
+            {
+                <MudItem xs="12">
+                    <MudAlert Severity="Severity.Warning" Variant="Variant.Outlined" Icon="@Icons.Material.Filled.SupportAgent" data-testid="activity-stuck">
+                        <b>May need a hand:</b>
+                        @foreach (var person in NeedingHelp)
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning" OnClick="@(() => Open(person))">
+                                @person.Name: @string.Join(", ", person.Stuck.Select(ActivityKinds.Title))
+                            </MudChip>
+                        }
+                    </MudAlert>
+                </MudItem>
+            }
+
+            <MudItem xs="12" md="7">
+                <MudPaper Class="pa-4" data-testid="activity-people-list">
+                    <MudText Typo="Typo.h6" Class="mb-2">People</MudText>
+                    <MudTable T="ActivityPerson" Items="_report.People" Dense="true" Hover="true" Elevation="0" OnRowClick="@(row => Open(row.Item!))"
+                              RowClass="udaped-activity-clickable" Breakpoint="Breakpoint.Sm">
+                        <HeaderContent>
+                            <MudTh>Person</MudTh>
+                            <MudTh>Last seen</MudTh>
+                            <MudTh Style="text-align: right">Steps</MudTh>
+                            <MudTh Style="text-align: right">Failed</MudTh>
+                            <MudTh>Got through</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Person" Style="overflow-wrap: anywhere">@context.Name</MudTd>
+                            <MudTd DataLabel="Last seen">@Ago(context.LastSeen)</MudTd>
+                            <MudTd DataLabel="Steps" Style="text-align: right">@context.Steps</MudTd>
+                            <MudTd DataLabel="Failed" Style="text-align: right">@context.Failed</MudTd>
+                            <MudTd DataLabel="Got through">
+                                @foreach (var kind in ActivityKinds.Journey)
+                                {
+                                    <MudTooltip Text="@JourneyTip(context, kind)">
+                                        <MudIcon Size="Size.Small" Icon="@JourneyIcon(context, kind)" Color="@JourneyColor(context, kind)" />
+                                    </MudTooltip>
+                                }
+                            </MudTd>
+                        </RowTemplate>
+                        <NoRecordsContent><MudText Typo="Typo.body2">Nobody signed in did anything in this period.</MudText></NoRecordsContent>
+                    </MudTable>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12" md="5">
+                <MudPaper Class="pa-4" data-testid="activity-servers">
+                    <MudText Typo="Typo.h6">Servers people test against</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block mb-3">By host name, the most called first.</MudText>
+                    @foreach (var server in _report.Servers)
+                    {
+                        <div class="udaped-activity-row" title="@($"{server.Host}: {server.Succeeded} worked, {server.Failed} failed, {server.Callers} callers")">
+                            <span class="udaped-activity-label udaped-activity-host">@server.Host</span>
+                            <span class="udaped-activity-track">
+                                <span class="udaped-activity-bar udaped-activity-ok" style="@Width(server.Succeeded, ServerMax)"></span>
+                                @if (server.Failed > 0)
+                                {
+                                    <span class="udaped-activity-bar udaped-activity-bad" style="@Width(server.Failed, ServerMax)"></span>
+                                }
+                            </span>
+                            <span class="udaped-activity-value">@(server.Succeeded + server.Failed)</span>
+                        </div>
+                    }
+                    @if (_report.Servers.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">No server was called in this period.</MudText>
+                    }
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudPaper Class="pa-4" data-testid="activity-recent">
+                    <div class="d-flex align-center flex-wrap gap-2 mb-2">
+                        <MudText Typo="Typo.h6">@(_person == null ? "Latest steps" : $"Latest steps of {_person.Name}")</MudText>
+                        @if (_person != null)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Close" OnClick="ClosePerson" data-testid="activity-person-close">Everyone</MudButton>
+                        }
+                        <MudSpacer />
+                        <MudSwitch T="bool" @bind-Value="_failedOnly" Color="Color.Primary" Label="Failed only" data-testid="activity-failed-only" />
+                    </div>
+                    <MudTable T="ActivityStep" Items="Shown" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm" Height="420px" FixedHeader="true">
+                        <HeaderContent>
+                            <MudTh>When</MudTh>
+                            <MudTh>Who</MudTh>
+                            <MudTh>Step</MudTh>
+                            <MudTh>Result</MudTh>
+                            <MudTh>Server</MudTh>
+                            <MudTh>Detail</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="When">@context.OccurredAt.LocalDateTime.ToString("MMM d HH:mm:ss")</MudTd>
+                            <MudTd DataLabel="Who" Style="overflow-wrap: anywhere">@(context.SignedIn ? context.Email ?? "Signed in" : "Visitor")</MudTd>
+                            <MudTd DataLabel="Step">@ActivityKinds.Title(context.Kind)</MudTd>
+                            <MudTd DataLabel="Result">
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="my-0"
+                                         Icon="@(context.Succeeded ? Icons.Material.Filled.Check : Icons.Material.Filled.ErrorOutline)"
+                                         Color="@(context.Succeeded ? Color.Success : Color.Error)">@(context.Succeeded ? "Worked" : "Failed")</MudChip>
+                            </MudTd>
+                            <MudTd DataLabel="Server" Style="overflow-wrap: anywhere">@context.Target</MudTd>
+                            <MudTd DataLabel="Detail" Style="overflow-wrap: anywhere">@context.Detail</MudTd>
+                        </RowTemplate>
+                        <NoRecordsContent><MudText Typo="Typo.body2">Nothing to show.</MudText></NoRecordsContent>
+                    </MudTable>
+                </MudPaper>
+            </MudItem>
+
+            <MudItem xs="12">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary" data-testid="activity-what-is-kept">
+                    Kept for each step: when, who (the signed-in address, or an anonymous mark for a visitor's browser session), the kind of step,
+                    whether it worked, the host name of the server it went to and a few words such as the grant type or community.
+                    Not kept: tokens, keys, requests, responses, search terms or device addresses. Rows are removed after the retention period.
+                </MudText>
+            </MudItem>
+        </MudGrid>
+    }
+</MudContainer>
+
+@code {
+    private static readonly (int Hours, string Label)[] Periods = [(24, "24 hours"), (24 * 7, "7 days"), (24 * 30, "30 days"), (24 * 90, "90 days")];
+
+    private ActivityReport? _report;
+    private ActivityPerson? _person;
+    private List<ActivityStep> _personSteps = [];
+    private int _hours = 24 * 7;
+    private bool _loading;
+    private bool _failedOnly;
+
+    private string FailedShare => _report is { Steps: > 0 } report ? $"{100.0 * report.Failed / report.Steps:0.#}%" : "0%";
+
+    private int JourneyMax => Math.Max(1, _report!.Journey.Max(step => step.Reached + step.Stuck));
+
+    private int ServerMax => Math.Max(1, _report!.Servers.Select(server => server.Succeeded + server.Failed).DefaultIfEmpty(1).Max());
+
+    private int TimelineMax => Math.Max(1, _report!.Timeline.Select(bucket => bucket.Succeeded + bucket.Failed).DefaultIfEmpty(1).Max());
+
+    private List<ActivityPerson> NeedingHelp => _report!.People.Where(person => person.Stuck.Count > 0).Take(12).ToList();
+
+    private IEnumerable<ActivityStep> Shown =>
+        (_person == null ? _report!.Recent : _personSteps).Where(step => !_failedOnly || !step.Succeeded);
+
+    protected override async Task OnInitializedAsync()
+    {
+        // The server refuses everyone else anyway; this spares them the question.
+        if ((await Accounts.GetAccountAsync()).IsAdmin)
+        {
+            await Load();
+        }
+        else
+        {
+            _report = new ActivityReport();
+        }
+    }
+
+    private async Task Pick(int hours)
+    {
+        _hours = hours;
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        _loading = true;
+
+        try
+        {
+            _report = await Admin.GetActivityAsync(_hours);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task Open(ActivityPerson person)
+    {
+        _person = person;
+        _personSteps = await Admin.GetPersonActivityAsync(person.Issuer, person.Subject);
+    }
+
+    private void ClosePerson()
+    {
+        _person = null;
+        _personSteps = [];
+    }
+
+    private static string Width(int value, int max) =>
+        FormattableString.Invariant($"width: {100.0 * value / max:0.##}%");
+
+    private string Height(int value) =>
+        FormattableString.Invariant($"height: {Math.Max(2, 100.0 * value / TimelineMax):0.##}%");
+
+    private string When(DateTimeOffset start) =>
+        start.LocalDateTime.ToString(_report!.Bucket == "hour" ? "MMM d HH:00" : "MMM d");
+
+    private static string Ago(DateTimeOffset when)
+    {
+        var ago = DateTimeOffset.UtcNow - when;
+
+        return ago.TotalMinutes < 1 ? "just now"
+            : ago.TotalHours < 1 ? $"{(int)ago.TotalMinutes} min ago"
+            : ago.TotalDays < 1 ? $"{(int)ago.TotalHours} h ago"
+            : $"{(int)ago.TotalDays} d ago";
+    }
+
+    private static string JourneyIcon(ActivityPerson person, string kind) =>
+        person.Reached.Contains(kind) ? Icons.Material.Filled.CheckCircle
+        : person.Stuck.Contains(kind) ? Icons.Material.Filled.Error
+        : Icons.Material.Outlined.Circle;
+
+    private static Color JourneyColor(ActivityPerson person, string kind) =>
+        person.Reached.Contains(kind) ? Color.Success
+        : person.Stuck.Contains(kind) ? Color.Error
+        : Color.Default;
+
+    private static string JourneyTip(ActivityPerson person, string kind) =>
+        $"{ActivityKinds.Title(kind)}: {(person.Reached.Contains(kind) ? "worked" : person.Stuck.Contains(kind) ? "tried, never worked" : "not tried")}";
+
+    private static RenderFragment Tile(string title, string value, string caption, string testId) =>
+        @<MudItem xs="6" md="3">
+            <MudPaper Class="pa-4 udaped-activity-tile" data-testid="@testId">
+                <MudText Typo="Typo.overline">@title</MudText>
+                <MudText Typo="Typo.h4">@value</MudText>
+                <MudText Typo="Typo.caption">@caption</MudText>
+            </MudPaper>
+        </MudItem>;
+
+    private static RenderFragment Legend(string good, string bad) =>
+        @<div class="udaped-activity-legend">
+            <span><i class="udaped-activity-ok"></i>@good</span>
+            <span><i class="udaped-activity-bad"></i>@bad</span>
+        </div>;
+}

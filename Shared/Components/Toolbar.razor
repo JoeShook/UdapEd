@@ -105,9 +105,8 @@
                    }
                    @if (_account.IsAdmin)
                    {
-                       <MudMenuItem Href="admin/sigyll-client" data-testid="toolbar-admin-sigyll">Sigyll API client key</MudMenuItem>
-                       <MudMenuItem Href="admin/sign-in-provider" data-testid="toolbar-admin-accounts">Sign-in provider</MudMenuItem>
-                       <MudMenuItem OnClick="AdministerAccounts" Icon="@Icons.Material.Outlined.ManageAccounts" data-testid="toolbar-admin-users">Manage accounts and apps</MudMenuItem>
+                       @* The admin pages are in the Admin group of the side menu; this is the way in from here. *@
+                       <MudMenuItem Href="admin/activity" Icon="@Icons.Material.Outlined.AdminPanelSettings" data-testid="toolbar-admin">Admin</MudMenuItem>
                    }
                    <MudMenuItem OnClick="SignOut" Icon="@Icons.Material.Outlined.Logout" data-testid="toolbar-sign-out">Sign out</MudMenuItem>
                </ChildContent>
@@ -166,8 +165,6 @@
     private void ManageAccount() => Nav.LeaveTo(Activity, "account/manage", "Opening your account.");
 
     // On the accounts server, which asks for its own sign-in and second step.
-    private void AdministerAccounts() => Nav.LeaveTo(Activity, "account/administration", "Opening account administration.");
-
     private void SignIn() =>
         Nav.LeaveTo(Activity, $"account/sign-in?returnUrl={Uri.EscapeDataString("/" + Nav.ToBaseRelativePath(Nav.Uri))}", "Opening sign-in.");
     bool _drawerOpen = true;

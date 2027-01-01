@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using UdapEd.Server.Tracking;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -508,6 +509,7 @@ public class RegisterController : Controller
 
         //TODO: Centralize all registration in UdapClient.  See RegisterTieredClient
         var response = await _httpClient.PostAsync(request.RegistrationEndpoint, content);
+        HttpContext.RecordActivity(ActivityKinds.Registration, response.IsSuccessStatusCode, request.RegistrationEndpoint);
 
 
         if (!response.IsSuccessStatusCode)

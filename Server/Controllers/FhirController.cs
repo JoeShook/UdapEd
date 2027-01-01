@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using UdapEd.Server.Tracking;
 using Hl7.Fhir.Model;
 using Hl7.Fhir.Rest;
 using Hl7.Fhir.Serialization;
@@ -75,6 +76,7 @@ public class FhirBaseController<T> : ControllerBase
     }
 
     [HttpPost("SearchForPatient")]
+    [NotesActivity(ActivityKinds.Data, "patient search", TargetSessionKey = UdapEdConstants.BASE_URL)]
     public async Task<IActionResult> SearchForPatient([FromBody] PatientSearchModel model)
     {
         try
@@ -179,6 +181,7 @@ public class FhirBaseController<T> : ControllerBase
     }
 
     [HttpPost("MatchPatient/{operation}")]
+    [NotesActivity(ActivityKinds.Data, "patient match", TargetSessionKey = UdapEdConstants.BASE_URL)]
     public async Task<IActionResult> MatchPatient([FromRoute] string operation, [FromBody] string parametersJson)
     {
         try
@@ -351,6 +354,7 @@ public class FhirBaseController<T> : ControllerBase
     }
 
     [HttpPost("GetSearch")]
+    [NotesActivity(ActivityKinds.Data, "search", TargetSessionKey = UdapEdConstants.BASE_URL)]
     public async Task<IActionResult> GetSearch([FromBody] string fullSearch)
     {
         try
@@ -396,6 +400,7 @@ public class FhirBaseController<T> : ControllerBase
     }
 
     [HttpPost("PostSearch")]
+    [NotesActivity(ActivityKinds.Data, "search", TargetSessionKey = UdapEdConstants.BASE_URL)]
     public async Task<IActionResult> PostSearch([FromBody] SearchForm searchForm)
     {
         try
@@ -448,6 +453,7 @@ public class FhirBaseController<T> : ControllerBase
     }
 
     [HttpPost("Get")]
+    [NotesActivity(ActivityKinds.Data, "read", TargetSessionKey = UdapEdConstants.BASE_URL)]
     public async Task<IActionResult> Get([FromBody] string resourcePath)
     {
         try

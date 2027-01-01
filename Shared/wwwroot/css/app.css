@@ -1714,3 +1714,105 @@ a.udaped-learn-card:focus-visible {
 .udaped-cert-loaded .mud-input-label, .udaped-cert-loaded .mud-input-helper-text { color: var(--mud-palette-success) !important; }
 .udaped-cert-loaded-failing .mud-input-outlined-border { border-color: var(--mud-palette-warning) !important; }
 .udaped-cert-loaded-failing .mud-input-label, .udaped-cert-loaded-failing .mud-input-helper-text { color: var(--mud-palette-warning) !important; }
+
+/* The activity page's small charts. Colours come from the theme, so light and dark mode both work:
+   what worked in the success colour, what failed hatched in the error colour, so the two differ by more than hue. */
+
+.udaped-activity-tile,
+.udaped-activity-panel {
+    height: 100%;
+}
+
+.udaped-activity-ok {
+    background: var(--mud-palette-success);
+}
+
+.udaped-activity-bad {
+    background: repeating-linear-gradient(135deg, var(--mud-palette-error) 0 4px, var(--mud-palette-error-lighten) 4px 6px);
+}
+
+/* One horizontal bar: label, track, number. */
+.udaped-activity-row {
+    display: grid;
+    grid-template-columns: minmax(90px, 11rem) 1fr minmax(3rem, auto);
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 8px;
+    font-size: 0.875rem;
+}
+
+.udaped-activity-host {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.udaped-activity-track {
+    display: flex;
+    gap: 2px;
+    height: 14px;
+}
+
+.udaped-activity-bar {
+    display: block;
+    min-width: 3px;
+    border-radius: 0 4px 4px 0;
+}
+
+.udaped-activity-value {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* The timeline: one column per hour or day, failed stacked on worked. */
+.udaped-activity-columns {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 140px;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.udaped-activity-column {
+    flex: 1 1 0;
+    min-width: 2px;
+    max-width: 28px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 2px;
+}
+
+.udaped-activity-column:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.udaped-activity-column span {
+    display: block;
+}
+
+.udaped-activity-column span:first-child {
+    border-radius: 4px 4px 0 0;
+}
+
+.udaped-activity-legend {
+    display: flex;
+    gap: 16px;
+    margin-top: 12px;
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.udaped-activity-legend i {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    margin-right: 6px;
+}
+
+.udaped-activity-clickable {
+    cursor: pointer;
+}

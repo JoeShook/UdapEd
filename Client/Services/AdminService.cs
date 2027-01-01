@@ -47,6 +47,18 @@ public class AdminService(HttpClient http) : IAdminService
         return (await response.Content.ReadFromJsonAsync<SignInProviderCheck>())!;
     }
 
+    public async Task<ActivityReport> GetActivityAsync(int hours)
+    {
+        using var response = await http.GetAsync($"api/admin/activity?hours={hours}");
+
+        // 404 is the server saying it keeps no activity, or that this is not an administrator.
+        return response.IsSuccessStatusCode ? (await response.Content.ReadFromJsonAsync<ActivityReport>())! : new ActivityReport();
+    }
+
+    public async Task<List<ActivityStep>> GetPersonActivityAsync(string issuer, string subject) =>
+        await http.GetFromJsonAsync<List<ActivityStep>>(
+            $"api/admin/activity/person?issuer={Uri.EscapeDataString(issuer)}&subject={Uri.EscapeDataString(subject)}") ?? [];
+
     private static async Task Check(HttpResponseMessage response)
     {
         if (!response.IsSuccessStatusCode)

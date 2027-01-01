@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using UdapEd.Server.Tracking;
 using Microsoft.AspNetCore.Mvc;
 using UdapEd.Server.Certificates;
 using UdapEd.Shared;
@@ -64,6 +65,7 @@ public class MyCertificatesController(ILogger<MyCertificatesController> logger) 
     }
 
     [HttpPost]
+    [NotesActivity(ActivityKinds.Certificate, "order")]
     public async Task<ActionResult<MyCertificate>> Order([FromBody] MyCertificateRequest request, CancellationToken token)
     {
         if (Who(out var certificates, out var owner) is { } refusal)
@@ -138,6 +140,7 @@ public class MyCertificatesController(ILogger<MyCertificatesController> logger) 
     /// answer is not to be stored by anything on the way (the controller's no-store).
     /// </summary>
     [HttpPost("{id:guid}/download")]
+    [NotesActivity(ActivityKinds.Certificate, "download")]
     public async Task<IActionResult> Download(Guid id, [FromBody] MyCertificateDownload? request, CancellationToken token)
     {
         if (Who(out var certificates, out var owner) is { } refusal)
@@ -158,6 +161,7 @@ public class MyCertificatesController(ILogger<MyCertificatesController> logger) 
     }
 
     [HttpPost("{id:guid}/revoke")]
+    [NotesActivity(ActivityKinds.Certificate, "revoke")]
     public async Task<ActionResult<MyCertificate>> Revoke(Guid id, CancellationToken token)
     {
         if (Who(out var certificates, out var owner) is { } refusal)
@@ -185,6 +189,7 @@ public class MyCertificatesController(ILogger<MyCertificatesController> logger) 
     /// is revoked and its key destroyed.
     /// </summary>
     [HttpPost("{id:guid}/renew")]
+    [NotesActivity(ActivityKinds.Certificate, "renew")]
     public async Task<ActionResult<MyCertificate>> Renew(Guid id, CancellationToken token)
     {
         if (Who(out var certificates, out var owner) is { } refusal)
@@ -223,6 +228,7 @@ public class MyCertificatesController(ILogger<MyCertificatesController> logger) 
     /// it the session's client certificate as one of theirs: it then leaves the session when they do.
     /// </summary>
     [HttpPost("keep-uploaded")]
+    [NotesActivity(ActivityKinds.Certificate, "upload")]
     public async Task<ActionResult<MyCertificate>> KeepUploaded([FromBody] MyCertificateKeep? request, CancellationToken token)
     {
         if (Who(out var certificates, out var owner) is { } refusal)

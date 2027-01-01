@@ -1,0 +1,195 @@
+#region (c) 2027 Joseph Shook. All rights reserved.
+// /*
+//  Authors:
+//     Joseph Shook   Joseph.Shook@Surescripts.com
+//
+//  See LICENSE in the project root for license information.
+// */
+#endregion
+
+using Npgsql;
+using UdapEd.Server.Data;
+using UdapEd.Shared.Model;
+
+namespace UdapEd.Server.Tracking;
+
+/// <summary>Reads the activity rows back as the administrators' report. One round trip to the database per report.</summary>
+public sealed class ActivityReportStore(UdapEdDataSource database)
+{
+    public const int MaxHours = 24 * 90;
+    private const int HourlyUpTo = 48;
+    private const int Rows = 100;
+
+    // Someone who did something: a signed-in person, or a visitor's browser session.
+    private const string Actor = "coalesce(issuer || ' ' || subject, 'visitor ' || visitor, 'visitor')";
+
+    private const string StepColumns = "occurred_at, email, issuer IS NOT NULL, kind, succeeded, target, detail";
+
+    public async Task<ActivityReport> GetAsync(int hours, CancellationToken token = default)
+    {
+        hours = Math.Clamp(hours, 1, MaxHours);
+        var report = new ActivityReport { Available = true, Hours = hours, Bucket = hours <= HourlyUpTo ? "hour" : "day" };
+
+        await using var batch = database.Source.CreateBatch();
+
+        Add(batch, hours,
+            """
+            SELECT count(*), count(*) FILTER (WHERE NOT succeeded),
+                   count(DISTINCT (issuer, subject)) FILTER (WHERE issuer IS NOT NULL),
+                   count(DISTINCT visitor) FILTER (WHERE issuer IS NULL)
+            FROM udaped.activity_event WHERE occurred_at >= now() - make_interval(hours => $1)
+            """);
+        Add(batch, hours,
+            $"""
+            SELECT date_trunc('{report.Bucket}', occurred_at), count(*) FILTER (WHERE succeeded), count(*) FILTER (WHERE NOT succeeded)
+            FROM udaped.activity_event WHERE occurred_at >= now() - make_interval(hours => $1)
+            GROUP BY 1 ORDER BY 1
+            """);
+        Add(batch, hours,
+            $"""
+            SELECT kind, count(*) FILTER (WHERE worked), count(*) FILTER (WHERE NOT worked)
+            FROM (SELECT kind, {Actor} AS actor, bool_or(succeeded) AS worked
+                  FROM udaped.activity_event WHERE occurred_at >= now() - make_interval(hours => $1)
+                  GROUP BY 1, 2) attempts
+            GROUP BY kind
+            """);
+        Add(batch, hours,
+            $"""
+            SELECT target, count(*) FILTER (WHERE succeeded), count(*) FILTER (WHERE NOT succeeded), count(DISTINCT {Actor})
+            FROM udaped.activity_event WHERE occurred_at >= now() - make_interval(hours => $1) AND target IS NOT NULL
+            GROUP BY target ORDER BY count(*) DESC LIMIT 12
+            """);
+        Add(batch, hours,
+            $"""
+            SELECT issuer, subject, (array_agg(email ORDER BY occurred_at DESC) FILTER (WHERE email IS NOT NULL))[1],
+                   max(occurred_at), count(*), count(*) FILTER (WHERE NOT succeeded),
+                   coalesce(array_agg(DISTINCT kind) FILTER (WHERE succeeded), '{"{}"}'),
+                   coalesce(array_agg(DISTINCT kind) FILTER (WHERE NOT succeeded), '{"{}"}')
+            FROM udaped.activity_event WHERE occurred_at >= now() - make_interval(hours => $1) AND issuer IS NOT NULL
+            GROUP BY issuer, subject ORDER BY max(occurred_at) DESC LIMIT {Rows}
+            """);
+        Add(batch, hours,
+            $"""
+            SELECT {StepColumns}
+            FROM udaped.activity_event WHERE occurred_at >= now() - make_interval(hours => $1)
+            ORDER BY occurred_at DESC, id DESC LIMIT {Rows}
+            """);
+
+        await using var reader = await batch.ExecuteReaderAsync(token);
+
+        if (await reader.ReadAsync(token))
+        {
+            report.Steps = (int)reader.GetInt64(0);
+            report.Failed = (int)reader.GetInt64(1);
+            report.ActivePeople = (int)reader.GetInt64(2);
+            report.ActiveVisitors = (int)reader.GetInt64(3);
+        }
+
+        await reader.NextResultAsync(token);
+
+        while (await reader.ReadAsync(token))
+        {
+            report.Timeline.Add(new ActivityBucket
+            {
+                Start = reader.GetFieldValue<DateTimeOffset>(0),
+                Succeeded = (int)reader.GetInt64(1),
+                Failed = (int)reader.GetInt64(2)
+            });
+        }
+
+        await reader.NextResultAsync(token);
+        var journey = new Dictionary<string, ActivityJourneyStep>();
+
+        while (await reader.ReadAsync(token))
+        {
+            var kind = reader.GetString(0);
+            journey[kind] = new ActivityJourneyStep { Kind = kind, Reached = (int)reader.GetInt64(1), Stuck = (int)reader.GetInt64(2) };
+        }
+
+        report.Journey = ActivityKinds.Journey
+            .Select(kind => journey.GetValueOrDefault(kind) ?? new ActivityJourneyStep { Kind = kind })
+            .ToList();
+
+        await reader.NextResultAsync(token);
+
+        while (await reader.ReadAsync(token))
+        {
+            report.Servers.Add(new ActivityServer
+            {
+                Host = reader.GetString(0),
+                Succeeded = (int)reader.GetInt64(1),
+                Failed = (int)reader.GetInt64(2),
+                Callers = (int)reader.GetInt64(3)
+            });
+        }
+
+        await reader.NextResultAsync(token);
+
+        while (await reader.ReadAsync(token))
+        {
+            var reached = reader.GetFieldValue<string[]>(6);
+
+            report.People.Add(new ActivityPerson
+            {
+                Issuer = reader.GetString(0),
+                Subject = reader.GetString(1),
+                Email = reader.IsDBNull(2) ? null : reader.GetString(2),
+                LastSeen = reader.GetFieldValue<DateTimeOffset>(3),
+                Steps = (int)reader.GetInt64(4),
+                Failed = (int)reader.GetInt64(5),
+                Reached = reached.ToList(),
+                Stuck = reader.GetFieldValue<string[]>(7).Except(reached).ToList()
+            });
+        }
+
+        await reader.NextResultAsync(token);
+        report.Recent = await ReadStepsAsync(reader, token);
+
+        return report;
+    }
+
+    /// <summary>One person's latest steps, newest first.</summary>
+    public async Task<List<ActivityStep>> GetPersonAsync(string issuer, string subject, CancellationToken token = default)
+    {
+        await using var command = database.Source.CreateCommand(
+            $"""
+            SELECT {StepColumns}
+            FROM udaped.activity_event WHERE issuer = $1 AND subject = $2
+            ORDER BY occurred_at DESC, id DESC LIMIT {Rows}
+            """);
+        command.Parameters.AddWithValue(issuer);
+        command.Parameters.AddWithValue(subject);
+
+        await using var reader = await command.ExecuteReaderAsync(token);
+
+        return await ReadStepsAsync(reader, token);
+    }
+
+    private static void Add(NpgsqlBatch batch, int hours, string sql)
+    {
+        var command = new NpgsqlBatchCommand(sql);
+        command.Parameters.AddWithValue(hours);
+        batch.BatchCommands.Add(command);
+    }
+
+    private static async Task<List<ActivityStep>> ReadStepsAsync(NpgsqlDataReader reader, CancellationToken token)
+    {
+        var steps = new List<ActivityStep>();
+
+        while (await reader.ReadAsync(token))
+        {
+            steps.Add(new ActivityStep
+            {
+                OccurredAt = reader.GetFieldValue<DateTimeOffset>(0),
+                Email = reader.IsDBNull(1) ? null : reader.GetString(1),
+                SignedIn = reader.GetBoolean(2),
+                Kind = reader.GetString(3),
+                Succeeded = reader.GetBoolean(4),
+                Target = reader.IsDBNull(5) ? null : reader.GetString(5),
+                Detail = reader.IsDBNull(6) ? null : reader.GetString(6)
+            });
+        }
+
+        return steps;
+    }
+}

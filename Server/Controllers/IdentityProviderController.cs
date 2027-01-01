@@ -7,6 +7,7 @@
 // */
 #endregion
 
+using UdapEd.Server.Tracking;
 using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -463,6 +464,7 @@ public class IdentityProviderController : Controller
             ExpiresAtUtc = jwt.ValidTo == DateTime.MinValue ? null : jwt.ValidTo,
             SignedInAtUtc = DateTime.UtcNow
         });
+        HttpContext.RecordActivity(ActivityKinds.IdentityProvider, true, provider.Authority, provider.Name);
 
         return Redirect(pending.ReturnPath);
     }
@@ -679,6 +681,7 @@ public class IdentityProviderController : Controller
     private IActionResult Fail(string returnPath, string message)
     {
         HttpContext.Session.SetString(ErrorKey, message);
+        HttpContext.RecordActivity(ActivityKinds.IdentityProvider, false);
 
         return Redirect(returnPath);
     }
