@@ -100,7 +100,7 @@
                             <MudRadio T="string" Value="@algorithm" Color="Color.Primary" Dense="true" data-testid="@($"my-certificates-key-{algorithm}")">@algorithm</MudRadio>
                         }
                     </MudRadioGroup>
-                    <MudText Typo="Typo.caption">The key decides how the client signs: an RSA key with RS256, an ECDSA P-256 key with ES256, a P-384 key with ES384.</MudText>
+                    <MudText Typo="Typo.caption">The key decides how the client signs: an RSA key with RS256, an ECDSA P-256 key with ES256, a P-384 key with ES384, an ML-DSA key with the algorithm of its own name.</MudText>
                 }
 
                 <MudText Typo="Typo.body2" Class="mt-3">Valid for</MudText>

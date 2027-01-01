@@ -152,7 +152,9 @@ public static class DiscoveryConformance
         }
 
         checks.Add(ConformanceCheck.Of(spec, "signed_metadata is signed with RS256", jwt.Alg == "RS256",
-            $"alg is {jwt.Alg ?? "missing"}") with { Highlight = IgText.SignedMetadata.Rs256 });
+            jwt.Alg?.StartsWith("ML-DSA", StringComparison.Ordinal) == true
+                ? $"alg is {jwt.Alg}: a post-quantum community signs with ML-DSA, which the guide does not list yet"
+                : $"alg is {jwt.Alg ?? "missing"}") with { Highlight = IgText.SignedMetadata.Rs256 });
         checks.Add(ConformanceCheck.Of("ssraa:7.1.3", "The JWT header carries the certificate in x5c", jwt.X5c.Count > 0,
             "x5c is missing or empty") with { Highlight = IgText.Jwt.X5c });
 

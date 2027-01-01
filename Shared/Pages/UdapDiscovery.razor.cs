@@ -49,6 +49,11 @@ public partial class UdapDiscovery
 
     /// <summary>The known communities for this base URL plus any the server lists.</summary>
     // The server list is used only once it was fetched for the Base URL on screen, not a previous one.
+    /// <summary>Whether the Community field holds a community none of the server's rows asks for.</summary>
+    private bool TypedCommunityHasNoRow =>
+        !string.IsNullOrWhiteSpace(Community) &&
+        Scenarios.All(s => !string.Equals(s.Community, Community.Trim(), StringComparison.Ordinal));
+
     private List<CommunityScenario> Scenarios => CommunityScenarios.For(BaseUrl,
         string.Equals(BaseUrl, _serverCommunitiesFor, StringComparison.Ordinal) ? _serverCommunities : null);
 

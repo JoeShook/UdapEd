@@ -69,6 +69,7 @@ public static class CommunityScenarios
 {
     private const string FhirLabsCa = "FhirLabs Test CA";
     private const string EmrDirectCa = "EMR Direct Test CA";
+    private const string FhirLabsPqcCa = "FhirLabs PQC CA";
 
     public static readonly IReadOnlyList<CommunityScenarioHost> Hosts = new List<CommunityScenarioHost>
     {
@@ -92,6 +93,9 @@ public static class CommunityScenarios
             new("tefca://test-community", "TEFCA mock",
                 "A mock TEFCA community for testing without RCE-issued certificates.",
                 DiscoveryOutcome.Trusted, "TEFCA Mock CA"),
+            new("udap://pqc.fhirlabs", "Post-quantum (ML-DSA)",
+                "Metadata signed with an ML-DSA key, under a certificate authority whose whole chain is ML-DSA. This is ahead of the implementation guide, which asks for RS256.",
+                DiscoveryOutcome.Trusted, FhirLabsPqcCa),
             new("udap://expired.fhirlabs.net/", "Expired certificate",
                 "The signing certificate's validity period has ended. A client must refuse the metadata.",
                 DiscoveryOutcome.Untrusted, FhirLabsCa),
