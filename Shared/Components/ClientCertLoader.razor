@@ -149,6 +149,8 @@
             Certificate revoked@(revokedAt is { } when ? $" {when.UtcDateTime:yyyy-MM-dd HH:mm} UTC" : null). A server that checks revocation refuses it.
         </MudAlert>
     }
+
+    <HybridPqcTlsWarning Certificate="AppState.UdapClientCertificateInfo" />
 }
 
 @code {
