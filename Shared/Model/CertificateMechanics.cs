@@ -60,6 +60,9 @@ public class CertificateChainEntry
     public bool Root { get; set; }
 
     public string ValidUntil { get; set; } = string.Empty;
+
+    /// <summary>The moment <see cref="ValidUntil"/> states.</summary>
+    public DateTimeOffset? ValidUntilTime { get; set; }
 }
 
 /// <summary>Why an order was refused, with how far it got when the order asked to be shown that.</summary>

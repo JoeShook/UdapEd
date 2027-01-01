@@ -75,6 +75,10 @@ public class CertificateDescriberTests
         Value(shown.Fields, "Serial number").ShouldBe(certificate.SerialNumber);
         Value(shown.Fields, "Valid from").ShouldBe("2026-12-24 09:55 UTC");
         Value(shown.Fields, "Valid until").ShouldBe("2027-12-24 10:00 UTC");
+
+        // The moment goes with the text, so a page can also say it in the reader's own time.
+        shown.Fields.Single(field => field.Name == "Valid until").Time.ShouldBe(now.AddYears(1));
+        shown.Fields.Single(field => field.Name == "Subject").Time.ShouldBeNull();
         Value(shown.Fields, "Subject alternative name").ShouldBe($"URI: {Name}\nDNS: udaped.example");
         Value(shown.Fields, "Public key").ShouldBe("ECDSA, curve P-384");
         Value(shown.Fields, "Signature algorithm").ShouldBe("ECDSA with SHA-384");

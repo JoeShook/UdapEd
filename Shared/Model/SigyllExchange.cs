@@ -50,6 +50,9 @@ public class SigyllField
     public string Name { get; set; } = string.Empty;
 
     public string Value { get; set; } = string.Empty;
+
+    /// <summary>The moment <see cref="Value"/> states, when it states one, so a page can say it in the reader's own time too.</summary>
+    public DateTimeOffset? Time { get; set; }
 }
 
 /// <summary>A JWT as its decoded header and claims. The signature is left out, so this cannot be sent again.</summary>
