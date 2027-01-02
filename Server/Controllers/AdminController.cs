@@ -104,6 +104,11 @@ public class AdminController(IOptions<AccountOptions> options) : ControllerBase
     public async Task<ActionResult<List<ActivityStep>>> GetPersonActivity([FromQuery] string issuer, [FromQuery] string subject, CancellationToken token) =>
         Activity is { } activity ? await activity.GetPersonAsync(issuer, subject, token) : NotFound();
 
+    /// <summary>The latest steps of one visitor's browser session, by its mark.</summary>
+    [HttpGet("activity/visitor")]
+    public async Task<ActionResult<List<ActivityStep>>> GetVisitorActivity([FromQuery] string mark, CancellationToken token) =>
+        Activity is { } activity ? await activity.GetVisitorAsync(mark, token) : NotFound();
+
     [HttpPost("{purpose}-keys/{keyId}/confirm")]
     public async Task<IActionResult> Confirm(string purpose, string keyId, CancellationToken token)
     {

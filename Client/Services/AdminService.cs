@@ -59,6 +59,9 @@ public class AdminService(HttpClient http) : IAdminService
         await http.GetFromJsonAsync<List<ActivityStep>>(
             $"api/admin/activity/person?issuer={Uri.EscapeDataString(issuer)}&subject={Uri.EscapeDataString(subject)}") ?? [];
 
+    public async Task<List<ActivityStep>> GetVisitorActivityAsync(string mark) =>
+        await http.GetFromJsonAsync<List<ActivityStep>>($"api/admin/activity/visitor?mark={Uri.EscapeDataString(mark)}") ?? [];
+
     private static async Task Check(HttpResponseMessage response)
     {
         if (!response.IsSuccessStatusCode)

@@ -46,6 +46,9 @@ public interface IAdminService
 
     /// <summary>One person's latest steps, newest first.</summary>
     Task<List<ActivityStep>> GetPersonActivityAsync(string issuer, string subject) => Task.FromResult(new List<ActivityStep>());
+
+    /// <summary>The latest steps of one visitor's browser session, newest first.</summary>
+    Task<List<ActivityStep>> GetVisitorActivityAsync(string mark) => Task.FromResult(new List<ActivityStep>());
 }
 
 public class NullAdminService : IAdminService
