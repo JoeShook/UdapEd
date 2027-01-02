@@ -23,7 +23,11 @@ public sealed class ActivityReportStore(UdapEdDataSource database)
     // Someone who did something: a signed-in person, or a visitor's browser session.
     private const string Actor = "coalesce(issuer || ' ' || subject, 'visitor ' || visitor, 'visitor')";
 
-    private const string StepColumns = "occurred_at, email, issuer IS NOT NULL, kind, succeeded, target, detail, visitor";
+    private const string StepColumns = "occurred_at, email, issuer IS NOT NULL, kind, succeeded, target, detail, visitor, country, browser";
+
+    // The country and browser someone was last seen with.
+    private const string LastOrigin =
+        "(array_agg(country ORDER BY occurred_at DESC) FILTER (WHERE country IS NOT NULL))[1], (array_agg(browser ORDER BY occurred_at DESC) FILTER (WHERE browser IS NOT NULL))[1]";
 
     public async Task<ActivityReport> GetAsync(int hours, CancellationToken token = default)
     {
@@ -68,7 +72,8 @@ public sealed class ActivityReportStore(UdapEdDataSource database)
             SELECT issuer, subject, (array_agg(email ORDER BY occurred_at DESC) FILTER (WHERE email IS NOT NULL))[1],
                    max(occurred_at), count(*), count(*) FILTER (WHERE NOT succeeded),
                    coalesce(array_agg(DISTINCT kind) FILTER (WHERE succeeded), '{"{}"}'),
-                   coalesce(array_agg(DISTINCT kind) FILTER (WHERE NOT succeeded), '{"{}"}')
+                   coalesce(array_agg(DISTINCT kind) FILTER (WHERE NOT succeeded), '{"{}"}'),
+                   {LastOrigin}
             FROM udaped.activity_event WHERE occurred_at >= now() - make_interval(hours => $1) AND issuer IS NOT NULL
             GROUP BY issuer, subject ORDER BY max(occurred_at) DESC LIMIT {Rows}
             """);
@@ -82,7 +87,8 @@ public sealed class ActivityReportStore(UdapEdDataSource database)
                     ORDER BY later.occurred_at LIMIT 1),
                    min(occurred_at), max(occurred_at), count(*), count(*) FILTER (WHERE NOT succeeded),
                    coalesce(array_agg(DISTINCT kind) FILTER (WHERE succeeded), '{"{}"}'),
-                   coalesce(array_agg(DISTINCT kind) FILTER (WHERE NOT succeeded), '{"{}"}')
+                   coalesce(array_agg(DISTINCT kind) FILTER (WHERE NOT succeeded), '{"{}"}'),
+                   {LastOrigin}
             FROM udaped.activity_event steps
             WHERE occurred_at >= now() - make_interval(hours => $1) AND issuer IS NULL AND visitor IS NOT NULL
             GROUP BY visitor ORDER BY max(occurred_at) DESC LIMIT {Rows}
@@ -92,6 +98,12 @@ public sealed class ActivityReportStore(UdapEdDataSource database)
             SELECT {StepColumns}
             FROM udaped.activity_event WHERE occurred_at >= now() - make_interval(hours => $1)
             ORDER BY occurred_at DESC, id DESC LIMIT {Rows}
+            """);
+        Add(batch, hours,
+            $"""
+            SELECT country, count(*), count(DISTINCT {Actor})
+            FROM udaped.activity_event WHERE occurred_at >= now() - make_interval(hours => $1) AND country IS NOT NULL
+            GROUP BY country ORDER BY count(DISTINCT {Actor}) DESC, count(*) DESC LIMIT 12
             """);
 
         await using var reader = await batch.ExecuteReaderAsync(token);
@@ -150,6 +162,8 @@ public sealed class ActivityReportStore(UdapEdDataSource database)
 
             report.People.Add(new ActivityPerson
             {
+                Country = reader.IsDBNull(8) ? null : reader.GetString(8),
+                Browser = reader.IsDBNull(9) ? null : reader.GetString(9),
                 Issuer = reader.GetString(0),
                 Subject = reader.GetString(1),
                 Email = reader.IsDBNull(2) ? null : reader.GetString(2),
@@ -169,6 +183,8 @@ public sealed class ActivityReportStore(UdapEdDataSource database)
 
             report.Visitors.Add(new ActivityPerson
             {
+                Country = reader.IsDBNull(8) ? null : reader.GetString(8),
+                Browser = reader.IsDBNull(9) ? null : reader.GetString(9),
                 Visitor = reader.GetString(0),
                 Email = reader.IsDBNull(1) ? null : reader.GetString(1),
                 FirstSeen = reader.GetFieldValue<DateTimeOffset>(2),
@@ -182,6 +198,13 @@ public sealed class ActivityReportStore(UdapEdDataSource database)
 
         await reader.NextResultAsync(token);
         report.Recent = await ReadStepsAsync(reader, token);
+
+        await reader.NextResultAsync(token);
+
+        while (await reader.ReadAsync(token))
+        {
+            report.Countries.Add(new ActivityCountry { Code = reader.GetString(0), Steps = (int)reader.GetInt64(1), Callers = (int)reader.GetInt64(2) });
+        }
 
         return report;
     }
@@ -241,7 +264,9 @@ public sealed class ActivityReportStore(UdapEdDataSource database)
                 Succeeded = reader.GetBoolean(4),
                 Target = reader.IsDBNull(5) ? null : reader.GetString(5),
                 Detail = reader.IsDBNull(6) ? null : reader.GetString(6),
-                Visitor = reader.IsDBNull(7) ? null : reader.GetString(7)
+                Visitor = reader.IsDBNull(7) ? null : reader.GetString(7),
+                Country = reader.IsDBNull(8) ? null : reader.GetString(8),
+                Browser = reader.IsDBNull(9) ? null : reader.GetString(9)
             });
         }
 
