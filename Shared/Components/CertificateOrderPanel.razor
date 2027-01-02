@@ -80,6 +80,35 @@
                     </MudButton>
                 </div>
 
+                @* The community's own way of naming a client, where the page gave one: pick the endings and the names
+                   are written out. Any other name can still be typed above. *@
+                @if (NameEndings.Count > 0)
+                {
+                    <MudText Typo="Typo.body2" Class="mt-3 mb-1" data-testid="my-certificates-san-helper-text">@NameEndingsHelp</MudText>
+                    <div class="d-flex align-start flex-wrap gap-4" data-testid="my-certificates-san-helper">
+                        <div style="flex: 1 1 260px; max-width: 420px; min-width: 0;">
+                            <MudTextField T="string" @bind-Value="_nameStart" Label="Names start with" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                                          MaxLength="@SubjectAltNameRules.MaxLength" Error="@(NameStartProblem != null)" ErrorText="@NameStartProblem"
+                                          HelperText="@($"Each name is this, then {NameEndingSeparator} and what you pick.")" Disabled="_busy"
+                                          data-testid="my-certificates-san-start" />
+                        </div>
+                        <div style="flex: 1 1 320px; max-width: 520px; min-width: 0;">
+                            <MudSelect T="string" MultiSelection="true" @bind-SelectedValues="_nameEndings" Label="@NameEndingsLabel" Variant="Variant.Outlined"
+                                       Margin="Margin.Dense" Disabled="_busy" HelperText="@($"{RoomForNames} more can be added.")"
+                                       data-testid="my-certificates-san-endings">
+                                @foreach (var ending in NameEndings)
+                                {
+                                    <MudSelectItem T="string" Value="ending" data-testid="@($"my-certificates-san-ending-{ending}")">@ending</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </div>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="mt-1" StartIcon="@Icons.Material.Filled.PlaylistAdd" OnClick="AddPickedNames"
+                                   Disabled="@(_busy || PickedNames.Count == 0 || PickedNames.Count > RoomForNames || NameStartProblem != null)" data-testid="my-certificates-san-endings-add">
+                            @(PickedNames.Count == 1 ? "Add this name" : $"Add these {PickedNames.Count} names")
+                        </MudButton>
+                    </div>
+                }
+
                 @if (_subjectAltNames.Count > 0)
                 {
                     <MudText Typo="Typo.caption" Class="d-block mt-2">The certificate will name, in this order:</MudText>
@@ -195,6 +224,23 @@
     /// <summary>What the page says about the community, such as its name and trust anchor.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
+    /// <summary>
+    /// The endings of the community's way of naming a client, such as TEFCA's exchange purposes. Given any, the card
+    /// offers to write the names out: <see cref="NameStart"/>, <see cref="NameEndingSeparator"/> and each ending picked.
+    /// </summary>
+    [Parameter] public IReadOnlyList<string> NameEndings { get; set; } = [];
+
+    /// <summary>What the endings are called, for the pick-list's label.</summary>
+    [Parameter] public string NameEndingsLabel { get; set; } = "Endings";
+
+    /// <summary>The sentence over the helper: what the community's convention is.</summary>
+    [Parameter] public string? NameEndingsHelp { get; set; }
+
+    [Parameter] public string NameEndingSeparator { get; set; } = "#";
+
+    /// <summary>What the helper's names start with until the person types their own.</summary>
+    [Parameter] public string? NameStart { get; set; }
+
     private MyCertificateOffer? _offer;
     private CertificateSetOffer? _setOffer;
 
@@ -299,6 +345,35 @@
         1 => "Ask for a certificate with 1 name",
         var count => $"Ask for a certificate with {count} names"
     };
+
+    private string? _typedNameStart;
+    private IReadOnlyCollection<string> _nameEndings = [];
+
+    private string _nameStart
+    {
+        get => _typedNameStart ?? NameStart ?? string.Empty;
+        set => _typedNameStart = value;
+    }
+
+    /// <summary>How many more names the certificate can take, counting the one in the field.</summary>
+    private int RoomForNames => SubjectAltNameRules.MaxNames - NamesAsked.Count;
+
+    /// <summary>The names the picked endings give that are not in the list yet, in the order the community lists its endings.</summary>
+    private List<string> PickedNames => SubjectAltNameRules
+        .WithEndings(_nameStart, NameEndings.Where(_nameEndings.Contains), NameEndingSeparator)
+        .Where(name => !NamesAsked.Contains(name, StringComparer.Ordinal))
+        .ToList();
+
+    /// <summary>What is wrong with the start typed, judged by the first name it would give.</summary>
+    private string? NameStartProblem => _nameStart.Trim().Length == 0
+        ? null
+        : SubjectAltNameRules.Problem(SubjectAltNameRules.WithEndings(_nameStart, NameEndings.Take(1), NameEndingSeparator).First());
+
+    private void AddPickedNames()
+    {
+        _subjectAltNames.AddRange(PickedNames);
+        _nameEndings = [];
+    }
 
     private void AddName()
     {

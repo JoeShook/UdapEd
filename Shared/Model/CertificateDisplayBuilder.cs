@@ -19,6 +19,38 @@ public class CertificateDisplayBuilder
         _cert = cert;
     }
 
+    /// <summary>
+    /// Every certificate of a JWT's <c>x5c</c> header read apart, in the header's order: the signing certificate
+    /// first, then whatever the sender put after it. <see cref="CertificateViewModel.Size"/> is the signing certificate's.
+    /// </summary>
+    public static CertificateViewModel? FromX5c(IList<string> certificates)
+    {
+        CertificateViewModel? all = null;
+
+        foreach (var encoded in certificates)
+        {
+            using var certificate = X509Certificate2.CreateFromPem(Convert.FromBase64String(encoded).ToPemFormat());
+
+            if (new CertificateDisplayBuilder(certificate).BuildCertificateDisplayData() is not { } one)
+            {
+                continue;
+            }
+
+            if (all == null)
+            {
+                all = one;
+                all.Size = System.Text.Encoding.UTF8.GetByteCount(encoded);
+                all.X5cWarning = X5cChain.MissingIssuerWarning(certificates);
+            }
+            else
+            {
+                all.TableDisplay.AddRange(one.TableDisplay);
+            }
+        }
+
+        return all;
+    }
+
     public CertificateViewModel? BuildCertificateDisplayData()
     {
         var data = new Dictionary<string, string>();

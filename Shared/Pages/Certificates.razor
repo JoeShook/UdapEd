@@ -192,7 +192,9 @@
                 case "tefca":
                 @if (OrdersFrom is { Count: > 0 } tefcaDomains)
                 {
-                    <CertificateOrderPanel TrustDomains="tefcaDomains" Title="TEFCA: Mock TEFCA community certificates">
+                    <CertificateOrderPanel TrustDomains="tefcaDomains" Title="TEFCA: Mock TEFCA community certificates"
+                                           NameEndings="TefcaXpCodes" NameEndingsLabel="Exchange purposes" NameStart="@_tefcaSanPrefix"
+                                           NameEndingsHelp="A TEFCA client is named once for each exchange purpose it acts under: its organization's identifier, then # and the purpose's code. Pick the purposes to have the names written out, or type any name above. INVALID is there to make a certificate a server should refuse.">
                         <MudText Typo="Typo.body2">
                             Certificates of the mock TEFCA community (<code>tefca://test-community</code>).
                             Trust Anchor: <a href="https://storage.googleapis.com/crl.fhircerts.net/certs/TEFCA_Test_CA.cer" target="_blank">TEFCA_Test_CA.cer</a>
