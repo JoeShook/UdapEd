@@ -75,6 +75,9 @@ public class ActivityReport
     public List<ActivityPerson> Visitors { get; set; } = [];
 
     public List<ActivityStep> Recent { get; set; } = [];
+
+    /// <summary>The countries steps came from, the one with the most people and visitors first.</summary>
+    public List<ActivityCountry> Countries { get; set; } = [];
 }
 
 public class ActivityBucket
@@ -109,6 +112,43 @@ public class ActivityServer
     public int Callers { get; set; }
 }
 
+public class ActivityCountry
+{
+    /// <summary>Two letters, as ISO 3166 names countries.</summary>
+    public string Code { get; set; } = string.Empty;
+
+    public int Steps { get; set; }
+
+    /// <summary>People and visitors seen there.</summary>
+    public int Callers { get; set; }
+
+    public string Name => NameOf(Code);
+
+    /// <summary>The country's name in English where the device knows it, else its code.</summary>
+    public static string NameOf(string? code)
+    {
+        if (string.IsNullOrEmpty(code))
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            var name = new System.Globalization.RegionInfo(code).EnglishName;
+
+            return string.IsNullOrEmpty(name) || name == code ? code : name;
+        }
+        catch (ArgumentException)
+        {
+            return code;
+        }
+    }
+
+    /// <summary>"United States, Chrome on Windows": whichever of the two is known.</summary>
+    public static string From(string? country, string? browser) =>
+        string.Join(", ", new[] { NameOf(country), browser }.Where(part => !string.IsNullOrEmpty(part)));
+}
+
 public class ActivityPerson
 {
     public string Issuer { get; set; } = string.Empty;
@@ -137,6 +177,14 @@ public class ActivityPerson
 
     public bool IsVisitor => !string.IsNullOrEmpty(Visitor);
 
+    /// <summary>The two-letter country they were last seen in, when the load balancer said.</summary>
+    public string? Country { get; set; }
+
+    /// <summary>The browser and system they were last seen with, such as "Chrome on Windows".</summary>
+    public string? Browser { get; set; }
+
+    public string From => ActivityCountry.From(Country, Browser);
+
     /// <summary>A person by their address; a visitor by a few characters of their mark, so one can be told from another.</summary>
     public string Name => IsVisitor ? ActivityStep.VisitorName(Visitor) : string.IsNullOrEmpty(Email) ? Subject : Email!;
 }
@@ -160,6 +208,13 @@ public class ActivityStep
 
     /// <summary>The mark of the browser session the step came from.</summary>
     public string? Visitor { get; set; }
+
+    public string? Country { get; set; }
+
+    public string? Browser { get; set; }
+
+    /// <summary>Country and browser in a few words, or empty when neither is known.</summary>
+    public string From => ActivityCountry.From(Country, Browser);
 
     public string Who => SignedIn ? Email ?? "Signed in" : VisitorName(Visitor);
 

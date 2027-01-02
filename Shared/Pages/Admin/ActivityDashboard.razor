@@ -130,6 +130,7 @@
                               RowClass="udaped-activity-clickable" Breakpoint="Breakpoint.Sm">
                         <HeaderContent>
                             <MudTh>Person</MudTh>
+                            <MudTh>From</MudTh>
                             <MudTh>Last seen</MudTh>
                             <MudTh Style="text-align: right">Steps</MudTh>
                             <MudTh Style="text-align: right">Failed</MudTh>
@@ -137,6 +138,7 @@
                         </HeaderContent>
                         <RowTemplate>
                             <MudTd DataLabel="Person" Class="udaped-activity-text">@context.Name</MudTd>
+                            <MudTd DataLabel="From" Class="udaped-activity-text">@context.From</MudTd>
                             <MudTd DataLabel="Last seen" Style="white-space: nowrap">@Ago(context.LastSeen)</MudTd>
                             <MudTd DataLabel="Steps" Style="text-align: right">@context.Steps</MudTd>
                             <MudTd DataLabel="Failed" Style="text-align: right">@context.Failed</MudTd>
@@ -180,6 +182,24 @@
                         <MudText Typo="Typo.body2" Class="mud-text-secondary">No server was called in this period.</MudText>
                     }
                 </MudPaper>
+                <MudPaper Class="pa-4 mt-4" data-testid="activity-countries">
+                    <MudText Typo="Typo.h6">Where from</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block mb-3">People and visitors by the country their requests came from.</MudText>
+                    @foreach (var country in _report.Countries)
+                    {
+                        <div class="udaped-activity-row" title="@($"{country.Name}: {country.Callers} people and visitors, {country.Steps} steps")">
+                            <span class="udaped-activity-label udaped-activity-host">@country.Name</span>
+                            <span class="udaped-activity-track">
+                                <span class="udaped-activity-bar udaped-activity-ok" style="@Width(country.Callers, CountryMax)"></span>
+                            </span>
+                            <span class="udaped-activity-value">@country.Callers</span>
+                        </div>
+                    }
+                    @if (_report.Countries.Count == 0)
+                    {
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary">No country is known for this period's steps yet.</MudText>
+                    }
+                </MudPaper>
             </MudItem>
 
             @* Visitors are nameless, so each browser session gets a short name of its own: the same one every time it
@@ -194,6 +214,7 @@
                               RowClass="udaped-activity-clickable" Breakpoint="Breakpoint.Sm" RowsPerPage="10">
                         <HeaderContent>
                             <MudTh>Visitor</MudTh>
+                            <MudTh>From</MudTh>
                             <MudTh>First seen</MudTh>
                             <MudTh>Last seen</MudTh>
                             <MudTh>Stayed</MudTh>
@@ -204,6 +225,7 @@
                         </HeaderContent>
                         <RowTemplate>
                             <MudTd DataLabel="Visitor" Style="white-space: nowrap">@context.Name</MudTd>
+                            <MudTd DataLabel="From" Class="udaped-activity-text">@context.From</MudTd>
                             <MudTd DataLabel="First seen" Style="white-space: nowrap">@context.FirstSeen.LocalDateTime.ToString("MMM d HH:mm")</MudTd>
                             <MudTd DataLabel="Last seen" Style="white-space: nowrap">@Ago(context.LastSeen)</MudTd>
                             <MudTd DataLabel="Stayed" Style="white-space: nowrap">@Stayed(context)</MudTd>
@@ -245,6 +267,7 @@
                         <HeaderContent>
                             <MudTh>When</MudTh>
                             <MudTh>Who</MudTh>
+                            <MudTh>From</MudTh>
                             <MudTh>Step</MudTh>
                             <MudTh>Result</MudTh>
                             <MudTh>Server</MudTh>
@@ -253,6 +276,7 @@
                         <RowTemplate>
                             <MudTd DataLabel="When">@context.OccurredAt.LocalDateTime.ToString("MMM d HH:mm:ss")</MudTd>
                             <MudTd DataLabel="Who" Class="udaped-activity-text">@context.Who</MudTd>
+                            <MudTd DataLabel="From" Class="udaped-activity-text">@context.From</MudTd>
                             <MudTd DataLabel="Step">@ActivityKinds.Title(context.Kind)</MudTd>
                             <MudTd DataLabel="Result">
                                 <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="my-0"
@@ -270,7 +294,7 @@
             <MudItem xs="12">
                 <MudText Typo="Typo.caption" Class="mud-text-secondary" data-testid="activity-what-is-kept">
                     Kept for each step: when, who (the signed-in address, and a one-way mark of the browser session, which is all a visitor is known by), the kind of step,
-                    whether it worked, the host name of the server it went to and a few words such as the grant type or community.
+                    whether it worked, the country and kind of browser it came from, the host name of the server it went to and a few words such as the grant type or community.
                     Not kept: tokens, keys, requests, responses, search terms or device addresses. Rows are removed after the retention period.
                 </MudText>
             </MudItem>
@@ -291,6 +315,8 @@
     private string FailedShare => _report is { Steps: > 0 } report ? $"{100.0 * report.Failed / report.Steps:0.#}%" : "0%";
 
     private int JourneyMax => Math.Max(1, _report!.Journey.Max(step => step.Reached + step.Stuck));
+
+    private int CountryMax => Math.Max(1, _report!.Countries.Select(country => country.Callers).DefaultIfEmpty(1).Max());
 
     private int ServerMax => Math.Max(1, _report!.Servers.Select(server => server.Succeeded + server.Failed).DefaultIfEmpty(1).Max());
 

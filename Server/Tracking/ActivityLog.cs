@@ -37,7 +37,9 @@ public sealed record ActivityEvent(
     string Kind,
     bool Succeeded,
     string? Target,
-    string? Detail);
+    string? Detail,
+    string? Country = null,
+    string? Browser = null);
 
 /// <summary>
 /// Takes note of what people do, for the administrators' activity page. Noting a step never waits on the database
@@ -57,7 +59,8 @@ public sealed class ActivityLog
     /// Notes a step. <paramref name="target"/> is the address of the server it went to: only its host name is kept.
     /// <paramref name="visitorSession"/> tells visitors apart when nobody is signed in, and is kept only as a hash.
     /// </summary>
-    public void Record(ClaimsPrincipal? who, string? visitorSession, string kind, bool succeeded, string? target = null, string? detail = null)
+    public void Record(ClaimsPrincipal? who, string? visitorSession, string kind, bool succeeded, string? target = null, string? detail = null,
+        string? country = null, string? browser = null)
     {
         var issuer = who?.FindFirst("iss")?.Value;
         var subject = who?.FindFirst("sub")?.Value;
@@ -72,7 +75,9 @@ public sealed class ActivityLog
             kind,
             succeeded,
             HostOf(target),
-            detail == null ? null : Storable(detail)));
+            detail == null ? null : Storable(detail),
+            country,
+            browser));
     }
 
     // Some of it is typed by visitors, so it is made into text the database takes: PostgreSQL has no NUL character,
@@ -123,7 +128,8 @@ public static class ActivityExtensions
             // No session on this request: a visitor's step is then counted without telling visitors apart.
         }
 
-        log.Record(who, session, kind, succeeded, target, detail);
+        log.Record(who, session, kind, succeeded, target, detail,
+            RequestOrigin.Country(context.Request), RequestOrigin.Browser(context.Request.Headers.UserAgent));
     }
 }
 
@@ -180,8 +186,9 @@ public sealed class ActivityWriter(
     {
         await using var command = database.Source.CreateCommand(
             """
-            INSERT INTO udaped.activity_event (occurred_at, issuer, subject, email, visitor, kind, succeeded, target, detail)
-            SELECT * FROM unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::boolean[], $8::text[], $9::text[])
+            INSERT INTO udaped.activity_event (occurred_at, issuer, subject, email, visitor, kind, succeeded, target, detail, country, browser)
+            SELECT * FROM unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::boolean[], $8::text[], $9::text[],
+                                 $10::text[], $11::text[])
             """);
 
         command.Parameters.AddWithValue(steps.Select(step => step.OccurredAt).ToArray());
@@ -193,6 +200,8 @@ public sealed class ActivityWriter(
         command.Parameters.AddWithValue(steps.Select(step => step.Succeeded).ToArray());
         AddTexts(command, steps, step => step.Target);
         AddTexts(command, steps, step => step.Detail);
+        AddTexts(command, steps, step => step.Country);
+        AddTexts(command, steps, step => step.Browser);
 
         await command.ExecuteNonQueryAsync(token);
     }
