@@ -23,7 +23,7 @@ public sealed class ActivityReportStore(UdapEdDataSource database)
     // Someone who did something: a signed-in person, or a visitor's browser session.
     private const string Actor = "coalesce(issuer || ' ' || subject, 'visitor ' || visitor, 'visitor')";
 
-    private const string StepColumns = "occurred_at, email, issuer IS NOT NULL, kind, succeeded, target, detail";
+    private const string StepColumns = "occurred_at, email, issuer IS NOT NULL, kind, succeeded, target, detail, visitor";
 
     public async Task<ActivityReport> GetAsync(int hours, CancellationToken token = default)
     {
@@ -71,6 +71,21 @@ public sealed class ActivityReportStore(UdapEdDataSource database)
                    coalesce(array_agg(DISTINCT kind) FILTER (WHERE NOT succeeded), '{"{}"}')
             FROM udaped.activity_event WHERE occurred_at >= now() - make_interval(hours => $1) AND issuer IS NOT NULL
             GROUP BY issuer, subject ORDER BY max(occurred_at) DESC LIMIT {Rows}
+            """);
+        // Visitors, one row per browser session, with the address the same browser first signed in with after its first
+        // step here, if it did. One that signed out and went on as a visitor did not sign in afterwards.
+        Add(batch, hours,
+            $"""
+            SELECT visitor,
+                   (SELECT later.email FROM udaped.activity_event later
+                    WHERE later.visitor = steps.visitor AND later.email IS NOT NULL AND later.occurred_at >= min(steps.occurred_at)
+                    ORDER BY later.occurred_at LIMIT 1),
+                   min(occurred_at), max(occurred_at), count(*), count(*) FILTER (WHERE NOT succeeded),
+                   coalesce(array_agg(DISTINCT kind) FILTER (WHERE succeeded), '{"{}"}'),
+                   coalesce(array_agg(DISTINCT kind) FILTER (WHERE NOT succeeded), '{"{}"}')
+            FROM udaped.activity_event steps
+            WHERE occurred_at >= now() - make_interval(hours => $1) AND issuer IS NULL AND visitor IS NOT NULL
+            GROUP BY visitor ORDER BY max(occurred_at) DESC LIMIT {Rows}
             """);
         Add(batch, hours,
             $"""
@@ -147,6 +162,25 @@ public sealed class ActivityReportStore(UdapEdDataSource database)
         }
 
         await reader.NextResultAsync(token);
+
+        while (await reader.ReadAsync(token))
+        {
+            var reached = reader.GetFieldValue<string[]>(6);
+
+            report.Visitors.Add(new ActivityPerson
+            {
+                Visitor = reader.GetString(0),
+                Email = reader.IsDBNull(1) ? null : reader.GetString(1),
+                FirstSeen = reader.GetFieldValue<DateTimeOffset>(2),
+                LastSeen = reader.GetFieldValue<DateTimeOffset>(3),
+                Steps = (int)reader.GetInt64(4),
+                Failed = (int)reader.GetInt64(5),
+                Reached = reached.ToList(),
+                Stuck = reader.GetFieldValue<string[]>(7).Except(reached).ToList()
+            });
+        }
+
+        await reader.NextResultAsync(token);
         report.Recent = await ReadStepsAsync(reader, token);
 
         return report;
@@ -163,6 +197,22 @@ public sealed class ActivityReportStore(UdapEdDataSource database)
             """);
         command.Parameters.AddWithValue(issuer);
         command.Parameters.AddWithValue(subject);
+
+        await using var reader = await command.ExecuteReaderAsync(token);
+
+        return await ReadStepsAsync(reader, token);
+    }
+
+    /// <summary>The latest steps one browser session took without being signed in, newest first.</summary>
+    public async Task<List<ActivityStep>> GetVisitorAsync(string visitor, CancellationToken token = default)
+    {
+        await using var command = database.Source.CreateCommand(
+            $"""
+            SELECT {StepColumns}
+            FROM udaped.activity_event WHERE visitor = $1 AND issuer IS NULL
+            ORDER BY occurred_at DESC, id DESC LIMIT {Rows}
+            """);
+        command.Parameters.AddWithValue(visitor);
 
         await using var reader = await command.ExecuteReaderAsync(token);
 
@@ -190,7 +240,8 @@ public sealed class ActivityReportStore(UdapEdDataSource database)
                 Kind = reader.GetString(3),
                 Succeeded = reader.GetBoolean(4),
                 Target = reader.IsDBNull(5) ? null : reader.GetString(5),
-                Detail = reader.IsDBNull(6) ? null : reader.GetString(6)
+                Detail = reader.IsDBNull(6) ? null : reader.GetString(6),
+                Visitor = reader.IsDBNull(7) ? null : reader.GetString(7)
             });
         }
 

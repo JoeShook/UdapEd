@@ -68,6 +68,12 @@ public class ActivityReport
     /// <summary>The signed-in people, the latest seen first.</summary>
     public List<ActivityPerson> People { get; set; } = [];
 
+    /// <summary>
+    /// Visitors, one per browser session, the latest seen first. <see cref="ActivityPerson.Email"/> is the address
+    /// the same browser signed in with afterwards, when it did.
+    /// </summary>
+    public List<ActivityPerson> Visitors { get; set; } = [];
+
     public List<ActivityStep> Recent { get; set; } = [];
 }
 
@@ -123,7 +129,16 @@ public class ActivityPerson
     /// <summary>The kinds of step they tried that never worked: where they may need a hand.</summary>
     public List<string> Stuck { get; set; } = [];
 
-    public string Name => string.IsNullOrEmpty(Email) ? Subject : Email!;
+    /// <summary>For a visitor: the mark of their browser session. Empty for a signed-in person.</summary>
+    public string? Visitor { get; set; }
+
+    /// <summary>For a visitor: when their first step in the period was.</summary>
+    public DateTimeOffset FirstSeen { get; set; }
+
+    public bool IsVisitor => !string.IsNullOrEmpty(Visitor);
+
+    /// <summary>A person by their address; a visitor by a few characters of their mark, so one can be told from another.</summary>
+    public string Name => IsVisitor ? ActivityStep.VisitorName(Visitor) : string.IsNullOrEmpty(Email) ? Subject : Email!;
 }
 
 public class ActivityStep
@@ -142,4 +157,12 @@ public class ActivityStep
     public string? Target { get; set; }
 
     public string? Detail { get; set; }
+
+    /// <summary>The mark of the browser session the step came from.</summary>
+    public string? Visitor { get; set; }
+
+    public string Who => SignedIn ? Email ?? "Signed in" : VisitorName(Visitor);
+
+    public static string VisitorName(string? mark) =>
+        string.IsNullOrEmpty(mark) ? "Visitor" : $"Visitor {mark[..Math.Min(6, mark.Length)].ToLowerInvariant()}";
 }

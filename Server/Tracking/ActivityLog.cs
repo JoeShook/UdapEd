@@ -68,7 +68,7 @@ public sealed class ActivityLog
             signedIn ? issuer : null,
             signedIn ? subject : null,
             signedIn ? who!.FindFirst("email")?.Value : null,
-            signedIn || string.IsNullOrEmpty(visitorSession) ? null : VisitorMark(visitorSession),
+            string.IsNullOrEmpty(visitorSession) ? null : VisitorMark(visitorSession),
             kind,
             succeeded,
             HostOf(target),

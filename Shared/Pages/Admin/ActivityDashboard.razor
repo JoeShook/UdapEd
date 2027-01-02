@@ -182,6 +182,54 @@
                 </MudPaper>
             </MudItem>
 
+            @* Visitors are nameless, so each browser session gets a short name of its own: the same one every time it
+               shows up here, on its row and on its steps. Where that browser signed in afterwards, it says as whom. *@
+            <MudItem xs="12">
+                <MudPaper Class="pa-4" data-testid="activity-visitors-list">
+                    <MudText Typo="Typo.h6">Visitors</MudText>
+                    <MudText Typo="Typo.caption" Class="d-block mb-2">
+                        People who are not signed in, one row per browser session. A visitor has no name: the letters tell one from another.
+                    </MudText>
+                    <MudTable T="ActivityPerson" Items="_report.Visitors" Dense="true" Hover="true" Elevation="0" OnRowClick="@(row => Open(row.Item!))"
+                              RowClass="udaped-activity-clickable" Breakpoint="Breakpoint.Sm" RowsPerPage="10">
+                        <HeaderContent>
+                            <MudTh>Visitor</MudTh>
+                            <MudTh>First seen</MudTh>
+                            <MudTh>Last seen</MudTh>
+                            <MudTh>Stayed</MudTh>
+                            <MudTh Style="text-align: right">Steps</MudTh>
+                            <MudTh Style="text-align: right">Failed</MudTh>
+                            <MudTh>Got through</MudTh>
+                            <MudTh>Signed in afterwards as</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd DataLabel="Visitor" Style="white-space: nowrap">@context.Name</MudTd>
+                            <MudTd DataLabel="First seen" Style="white-space: nowrap">@context.FirstSeen.LocalDateTime.ToString("MMM d HH:mm")</MudTd>
+                            <MudTd DataLabel="Last seen" Style="white-space: nowrap">@Ago(context.LastSeen)</MudTd>
+                            <MudTd DataLabel="Stayed" Style="white-space: nowrap">@Stayed(context)</MudTd>
+                            <MudTd DataLabel="Steps" Style="text-align: right">@context.Steps</MudTd>
+                            <MudTd DataLabel="Failed" Style="text-align: right">@context.Failed</MudTd>
+                            <MudTd DataLabel="Got through" Style="white-space: nowrap">
+                                @foreach (var kind in ActivityKinds.Journey)
+                                {
+                                    <MudTooltip Text="@JourneyTip(context, kind)">
+                                        <MudIcon Size="Size.Small" Icon="@JourneyIcon(context, kind)" Color="@JourneyColor(context, kind)" />
+                                    </MudTooltip>
+                                }
+                            </MudTd>
+                            <MudTd DataLabel="Signed in afterwards as" Class="udaped-activity-text">@context.Email</MudTd>
+                        </RowTemplate>
+                        <NoRecordsContent><MudText Typo="Typo.body2">No visitor did anything in this period.</MudText></NoRecordsContent>
+                        <PagerContent>
+                            @if (_report.Visitors.Count > 10)
+                            {
+                                <MudTablePager PageSizeOptions="new[] { 10, 25, 100 }" />
+                            }
+                        </PagerContent>
+                    </MudTable>
+                </MudPaper>
+            </MudItem>
+
             <MudItem xs="12">
                 <MudPaper id="activity-recent" Class="pa-4 udaped-activity-recent" data-testid="activity-recent">
                     <div class="d-flex align-center flex-wrap gap-2 mb-2">
@@ -204,7 +252,7 @@
                         </HeaderContent>
                         <RowTemplate>
                             <MudTd DataLabel="When">@context.OccurredAt.LocalDateTime.ToString("MMM d HH:mm:ss")</MudTd>
-                            <MudTd DataLabel="Who" Class="udaped-activity-text">@(context.SignedIn ? context.Email ?? "Signed in" : "Visitor")</MudTd>
+                            <MudTd DataLabel="Who" Class="udaped-activity-text">@context.Who</MudTd>
                             <MudTd DataLabel="Step">@ActivityKinds.Title(context.Kind)</MudTd>
                             <MudTd DataLabel="Result">
                                 <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="my-0"
@@ -221,7 +269,7 @@
 
             <MudItem xs="12">
                 <MudText Typo="Typo.caption" Class="mud-text-secondary" data-testid="activity-what-is-kept">
-                    Kept for each step: when, who (the signed-in address, or an anonymous mark for a visitor's browser session), the kind of step,
+                    Kept for each step: when, who (the signed-in address, and a one-way mark of the browser session, which is all a visitor is known by), the kind of step,
                     whether it worked, the host name of the server it went to and a few words such as the grant type or community.
                     Not kept: tokens, keys, requests, responses, search terms or device addresses. Rows are removed after the retention period.
                 </MudText>
@@ -289,10 +337,23 @@
     private async Task Open(ActivityPerson person)
     {
         _person = person;
-        _personSteps = await Admin.GetPersonActivityAsync(person.Issuer, person.Subject);
+        _personSteps = person.IsVisitor
+            ? await Admin.GetVisitorActivityAsync(person.Visitor!)
+            : await Admin.GetPersonActivityAsync(person.Issuer, person.Subject);
 
         // The steps are at the foot of the page, out of sight on a small screen.
         await Scroll.ScrollIntoViewAsync("#activity-recent", ScrollBehavior.Smooth);
+    }
+
+    /// <summary>From a visitor's first step to their last, in the period.</summary>
+    private static string Stayed(ActivityPerson visitor)
+    {
+        var stayed = visitor.LastSeen - visitor.FirstSeen;
+
+        return stayed.TotalMinutes < 1 ? "under a minute"
+            : stayed.TotalHours < 1 ? $"{(int)stayed.TotalMinutes} min"
+            : stayed.TotalDays < 1 ? $"{(int)stayed.TotalHours} h {stayed.Minutes} min"
+            : $"{(int)stayed.TotalDays} d";
     }
 
     private void ClosePerson()
