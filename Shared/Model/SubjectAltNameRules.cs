@@ -94,6 +94,18 @@ public static class SubjectAltNameRules
         return null;
     }
 
+    /// <summary>
+    /// The names a community's convention gives one holder: what they all start with, a separator, and one ending
+    /// each, in the order of the endings. A TEFCA client is named once for each exchange purpose it acts under:
+    /// "urn:oid:2.999" with "T-TREAT" gives "urn:oid:2.999#T-TREAT".
+    /// </summary>
+    public static IEnumerable<string> WithEndings(string? start, IEnumerable<string> endings, string separator = "#")
+    {
+        var trimmed = (start ?? string.Empty).Trim();
+
+        return trimmed.Length == 0 ? [] : endings.Select(ending => $"{trimmed}{separator}{ending}");
+    }
+
     private static string Slug(string? label)
     {
         var slug = new StringBuilder();

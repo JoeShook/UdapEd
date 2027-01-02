@@ -177,6 +177,11 @@ public partial class CertificateViewer : ComponentBase
                 StateHasChanged();
                 await Task.Delay(200);
             }
+            if (JwtHeader != _previousJwtHeader)
+            {
+                _shownIndex = 0;
+            }
+
             _previousJwtHeader = JwtHeader;
 
             var document = JsonDocument.Parse(JwtHeader);
@@ -190,6 +195,28 @@ public partial class CertificateViewer : ComponentBase
     /// releasing, or resetting unmanaged resources.</summary>
     public void Dispose()
     {
+    }
+
+    // Which of the header's certificates is on screen: the signing certificate unless another is picked.
+    private int _shownIndex;
+
+    private Dictionary<string, string>? Shown =>
+        _certificateView is { TableDisplay.Count: > 0 } view ? view.TableDisplay[Math.Min(_shownIndex, view.TableDisplay.Count - 1)] : null;
+
+    private void Show(int index) => _shownIndex = index;
+
+    /// <summary>"1. Signing certificate", then each certificate after it by the name it carries.</summary>
+    private string X5cLabel(int index)
+    {
+        if (index == 0)
+        {
+            return "1. Signing certificate";
+        }
+
+        var subject = _certificateView!.TableDisplay[index].GetValueOrDefault("Subject") ?? string.Empty;
+        var name = subject.Split(',').Select(part => part.Trim()).FirstOrDefault(part => part.StartsWith("CN=", StringComparison.OrdinalIgnoreCase))?[3..] ?? subject;
+
+        return $"{index + 1}. {name}";
     }
 
     private async Task ResolveIntermediate(string url)

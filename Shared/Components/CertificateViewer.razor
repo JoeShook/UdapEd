@@ -1,7 +1,7 @@
 ﻿@implements IDisposable
 
 
-@if (_certificateView?.TableDisplay.First() != null)
+@if (_certificateView?.TableDisplay.FirstOrDefault() != null)
 {
     string color;
     int i = 0;
@@ -22,6 +22,19 @@
             </TitleContent>
 
             <ChildContent >
+
+                @* A header can carry more than the signing certificate: each one it carries can be looked at. *@
+                @if (_certificateView.TableDisplay.Count > 1)
+                {
+                    <MudChipSet T="int" SelectedValue="_shownIndex" SelectedValueChanged="Show" Mandatory="true" Color="Color.Primary"
+                                Variant="Variant.Text" Class="mx-2" data-testid="certificate-viewer-x5c">
+                        @for (var index = 0; index < _certificateView.TableDisplay.Count; index++)
+                        {
+                            var position = index;
+                            <MudChip T="int" Value="position" data-testid="@($"certificate-viewer-x5c-{position}")">@X5cLabel(position)</MudChip>
+                        }
+                    </MudChipSet>
+                }
 
                 @if (EnableAddToClaim && !string.IsNullOrEmpty(JwtHeader) && !string.IsNullOrEmpty(_certificateView?.X5cWarning))
                 {
@@ -119,7 +132,7 @@
                 }
 
                @* One of the person's own certificates that UdapEd revoked: said here without fetching the list. *@
-               @if (_certificateView?.TableDisplay.FirstOrDefault() is { } shown && shown.TryGetValue("Thumbprint SHA1", out var thumbprint)
+               @if (Shown is { } shown && shown.TryGetValue("Thumbprint SHA1", out var thumbprint)
                     && AppState?.IsRevokedOwnCertificate(thumbprint, out var revokedAt) == true)
                {
                    <MudAlert Severity="Severity.Error" Variant="Variant.Outlined" Dense="true" Class="mx-2 mt-2" data-testid="certificate-viewer-revoked">
@@ -131,7 +144,7 @@
                <MudGrid Class="pa-2" Spacing="2">
                    @if (_certificateView?.TableDisplay.Count > 0)
                    {
-                       foreach (KeyValuePair<string, string> keyValuePair in _certificateView.TableDisplay.First())
+                       foreach (KeyValuePair<string, string> keyValuePair in Shown!)
                        {
                            if (i % 2 == 0)
                            {
@@ -192,7 +205,7 @@
                                            <MudButton IconColor="Color.Info"
                                                       StartIcon=@Icons.Material.Filled.Launch
                                                       Size="Size.Small"
-                                                      OnClick="@(() => ResolveCrl(keyValuePair.Value, CertificateDisplayBuilder.SerialHexOf(_certificateView.TableDisplay.First())))">
+                                                      OnClick="@(() => ResolveCrl(keyValuePair.Value, CertificateDisplayBuilder.SerialHexOf(Shown!)))">
                                                <MudText Color="Color.Info">Resolve</MudText>
                                            </MudButton>
                                            <MudButton IconColor="Color.Warning"

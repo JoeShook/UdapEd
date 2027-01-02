@@ -40,6 +40,37 @@ public class X5cChainTests
     }
 
     [Fact]
+    public void CertificateDisplay_ShowsEveryCertificateOfTheHeader_SigningCertificateFirst()
+    {
+        var x5c = new[] { _leaf, _intermediate }.Select(certificate => Convert.ToBase64String(certificate.RawData)).ToList();
+
+        var view = UdapEd.Shared.Model.CertificateDisplayBuilder.FromX5c(x5c);
+
+        view.ShouldNotBeNull();
+        view.TableDisplay.Count.ShouldBe(2);
+        view.TableDisplay[0]["Subject"].ShouldContain("Test Client");
+        view.TableDisplay[1]["Subject"].ShouldContain("Test Intermediate");
+        view.Size.ShouldBe(x5c[0].Length);
+    }
+
+    [Fact]
+    public void CertificateDisplay_OfASingleCertificateHeader_HasOneEntry()
+    {
+        var view = UdapEd.Shared.Model.CertificateDisplayBuilder.FromX5c([Convert.ToBase64String(_leaf.RawData)]);
+
+        view!.TableDisplay.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void NamesWithEndings_AreTheStartTheSeparatorAndEachEnding()
+    {
+        UdapEd.Shared.Model.SubjectAltNameRules.WithEndings(" urn:oid:2.999 ", ["T-TREAT", "T-PYMNT"])
+            .ShouldBe(["urn:oid:2.999#T-TREAT", "urn:oid:2.999#T-PYMNT"]);
+        UdapEd.Shared.Model.SubjectAltNameRules.WithEndings("  ", ["T-TREAT"]).ShouldBeEmpty();
+        UdapEd.Shared.Model.SubjectAltNameRules.Problem("urn:oid:2.999#T-TREAT").ShouldBeNull();
+    }
+
+    [Fact]
     public void IntermediatesFromPkcs12_LeafOnly_ReturnsEmpty()
     {
         var pkcs12 = _leaf.Export(X509ContentType.Pkcs12, "pw");
