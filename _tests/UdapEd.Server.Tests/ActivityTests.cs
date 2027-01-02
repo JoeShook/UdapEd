@@ -105,7 +105,9 @@ public class ActivityTests(DatabaseFixture fixture) : IAsyncLifetime
 
         var row = (await StoredAsync(1)).Single();
 
-        row.ShouldBe(new Row(Issuer, "ann", "ann@example.org", null, ActivityKinds.Discovery, true, "fhir.example", new string('x', 200)));
+        row.Visitor.ShouldNotBeNullOrEmpty();
+        row.Visitor!.ShouldNotContain("session", Case.Insensitive);
+        row.ShouldBe(new Row(Issuer, "ann", "ann@example.org", row.Visitor, ActivityKinds.Discovery, true, "fhir.example", new string('x', 200)));
     }
 
     [Fact]
@@ -124,6 +126,19 @@ public class ActivityTests(DatabaseFixture fixture) : IAsyncLifetime
         rows[1].Visitor.ShouldBe(rows[0].Visitor);
         rows[2].Visitor.ShouldNotBe(rows[0].Visitor);
         rows[3].Visitor.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task SigningInKeepsTheMarkOfTheBrowserSession()
+    {
+        Log.Record(null, "session-one", ActivityKinds.Discovery, true);
+        Log.Record(Person("ann"), "session-one", ActivityKinds.SignIn, true);
+
+        var rows = await StoredAsync(2);
+
+        rows[1].Subject.ShouldBe("ann");
+        rows[1].Visitor.ShouldNotBeNullOrEmpty();
+        rows[1].Visitor.ShouldBe(rows[0].Visitor);
     }
 
     [Fact]
@@ -191,8 +206,9 @@ public class ActivityTests(DatabaseFixture fixture) : IAsyncLifetime
         await StepAsync(Minutes(50), ActivityKinds.Discovery, true, "ann", email: "ann@old.example", target: "one.example");
         await StepAsync(Minutes(40), ActivityKinds.Registration, false, "ann", email: "ann@new.example", target: "one.example");
         await StepAsync(Minutes(30), ActivityKinds.Registration, false, "ann", target: "one.example");
-        await StepAsync(Minutes(25), ActivityKinds.Registration, false, "bob", email: "bob@example.org", target: "one.example");
-        await StepAsync(Minutes(20), ActivityKinds.Registration, true, "bob", email: "bob@example.org", target: "two.example");
+        // Bob uses two browsers: he is one person still, and neither is a visitor.
+        await StepAsync(Minutes(25), ActivityKinds.Registration, false, "bob", visitor: "DDDD", email: "bob@example.org", target: "one.example");
+        await StepAsync(Minutes(20), ActivityKinds.Registration, true, "bob", visitor: "CCCC", email: "bob@example.org", target: "two.example");
         // Two visitors, one of them twice.
         await StepAsync(Minutes(15), ActivityKinds.Discovery, true, visitor: "AAAA", target: "one.example");
         await StepAsync(Minutes(10), ActivityKinds.Discovery, false, visitor: "AAAA", target: "two.example");
@@ -232,6 +248,81 @@ public class ActivityTests(DatabaseFixture fixture) : IAsyncLifetime
         report.Recent.Select(step => step.OccurredAt).ShouldBeInOrder(SortDirection.Descending);
         report.Recent[0].SignedIn.ShouldBeFalse();
         report.Recent[^1].Email.ShouldBe("ann@old.example");
+    }
+
+    [Fact]
+    public async Task EachVisitorsBrowserSessionIsARowOfItsOwn()
+    {
+        await StepAsync(Minutes(50), ActivityKinds.Discovery, true, visitor: "AAAA");
+        await StepAsync(Minutes(40), ActivityKinds.Registration, false, visitor: "AAAA");
+        await StepAsync(Minutes(30), ActivityKinds.Discovery, false, visitor: "AAAA");
+        await StepAsync(Minutes(20), ActivityKinds.Token, true, visitor: "BBBB");
+        // No session to tell it by, and a signed-in person: neither is a row.
+        await StepAsync(Minutes(10), ActivityKinds.Discovery, true);
+        await StepAsync(Minutes(5), ActivityKinds.Discovery, true, "ann", visitor: "CCCC");
+        // Outside the period asked for.
+        await StepAsync(TimeSpan.FromHours(30), ActivityKinds.Data, true, visitor: "AAAA");
+
+        var report = await _reports.GetAsync(24);
+
+        report.ActiveVisitors.ShouldBe(2);
+        report.Visitors.Select(visitor => visitor.Visitor).ShouldBe(["BBBB", "AAAA"]);
+        report.Visitors.ShouldAllBe(visitor => visitor.IsVisitor && visitor.Email == null);
+
+        var one = report.Visitors[1];
+        one.Name.ShouldBe("Visitor aaaa");
+        (one.Steps, one.Failed).ShouldBe((3, 2));
+        one.Reached.ShouldBe([ActivityKinds.Discovery]);
+        one.Stuck.ShouldBe([ActivityKinds.Registration]);
+        (DateTimeOffset.UtcNow - one.FirstSeen).ShouldBeInRange(Minutes(49), Minutes(52));
+        (DateTimeOffset.UtcNow - one.LastSeen).ShouldBeInRange(Minutes(29), Minutes(32));
+
+        var other = report.Visitors[0];
+        (other.Steps, other.Failed).ShouldBe((1, 0));
+        other.Reached.ShouldBe([ActivityKinds.Token]);
+        other.Stuck.ShouldBeEmpty();
+        other.FirstSeen.ShouldBe(other.LastSeen);
+
+        report.People.Single().IsVisitor.ShouldBeFalse();
+        report.Recent[0].Who.ShouldBe("Signed in");
+        report.Recent[1].Who.ShouldBe("Visitor");
+        report.Recent[2].Who.ShouldBe("Visitor bbbb");
+    }
+
+    [Fact]
+    public async Task AVisitorWhoSignsInAfterwardsIsShownAsWhomAndOneWhoSignedOutBeforeIsNot()
+    {
+        // The first to sign in from that browser is taken, whoever comes after.
+        await StepAsync(Minutes(50), ActivityKinds.Discovery, true, visitor: "AAAA");
+        await StepAsync(Minutes(40), ActivityKinds.SignIn, true, "ann", visitor: "AAAA", email: "ann@example.org");
+        await StepAsync(Minutes(35), ActivityKinds.SignIn, true, "zed", visitor: "AAAA", email: "zed@example.org");
+        // Another browser, which nobody signed in from.
+        await StepAsync(Minutes(30), ActivityKinds.Discovery, true, visitor: "BBBB");
+        // Bob signed out and went on as a visitor.
+        await StepAsync(Minutes(20), ActivityKinds.SignIn, true, "bob", visitor: "CCCC", email: "bob@example.org");
+        await StepAsync(Minutes(10), ActivityKinds.Discovery, true, visitor: "CCCC");
+
+        var report = await _reports.GetAsync(24);
+
+        report.Visitors.Select(visitor => (visitor.Visitor, visitor.Email))
+            .ShouldBe([("CCCC", null), ("BBBB", null), ("AAAA", "ann@example.org")]);
+        report.ActivePeople.ShouldBe(3);
+        report.ActiveVisitors.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task OneVisitorsStepsAreThoseTakenWithoutSigningInTheLatestFirst()
+    {
+        await StepAsync(Minutes(30), ActivityKinds.Discovery, true, visitor: "AAAA");
+        await StepAsync(Minutes(20), ActivityKinds.Registration, false, visitor: "AAAA");
+        await StepAsync(Minutes(10), ActivityKinds.SignIn, true, "ann", visitor: "AAAA");
+        await StepAsync(Minutes(5), ActivityKinds.Data, true, visitor: "BBBB");
+
+        var steps = await _reports.GetVisitorAsync("AAAA");
+
+        steps.Select(step => (step.Kind, step.Succeeded)).ShouldBe([(ActivityKinds.Registration, false), (ActivityKinds.Discovery, true)]);
+        steps.ShouldAllBe(step => !step.SignedIn && step.Visitor == "AAAA");
+        (await _reports.GetVisitorAsync("EEEE")).ShouldBeEmpty();
     }
 
     [Fact]
@@ -310,6 +401,7 @@ public class ActivityTests(DatabaseFixture fixture) : IAsyncLifetime
     [Theory]
     [InlineData(Url)]
     [InlineData(Url + "/person?issuer=https%3A%2F%2Faccounts.example%2F&subject=ann")]
+    [InlineData(Url + "/visitor?mark=AAAA")]
     public async Task OnlyAnAdministratorReadsTheActivity(string address)
     {
         await StepAsync(Minutes(5), ActivityKinds.Registration, false, "ann");

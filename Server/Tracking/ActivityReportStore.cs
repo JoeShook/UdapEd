@@ -72,11 +72,14 @@ public sealed class ActivityReportStore(UdapEdDataSource database)
             FROM udaped.activity_event WHERE occurred_at >= now() - make_interval(hours => $1) AND issuer IS NOT NULL
             GROUP BY issuer, subject ORDER BY max(occurred_at) DESC LIMIT {Rows}
             """);
-        // Visitors, one row per browser session, with the address the same browser signed in with later, if it did.
+        // Visitors, one row per browser session, with the address the same browser first signed in with after its first
+        // step here, if it did. One that signed out and went on as a visitor did not sign in afterwards.
         Add(batch, hours,
             $"""
             SELECT visitor,
-                   (SELECT max(later.email) FROM udaped.activity_event later WHERE later.visitor = steps.visitor AND later.issuer IS NOT NULL),
+                   (SELECT later.email FROM udaped.activity_event later
+                    WHERE later.visitor = steps.visitor AND later.email IS NOT NULL AND later.occurred_at >= min(steps.occurred_at)
+                    ORDER BY later.occurred_at LIMIT 1),
                    min(occurred_at), max(occurred_at), count(*), count(*) FILTER (WHERE NOT succeeded),
                    coalesce(array_agg(DISTINCT kind) FILTER (WHERE succeeded), '{"{}"}'),
                    coalesce(array_agg(DISTINCT kind) FILTER (WHERE NOT succeeded), '{"{}"}')
